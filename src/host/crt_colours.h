@@ -4,7 +4,8 @@
 // they are): the picture back to linear light by a gamma (or sRGB's curve), through a matrix, out by sRGB's curve.
 // Brightness is the matrix scaled (in linear light) and gamma the exponent in, so the one shader does all three,
 // each on its own or together. The game's picture is drawn through it as it goes to the window; the menu, the
-// screen filter and online play's notices after it, untouched. Not on SDL's other renderers (none of it then).
+// screen filter and online play's notices after it, untouched. On SDL's OpenGL and OpenGL ES 2 renderers the same
+// shader in GLSL (below); not on SDL's software renderer (none of it then).
 #pragma once
 #include <SDL3/SDL.h>
 #include <cmath>
@@ -412,6 +413,99 @@ constexpr int N_PRESETS = int(sizeof PRESETS / sizeof PRESETS[0]);
 // The player's settings: brightness and gamma in percent (100 as the game's), 50-150 and 50-200
 constexpr int BRIGHT_MIN = 50, BRIGHT_MAX = 150, GAMMA_MIN = 50, GAMMA_MAX = 200;
 
+// SDL's OpenGL and OpenGL ES 2 renderers (no SDL_GPU: a computer or board without Vulkan, Metal or Direct3D 12): the
+// same shader in GLSL (1.10, and ES 1.00), drawn with the renderer's own context. SDL_FlushRenderer first draws what
+// SDL has queued and makes it set all its own state again before it next draws. The picture goes through the colours
+// at its own size into a texture of SDL's (`out`, drawn into with raw GL while it's SDL's target), and SDL draws that
+// as it would the picture, so its letterboxing, scaling and blending are all its own, as on the GPU renderer.
+namespace gl {
+#if defined(_WIN32) && !defined(_WIN64)
+#define CRT_GLAPI __stdcall
+#else
+#define CRT_GLAPI
+#endif
+typedef unsigned int Enum, Uint;
+typedef int Int, Sizei;
+typedef char Char;
+constexpr Enum TEXTURE_2D = 0x0DE1, FLOAT = 0x1406, TRIANGLE_STRIP = 0x0005, BLEND = 0x0BE2, SCISSOR_TEST = 0x0C11,
+	CULL_FACE = 0x0B44, DEPTH_TEST = 0x0B71, TEXTURE0 = 0x84C0, ARRAY_BUFFER = 0x8892, FRAGMENT_SHADER = 0x8B30,
+	VERTEX_SHADER = 0x8B31, COMPILE_STATUS = 0x8B81, LINK_STATUS = 0x8B82, ATTRIB_ENABLED = 0x8622;
+struct Fns
+{
+	Uint (CRT_GLAPI *CreateShader)(Enum);
+	void (CRT_GLAPI *ShaderSource)(Uint, Sizei, const Char *const *, const Int *);
+	void (CRT_GLAPI *CompileShader)(Uint);
+	void (CRT_GLAPI *GetShaderiv)(Uint, Enum, Int *);
+	void (CRT_GLAPI *GetShaderInfoLog)(Uint, Sizei, Sizei *, Char *);
+	void (CRT_GLAPI *DeleteShader)(Uint);
+	Uint (CRT_GLAPI *CreateProgram)();
+	void (CRT_GLAPI *AttachShader)(Uint, Uint);
+	void (CRT_GLAPI *BindAttribLocation)(Uint, Uint, const Char *);
+	void (CRT_GLAPI *LinkProgram)(Uint);
+	void (CRT_GLAPI *GetProgramiv)(Uint, Enum, Int *);
+	void (CRT_GLAPI *DeleteProgram)(Uint);
+	void (CRT_GLAPI *UseProgram)(Uint);
+	Int (CRT_GLAPI *GetUniformLocation)(Uint, const Char *);
+	void (CRT_GLAPI *Uniform1i)(Int, Int);
+	void (CRT_GLAPI *Uniform2f)(Int, float, float);
+	void (CRT_GLAPI *Uniform4fv)(Int, Sizei, const float *);
+	void (CRT_GLAPI *ActiveTexture)(Enum);
+	void (CRT_GLAPI *BindTexture)(Enum, Uint);
+	void (CRT_GLAPI *BindBuffer)(Enum, Uint);
+	void (CRT_GLAPI *Viewport)(Int, Int, Sizei, Sizei);
+	void (CRT_GLAPI *Disable)(Enum);
+	void (CRT_GLAPI *VertexAttribPointer)(Uint, Int, Enum, unsigned char, Sizei, const void *);
+	void (CRT_GLAPI *EnableVertexAttribArray)(Uint);
+	void (CRT_GLAPI *DisableVertexAttribArray)(Uint);
+	void (CRT_GLAPI *GetVertexAttribiv)(Uint, Enum, Int *);
+	void (CRT_GLAPI *DrawArrays)(Enum, Int, Sizei);
+	bool load()
+	{
+		void **f = reinterpret_cast<void **>(this);
+		static const char *const names[] = { "glCreateShader", "glShaderSource", "glCompileShader", "glGetShaderiv",
+			"glGetShaderInfoLog", "glDeleteShader", "glCreateProgram", "glAttachShader", "glBindAttribLocation",
+			"glLinkProgram", "glGetProgramiv", "glDeleteProgram", "glUseProgram", "glGetUniformLocation", "glUniform1i",
+			"glUniform2f", "glUniform4fv", "glActiveTexture", "glBindTexture", "glBindBuffer", "glViewport", "glDisable",
+			"glVertexAttribPointer", "glEnableVertexAttribArray", "glDisableVertexAttribArray", "glGetVertexAttribiv",
+			"glDrawArrays" };
+		static_assert(sizeof names / sizeof names[0] * sizeof(void *) == sizeof(Fns), "one name a function");
+		for (size_t i = 0; i < sizeof names / sizeof names[0]; i++)
+			if (!(f[i] = reinterpret_cast<void *>(SDL_GL_GetProcAddress(names[i])))) return false;
+		return true;
+	}
+};
+// FS_COLOUR (vf3-recomp src/gpu/r3d.hlsl) in GLSL, and a vertex shader that only passes the corners on
+inline const char VS[] =
+	"attribute vec2 pos;\n"
+	"attribute vec2 uv_in;\n"
+	"varying vec2 uv;\n"
+	"void main() { uv = uv_in; gl_Position = vec4(pos, 0.0, 1.0); }\n";
+inline const char FS[] =
+	"#ifdef GL_ES\n"
+	"#ifdef GL_FRAGMENT_PRECISION_HIGH\n"
+	"precision highp float;\n"
+	"#else\n"
+	"precision mediump float;\n"
+	"#endif\n"
+	"#endif\n"
+	"uniform sampler2D pic;\n"
+	"uniform vec4 m[3];\n"        // the matrix's rows (xyz); m[0].w the monitor's gamma, 0 for sRGB's curve
+	"uniform vec2 fix;\n"          // x: red and blue swapped (a BGRA texture on GL ES), y: opaque (no alpha in it)
+	"varying vec2 uv;\n"
+	"vec3 from_srgb(vec3 c) { return mix(pow((c + 0.055) / 1.055, vec3(2.4)), c / 12.92, step(c, vec3(0.04045))); }\n"
+	"vec3 to_srgb(vec3 c) { return mix(1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, c * 12.92, step(c, vec3(0.0031308))); }\n"
+	"void main()\n"
+	"{\n"
+	"	vec4 p = texture2D(pic, uv);\n"
+	"	if (fix.x > 0.5) p = p.bgra;\n"
+	"	if (fix.y > 0.5) p.a = 1.0;\n"
+	"	vec3 c = clamp(p.rgb, 0.0, 1.0);\n"
+	"	c = m[0].w > 0.0 ? pow(c, vec3(m[0].w)) : from_srgb(c);\n"
+	"	c = clamp(vec3(dot(m[0].xyz, c), dot(m[1].xyz, c), dot(m[2].xyz, c)), 0.0, 1.0);\n"
+	"	gl_FragColor = vec4(to_srgb(c), p.a);\n"
+	"}\n";
+} // namespace gl
+
 class Colours
 {
 public:
@@ -429,20 +523,24 @@ public:
 			float g = p.gamma;
 			if (gamma != 100) g = (g > 0 ? g : 2.2f) / gm;   // (sRGB's curve kept while the gamma is the game's)
 			const float u[12] = { k * p.m[0], k * p.m[1], k * p.m[2], g, k * p.m[3], k * p.m[4], k * p.m[5], 0, k * p.m[6], k * p.m[7], k * p.m[8], 0 };
-			SDL_SetGPURenderStateFragmentUniforms(state, 0, u, sizeof u);
+			for (int i = 0; i < 12; i++) uni[i] = u[i];
+			if (state) SDL_SetGPURenderStateFragmentUniforms(state, 0, u, sizeof u);
 			set_p = preset_i; set_b = bright; set_g = gamma;
 		}
+		if (prog) return gl_draw(ren, tex, dst);
 		SDL_SetGPURenderState(ren, state);
 		SDL_RenderTexture(ren, tex, nullptr, dst);
 		SDL_SetGPURenderState(ren, nullptr);
 		return true;
 	}
 	bool failed() const { return fail; }   // (not on this renderer: the menu says so)
-	void lost() { state = nullptr; shader = nullptr; for_ren = nullptr; set_p = -1; }   // (the renderer's device reset, or a new renderer)
+	void lost() { state = nullptr; shader = nullptr; for_ren = nullptr; set_p = -1; prog = 0; out = nullptr; }   // (the renderer's device reset, or a new renderer)
 	void release()   // (before the renderer goes)
 	{
 		if (state) SDL_DestroyGPURenderState(state);
 		if (shader && for_ren) if (SDL_GPUDevice *gd = SDL_GetGPURendererDevice(for_ren)) SDL_ReleaseGPUShader(gd, shader);
+		if (prog) { SDL_FlushRenderer(for_ren); f.DeleteProgram(prog); }
+		if (out) SDL_DestroyTexture(out);
 		lost();
 	}
 
@@ -452,10 +550,18 @@ private:
 	SDL_Renderer *for_ren = nullptr;
 	bool fail = false;
 	int set_p = -1, set_b = -1, set_g = -1;
+	float uni[12] = {};
+	// SDL's OpenGL renderers
+	gl::Fns f = {};
+	gl::Uint prog = 0;
+	gl::Int u_m = -1, u_fix = -1;
+	bool es = false;
+	SDL_Texture *out = nullptr;
+	int out_w = 0, out_h = 0;
 	bool ready(SDL_Renderer *ren)
 	{
-		if (state && for_ren == ren) return true;
-		if (for_ren != ren) { state = nullptr; shader = nullptr; fail = false; set_p = -1; }
+		if ((state || prog) && for_ren == ren) return true;
+		if (for_ren != ren) { state = nullptr; shader = nullptr; prog = 0; out = nullptr; fail = false; set_p = -1; }
 		if (fail) return false;
 		for_ren = ren;
 		SDL_GPUDevice *gd = SDL_GetGPURendererDevice(ren);
@@ -476,11 +582,127 @@ private:
 			si.fragment_shader = shader;
 			if (shader) state = SDL_CreateGPURenderState(ren, &si);
 		}
-		if (!state) {
-			fprintf(stderr, "CRT colours, brightness and gamma: not on this renderer (%s)\n", gd ? SDL_GetError() : "SDL's GPU renderer only");
+		const char *name = SDL_GetRendererName(ren);
+		if (!gd && name && (SDL_strcmp(name, "opengl") == 0 || SDL_strcmp(name, "opengles2") == 0)) gl_ready(ren, name);
+		if (!state && !prog) {
+			fprintf(stderr, "CRT colours, brightness and gamma: not on this renderer (%s)\n", gd ? SDL_GetError() : name ? name : "?");
 			fail = true;
 			return false;
 		}
+		return true;
+	}
+	void gl_ready(SDL_Renderer *ren, const char *name)
+	{
+		es = SDL_strcmp(name, "opengles2") == 0;
+		if (!SDL_FlushRenderer(ren) || !f.load()) return;   // (its context current)
+		auto compile = [&](gl::Enum kind, const char *src) -> gl::Uint {
+			const char *parts[2] = { es ? "#version 100\n" : "#version 110\n", src };
+			const gl::Uint s = f.CreateShader(kind);
+			f.ShaderSource(s, 2, parts, nullptr);
+			f.CompileShader(s);
+			gl::Int ok = 0;
+			f.GetShaderiv(s, gl::COMPILE_STATUS, &ok);
+			if (!ok) {
+				char log[512] = {};
+				f.GetShaderInfoLog(s, sizeof log, nullptr, log);
+				fprintf(stderr, "CRT colours on GL: the shader: %s\n", log);
+				f.DeleteShader(s);
+				return 0;
+			}
+			return s;
+		};
+		const gl::Uint vs = compile(gl::VERTEX_SHADER, gl::VS), fs = compile(gl::FRAGMENT_SHADER, gl::FS);
+		if (vs && fs) {
+			prog = f.CreateProgram();
+			f.AttachShader(prog, vs);
+			f.AttachShader(prog, fs);
+			f.BindAttribLocation(prog, 0, "pos");
+			f.BindAttribLocation(prog, 1, "uv_in");
+			f.LinkProgram(prog);
+			gl::Int ok = 0;
+			f.GetProgramiv(prog, gl::LINK_STATUS, &ok);
+			if (!ok) { f.DeleteProgram(prog); prog = 0; }
+		}
+		if (vs) f.DeleteShader(vs);
+		if (fs) f.DeleteShader(fs);
+		if (!prog) return;
+		u_m = f.GetUniformLocation(prog, "m");
+		u_fix = f.GetUniformLocation(prog, "fix");
+		f.UseProgram(prog);
+		f.Uniform1i(f.GetUniformLocation(prog, "pic"), 0);
+		f.UseProgram(0);
+	}
+	// The picture through the colours into `out` (its size), then `out` drawn by SDL where the picture would be
+	bool gl_draw(SDL_Renderer *ren, SDL_Texture *tex, const SDL_FRect *dst)
+	{
+		const SDL_PropertiesID tp = SDL_GetTextureProperties(tex);
+		const gl::Uint id = (gl::Uint)SDL_GetNumberProperty(tp, es ? SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_NUMBER : SDL_PROP_TEXTURE_OPENGL_TEXTURE_NUMBER, 0);
+		const gl::Enum kind = (gl::Enum)SDL_GetNumberProperty(tp, es ? SDL_PROP_TEXTURE_OPENGLES2_TEXTURE_TARGET_NUMBER : SDL_PROP_TEXTURE_OPENGL_TEXTURE_TARGET_NUMBER, 0);
+		// (a texture padded to a power of two: only so much of it is the picture)
+		const float um = es ? 1.0f : SDL_GetFloatProperty(tp, SDL_PROP_TEXTURE_OPENGL_TEX_W_FLOAT, 1.0f);
+		const float vm = es ? 1.0f : SDL_GetFloatProperty(tp, SDL_PROP_TEXTURE_OPENGL_TEX_H_FLOAT, 1.0f);
+		if (!id || kind != gl::TEXTURE_2D) {   // (a rectangle texture: old GL without NPOT, every texture's; the menu says so)
+			fprintf(stderr, "CRT colours, brightness and gamma: not on this renderer (its textures aren't GL_TEXTURE_2D)\n");
+			SDL_FlushRenderer(ren);
+			f.DeleteProgram(prog);
+			prog = 0;
+			fail = true;
+			SDL_RenderTexture(ren, tex, nullptr, dst);
+			return false;
+		}
+		if (!out || out_w != tex->w || out_h != tex->h) {
+			if (out) SDL_DestroyTexture(out);
+			out = SDL_CreateTexture(ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_TARGET, tex->w, tex->h);
+			if (!out) { SDL_RenderTexture(ren, tex, nullptr, dst); return false; }
+			out_w = tex->w, out_h = tex->h;
+		}
+		// `out` as the picture would be drawn: its scaling, blending and colour
+		SDL_ScaleMode sm = SDL_SCALEMODE_LINEAR;
+		SDL_BlendMode bm = SDL_BLENDMODE_BLEND;
+		float cr = 1, cg = 1, cb = 1, ca = 1;
+		SDL_GetTextureScaleMode(tex, &sm);
+		SDL_GetTextureBlendMode(tex, &bm);
+		SDL_GetTextureColorModFloat(tex, &cr, &cg, &cb);
+		SDL_GetTextureAlphaModFloat(tex, &ca);
+		SDL_SetTextureScaleMode(out, sm);
+		SDL_SetTextureBlendMode(out, bm);
+		SDL_SetTextureColorModFloat(out, cr, cg, cb);
+		SDL_SetTextureAlphaModFloat(out, ca);
+		SDL_Texture *was = SDL_GetRenderTarget(ren);
+		if (!SDL_SetRenderTarget(ren, out) || !SDL_FlushRenderer(ren)) {   // (`out`'s framebuffer bound; SDL's drawing done)
+			SDL_SetRenderTarget(ren, was);
+			SDL_RenderTexture(ren, tex, nullptr, dst);
+			return false;
+		}
+		gl::Int had[2] = {};
+		f.GetVertexAttribiv(0, gl::ATTRIB_ENABLED, &had[0]);
+		f.GetVertexAttribiv(1, gl::ATTRIB_ENABLED, &had[1]);
+		// an SDL target's row 0 is the picture's top, as a texture's: so the same way up, corner to corner
+		const float v[16] = { -1, -1, 0, 0,   1, -1, um, 0,   -1, 1, 0, vm,   1, 1, um, vm };
+		const SDL_PixelFormat pf = tex->format;
+		f.Viewport(0, 0, out_w, out_h);
+		f.Disable(gl::SCISSOR_TEST);
+		f.Disable(gl::BLEND);
+		f.Disable(gl::CULL_FACE);
+		f.Disable(gl::DEPTH_TEST);
+		f.UseProgram(prog);
+		f.Uniform4fv(u_m, 3, uni);
+		f.Uniform2f(u_fix, es && (pf == SDL_PIXELFORMAT_BGRA32 || pf == SDL_PIXELFORMAT_BGRX32) ? 1.0f : 0.0f,
+			SDL_ISPIXELFORMAT_ALPHA(pf) ? 0.0f : 1.0f);
+		f.ActiveTexture(gl::TEXTURE0);
+		f.BindTexture(gl::TEXTURE_2D, id);
+		f.BindBuffer(gl::ARRAY_BUFFER, 0);
+		f.VertexAttribPointer(0, 2, gl::FLOAT, 0, 4 * sizeof(float), v);
+		f.VertexAttribPointer(1, 2, gl::FLOAT, 0, 4 * sizeof(float), v + 2);
+		f.EnableVertexAttribArray(0);
+		f.EnableVertexAttribArray(1);
+		f.DrawArrays(gl::TRIANGLE_STRIP, 0, 4);
+		for (gl::Uint i = 0; i < 2; i++)
+			if (!had[i]) f.DisableVertexAttribArray(i);
+		f.UseProgram(0);
+		f.BindTexture(gl::TEXTURE_2D, 0);
+		SDL_SetRenderTarget(ren, was);
+		SDL_RenderTexture(ren, out, nullptr, dst);
 		return true;
 	}
 };
