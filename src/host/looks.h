@@ -46,7 +46,7 @@ struct Book
 	Book();
 	// looks.ini; false if there was none (the book as it was: the defaults)
 	bool load(const std::string &path);
-	void save(const std::string &path) const;   // (to path.new, then renamed over it)
+	bool save(const std::string &path) const;   // (to path.new, flushed, then swapped in over it; false: the old one kept)
 	// What player 0 or 1 wears, by fighter (custom::write_looks'); and whether anything's set at all (none: the game's
 	// code left as it was)
 	std::array<Look, FIGHTERS> worn_by(int player) const;

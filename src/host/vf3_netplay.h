@@ -28,10 +28,10 @@ inline constexpr const char *NET_VERSION = "v0.1.7-online-preview";
 // them (the program's words are in RAM, in the desync check's state: a "+dural" build of v0.1.15 or before and this
 // one would go out of step at the first check)
 inline constexpr const char *DURAL_FLAG = "+dural3";
-// Game > Customize's looks: this flag on a Customize build's online version (accepted: "looks1"), so the other side
+// Game > Customize's looks: this flag on a Customize build's online version (accepted: "looks2"; "looks1" was the first build's, with no heads: not met), so the other side
 // knows whether to send its look and play both (Adapter's extras); a watched looks match's terms carry it, so a game
 // without looks says it's another version's
-inline constexpr const char *LOOKS_FLAG = "+looks1";
+inline constexpr const char *LOOKS_FLAG = "+looks2";
 // (a looks match's watch blob: the start blob, then this section: magic, each player's extra, a byte its length first)
 std::vector<uint8_t> watch_blob_looks(const std::vector<uint8_t> &blob, const std::string &p1, const std::string &p2);
 // And the flag v0.1.16-alpha has (Revision D's "+dural2", Team Battle's "+dural"): a match on it plays her as that
@@ -168,7 +168,7 @@ public:
 	// cold start (Customize's patches and its table: customize.h), each side's on its fighter. Otherwise every fighter
 	// as made, Customize's patches off: a release's game, the same on both sides. extras[0] player 1's (the host's)
 	std::string own_extra, their_extra, extras[2];
-	bool hosting = false, looks_match = false;
+	bool hosting = false, looks_match = false;   // (looks_match: both games know looks and either side wears one)
 	// (a watcher's: both players' extras from the watched match's start blob, its looks section)
 	bool watch_looks = false;
 	void peer_extra(const std::string &e) override { their_extra = e; }

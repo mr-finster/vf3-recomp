@@ -2,12 +2,14 @@
 // pictures at the camera's angles. Not for a release.
 //   previewtest <vf3.zip> OUTDIR [fighter] [moves] [outfit] [clothes] [stage]   (VF3_SET=vf3tb: Team Battle)
 #include "../src/host/look_preview.h"
+#include "../src/host/customise_preview.h"
 #include "../src/host/png.h"
 
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <thread>
 #include <vector>
 
 int main(int argc, char **argv)
@@ -21,6 +23,27 @@ int main(int argc, char **argv)
 	if (argc > 5 && atoi(argv[5]) >= 0) l.outfit = int8_t(atoi(argv[5]));
 	if (argc > 6 && argv[6][0] != '-') l.clothes = fighter_look::rgb15(uint32_t(strtoul(argv[6], nullptr, 16)));
 	const auto t0 = std::chrono::steady_clock::now();
+	if (getenv("QUITTEST")) {   // (the screen's preview closed while it boots, and while it replays: how long the close takes)
+		auto ms = [](auto a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };
+		for (int when : { 300, 0 }) {
+			auto p = std::make_unique<customise_preview::Preview>();
+			p->open(prof, argv[1]);
+			p->want(f, l);
+			if (when) std::this_thread::sleep_for(std::chrono::milliseconds(when));
+			else {   // (booted, then a change that replays from the select)
+				for (int i = 0; i < 600 && p->state() != customise_preview::Preview::State::showing; i++) std::this_thread::sleep_for(std::chrono::milliseconds(50));
+				fighter_look::Look o = l;
+				o.outfit = 1;
+				p->want(f, o);
+				std::this_thread::sleep_for(std::chrono::milliseconds(100));
+			}
+			const auto c0 = std::chrono::steady_clock::now();
+			const bool was_loading = p->state() != customise_preview::Preview::State::showing;
+			p.reset();
+			printf("closed %s: %.0f ms\n", when ? "during its boot" : (was_loading ? "during a replay" : "while showing"), ms(c0));
+		}
+		return 0;
+	}
 	look_preview pv(prof, argv[1]);
 	if (!pv.ok()) { fprintf(stderr, "previewtest: not the program known\n"); return 1; }
 	if (argc > 7) pv.set_stage(atoi(argv[7]));

@@ -334,7 +334,7 @@ std::string TileGen::audit(const m3::Model3 &board) const
 	if (!on) return "off";
 	if (!backdrop.ok) {
 		// (tests: why: the best place's mismatches on screen, and the bank table's changes since the last frame)
-		static int16_t prev[128];
+		static thread_local int16_t prev[128];   // (each thread its own: the game's and Customize's preview both draw)
 		int changed = 0;
 		int16_t cur[128];
 		for (int i = 0; i < 128; i++) { cur[i] = int16_t(board.peek16(board.profile->backdrops.banks + 2 * uint32_t(i))); changed += cur[i] != prev[i]; }
@@ -671,7 +671,7 @@ void TileGen::learn(const m3::Model3 &board)
 		const uint32_t *names = vram + (0xF8000 + layer * 0x2000) / 4;
 		const int s = (scroll_x(vram, regs, layer, 0) & 511) >> 3;
 		int runs = 0;
-		static int stride[4097];
+		static thread_local int stride[4097];   // (each thread its own: the game's and Customize's preview both draw)
 		std::fill(std::begin(stride), std::end(stride), 0);
 		int above[W / 8 + 1] = {};
 		bool above_run = false;
@@ -781,8 +781,8 @@ void TileGen::line(const m3::Model3 &board, unsigned y, const uint32_t *line_reg
 		}
 		// the colours: each 5-bit channel with the pair's offset, looked up
 		// (made again only when the offsets change: they hardly do, and it was made for every line)
-		static uint8_t lut[3][32];
-		static int lut_offs[3] = { INT32_MIN, INT32_MIN, INT32_MIN };
+		static thread_local uint8_t lut[3][32];   // (each thread its own: the game's and Customize's preview both draw)
+		static thread_local int lut_offs[3] = { INT32_MIN, INT32_MIN, INT32_MIN };
 		const int offs[3] = { off.r, off.g, off.b };
 		if (offs[0] != lut_offs[0] || offs[1] != lut_offs[1] || offs[2] != lut_offs[2]) {
 			for (int c = 0; c < 3; c++)

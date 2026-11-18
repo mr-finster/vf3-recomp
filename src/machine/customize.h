@@ -15,6 +15,7 @@
 #include "fighter_look.h"
 
 #include <cstdint>
+#include <string>
 
 namespace m3 {
 
@@ -28,12 +29,38 @@ constexpr uint32_t VOICE = RAM_AT + 0x30;    // [costume 26] the voice's fighter
 constexpr uint32_t ENTRIES = RAM_AT + 0x100; // [side 2][fighter 16] x 16 bytes
 constexpr uint32_t ENTRY = 16;
 constexpr uint32_t SPHERES = RAM_AT + 0x400; // [costume 26] the hit spheres' block for each costume (a pointer)
-constexpr uint32_t RAM_END = RAM_AT + 0x1000;
+// Heads (another costume's head on a body: its mesh, eyes, face and assembly loaded with the body's, their textures in
+// the side's free tiles): the head's costume by costume (the eyes' reads: the record stub's), the ROM's load lists by
+// costume (the loader's when no head look), each side's head blocks by costume (a pointer: the look's donor, record,
+// lists and models; written by write_looks; the loader and the record stub each choose by them alike), and what the
+// record stub decided for the side's textures
+constexpr uint32_t HEADC = RAM_AT + 0x50;    // [costume 26] the costume whose head is drawn (the eyes')
+constexpr uint32_t DEF_A = RAM_AT + 0x600;   // [costume 27] list A's pointer, the ROM's
+constexpr uint32_t DEF_B = RAM_AT + 0x680;   // [costume 27] list B's
+constexpr uint32_t HB = RAM_AT + 0x700;      // [side 2][costume 32] a block's pointer (0 none): the head's costume, the
+                                             // record, lists A and B, the models, the donors' mask, the upper body's and
+                                             // the lower body's costumes
+constexpr uint32_t HEADST = RAM_AT + 0x808;  // [side 2] the donor's costume + 1 this round (0 none), then [side 2] its tiles in
+// (each side's looks as staged by write_looks, taken at its pick by the pick stub: a fighter keeps the look it was
+// picked with till its next pick, however the looks change meanwhile; the heap and models two buffers a side, the one
+// written the one not taken)
+constexpr uint32_t ENTRIES_STAGE = RAM_AT + 0xA00;   // [side 2][fighter 16] x 16, as ENTRIES
+constexpr uint32_t HB_STAGE = RAM_AT + 0xC00;        // [side 2][costume 32], as HB
+constexpr uint32_t STAGE_BUF = RAM_AT + 0xD00;       // [side 2] the buffer staged, then [side 2] the buffer taken
+constexpr uint32_t RAM_END = RAM_AT + 0x8000;
+// a side's buffer (two a side): its blocks, lists and records (the first 0x20000), then the donors' models with their
+// texture places moved; RAM the game never touches (above 2 MB)
+constexpr uint32_t HEAP = 0x200000;
+constexpr uint32_t HEAP_END = 0x7C0000;
+constexpr uint32_t MODELS = HEAP, MODELS_END = HEAP_END;
+constexpr uint32_t BUF_SIZE = 0x170000, BUF_HEAP = 0x20000;
+constexpr uint32_t DURAL_LO = 0x7E0000, DURAL_HI = 0x7E8000;   // (Play as Dural's: never Customize's)
+constexpr uint32_t CUSTOM_LO = MODELS;       // (all of it game state: a reset puts it back from the board's copy)
 constexpr uint32_t STUBS = 0x9E000;          // program words for the stubs (erased in both programs: FFFFFFFF)
 
 // An entry's bytes (offsets): flags (1 on, 2 colours), the moves' fighter (0xFF own), the outfit (0xFF own), the
 // voice's fighter (0xFF own), then the colours as 15-bit words (bit 15 set: given)
-enum : uint32_t { E_FLAGS = 0, E_MOVES = 1, E_OUTFIT = 2, E_VOICE = 3, E_CLOTHES = 8, E_SKIN = 10, E_HAIR = 12 };
+enum : uint32_t { E_FLAGS = 0, E_MOVES = 1, E_OUTFIT = 2, E_VOICE = 3, E_HEAD = 4, E_UPPER = 5, E_LOWER = 6, E_CLOTHES = 8, E_SKIN = 10, E_HAIR = 12 };
 
 constexpr uint32_t REFS = RAM_AT + 0x80;     // [side 2] x 16: the colours' reference shades (below)
 
@@ -45,16 +72,30 @@ constexpr uint32_t REFS = RAM_AT + 0x80;     // [side 2] x 16: the colours' refe
 // reference: the first tile of the costume with enough of it, kept in RAM so a rollback and both sides agree)
 struct TexLevel { unsigned x, y, w, h; int shift; };   // a level stored: its place (the sheet's rows) and its scale
 void recolour_upload(Model3 &board, unsigned page, unsigned x, unsigned y, const TexLevel *levels, int n);
+// A head look's textures: the donor's head tiles (from the ROM, as the game's loader unpacks them) into the side's free
+// tiles (row 2 or 3, tiles 4-7), once the side's own start coming in this round (Model3::r3d_upload)
+void head_upload(Model3 &board, unsigned page, unsigned x, unsigned y);
+// Whether a costume's head can go on another's body, and why not ("" fits)
+std::string head_refusal(const Model3 &board, int body_costume, int head_costume);
+// The same for a whole look's parts from other costumes (-1 the body's own): its head, upper body and lower body
+std::string parts_refusal(const Model3 &board, int body_costume, int head, int upper, int lower);
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no
 // colours), its look's colours as the table has them
 void recolour_side(Model3 &board, int side);
 
 // The looks a player's side wears, by fighter number (0-12); a look as made is no entry. Written into the board's RAM
 // (game state); sides 0 and 1 (player 1's and player 2's)
-void write_looks(Model3 &board, int side, const fighter_look::Look (&looks)[fighter_look::FIGHTERS]);
+// Staged: taken by the side's next pick (a fighter held keeps the look it was picked with); now: worn at once too (a state
+// loaded at a round's start, the preview's; nothing held there)
+void write_looks(Model3 &board, int side, const fighter_look::Look (&looks)[fighter_look::FIGHTERS], bool now = false);
 void clear_looks(Model3 &board);
 // The hit spheres' table as the program has it (each costume its own fighter's): the patched read's before any round
 void reset_spheres(Model3 &board);
+// Customize's RAM (all but Play as Dural's, inside it): its two pieces, from the board's copy (a reset) or cleared
+void restore_ram(Model3 &board);
+void clear_ram(Model3 &board);
+// A loaded state's looks tables within what write_looks and the stubs make (a crafted one refused: Model3::state_sane)
+bool state_sane(const Model3 &board);
 
 } // namespace custom
 } // namespace m3

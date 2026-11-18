@@ -59,7 +59,7 @@ void look_preview::demo(const std::vector<Step> &steps)
 	m_demo = steps;
 	m_demo_at = 0;
 	m_demo_left = steps.empty() ? 0 : steps[0].frames;
-	if (m_booted && !m_ready.empty()) load(m_ready);
+	if (m_booted && !m_ready.empty()) { load(m_ready); wear(m_look); }
 }
 
 void look_preview::load(const std::vector<uint8_t> &s)
@@ -74,6 +74,7 @@ void look_preview::load(const std::vector<uint8_t> &s)
 
 void look_preview::frame(bool draw)
 {
+	if (stopping()) return;   // (asked to stop: what's left of a boot or a replay run through at once)
 	m3::Model3 &b = *m_board;
 	// the demo's inputs to player 1 (the fighter shown; facing right: forward is Right), then a rest, again
 	m3::Controls &c = b.controls;
@@ -85,7 +86,7 @@ void look_preview::frame(bool draw)
 		c.right[sd] = d & 0x40, c.left[sd] = d & 0x80, c.up[sd] = in & 0x20, c.down[sd] = in & 0x10;
 		c.punch[sd] = in & 1, c.kick[sd] = in & 2, c.guard[sd] = in & 4;
 		if (--m_demo_left <= 0) {
-			if (++m_demo_at >= m_demo.size()) { load(m_ready); m_demo_at = 0; }
+			if (++m_demo_at >= m_demo.size()) { load(m_ready); wear(m_look); m_demo_at = 0; }   // (again: the look worn again, its colours too)
 			m_demo_left = m_demo[m_demo_at].frames;
 		}
 	}
@@ -103,12 +104,12 @@ bool look_preview::boot()
 	m3::Model3 &b = *m_board;
 	b.reset();
 	b.hide_free_play_text();
-	for (int i = 0; i < 300 && b.coin_setting() < 0; i++) b.run_frame();
+	for (int i = 0; i < 300 && b.coin_setting() < 0; i++) { if (stopping()) return false; b.run_frame(); }
 	b.set_coin_setting(m3::Model3::COIN_FREE_PLAY);
 	b.reset();
 	std::vector<uint32_t> seeds(b.profile->map, b.profile->map + b.profile->map_count);
 	if (m_rec.build(b.cpu, b.program_image(), seeds.data(), seeds.size())) b.cpu.rec = &m_rec;
-	while (b.frame < 1290) frame(false);
+	while (b.frame < 1290) { if (stopping()) return false; frame(false); }
 	if (b.cpu.s.fatal) return false;
 	b.save_state(m_attract);
 	m_booted = true;
@@ -133,6 +134,7 @@ bool look_preview::to_select()
 	press(b.controls.start[1], 6);
 	run(194);
 	b.controls.down[1] = false;
+	if (stopping()) return false;
 	b.save_state(m_select);
 	m_select_stage = m_stage;
 	return !b.cpu.s.fatal;
@@ -158,21 +160,26 @@ bool look_preview::replay(int fighter, const fighter_look::Look &look)
 	int row = 0, col = 0;
 	if (!where(fighter, row, col)) return false;
 	// the fighter shown on player 2's side (their cursor from Kage, the top row's sixth: facing the game's camera, the
-	// stage seen behind them as a match shows it); player 1 Akira (where their cursor starts), or Pai beside him
+	// stage seen behind them as a match shows it); player 1 Akira (where their cursor starts), or Pai or Lau beside him:
+	// not the fighter, nor the head worn (one place a model: the head would be refused)
 	if (row) press(c.down[1], 4), run(10);
 	for (int k = 5; k < col; k++) press(c.right[1], 4), run(10);
 	for (int k = col; k < 5; k++) press(c.left[1], 4), run(10);
-	if (fighter == 0) press(c.right[0], 4), run(10);
+	const int p1[3] = { 0, 6, 4 };   // (Akira, Pai, Lau: the top row's first three)
+	int p1_col = 0;
+	while (p1_col < 2 && (p1[p1_col] == fighter || p1[p1_col] == look.head)) p1_col++;
+	for (int k = 0; k < p1_col; k++) press(c.right[0], 4), run(10);
 	press(c.punch[0], 4);
 	run(26);
 	press(c.punch[1], 4);
 	if (std::strcmp(b.profile->set, "vf3tb") == 0) { run(300); press(c.punch[1], 4); }   // (Team Battle's stage screen: the challenger's first)
 	run(READY_FRAMES);
-	if (b.cpu.s.fatal) return false;
+	if (b.cpu.s.fatal || stopping()) return false;
 	b.save_state(m_ready);
 	m_ready_stage = m_stage;
 	m_fighter = fighter;
 	m_outfit = std::max<int>(0, look.outfit);
+	m_head = look.head;
 	return true;
 }
 
@@ -182,7 +189,7 @@ void look_preview::wear(const fighter_look::Look &look)
 	fighter_look::Look mine[fighter_look::FIGHTERS];
 	mine[m_fighter] = look;
 	if (mine[m_fighter].outfit < 0) mine[m_fighter].outfit = 0;
-	m3::custom::write_looks(b, SIDE, mine);
+	m3::custom::write_looks(b, SIDE, mine, true);   // (worn at once: the round's start, loaded, was picked with it staged)
 	const uint32_t obj = *reinterpret_cast<const uint32_t *>(&b.ram[0x102108 + 4 * SIDE]);
 	if (obj >= 0x100000 && obj < 0x200000) b.ram[(obj + 0x71) ^ 3] = uint8_t(look.moves >= 0 ? look.moves : m_fighter);
 	m3::custom::recolour_side(b, SIDE);
@@ -201,7 +208,7 @@ look_preview::timing look_preview::show(int fighter, const fighter_look::Look &l
 	timing t;
 	const auto t0 = clock_::now();
 	if (!m_ok || fighter < 0 || fighter >= fighter_look::FIGHTERS) return t;
-	if (fighter != m_fighter || std::max<int>(0, look.outfit) != m_outfit || m_ready_stage != m_stage || m_ready.empty()) {
+	if (fighter != m_fighter || std::max<int>(0, look.outfit) != m_outfit || look.head != m_head || m_ready_stage != m_stage || m_ready.empty()) {
 		if (!replay(fighter, look)) return t;
 		t.replayed = true;
 	}

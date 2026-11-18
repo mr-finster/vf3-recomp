@@ -188,6 +188,6 @@ $(BIN)/lookstest: $(call objs,tools/lookstest.cpp src/host/looks.cpp)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
 # previewtest: Game > Customize's preview engine headless (src/host/look_preview.h): timings and pictures; not for a release
-$(BIN)/previewtest: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/looks.cpp src/host/look_preview.cpp tools/previewtest.cpp) $(SLJIT_OBJ)
+$(BIN)/previewtest: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/looks.cpp src/host/look_preview.cpp src/host/customise_preview.cpp tools/previewtest.cpp) $(SLJIT_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)

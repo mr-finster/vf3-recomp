@@ -33,6 +33,8 @@ struct Host
 	struct DemoStep { uint8_t in; int frames; };
 	std::function<void(const std::vector<DemoStep> &steps)> demo;
 	std::function<uint64_t()> now;   // (the screen's clock in ns, a recording's own (VF3_RECORD_MENU); none: SDL's)
+	// Whether a costume's head (0-25) goes on another's body, and why not ("" it does: custom::head_refusal)
+	std::function<std::string(int body, int head)> head_refusal;
 };
 
 // The screen (a page to push: menu.push(customise::page(host)))

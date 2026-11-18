@@ -329,9 +329,11 @@ bool Adapter::begin(const std::vector<uint8_t> &in)
 	// the cold start; else a release's program on both sides
 	int lf[2] = { -1, -1 };
 	looks::Look ll[2];
-	looks_match = looks::read_online_extra(extras[0], lf[0], ll[0]) && looks::read_online_extra(extras[1], lf[1], ll[1]);
+	// (a looks match only when a look is worn on either side: else a release's match, its watchers' terms and blob a
+	// release's too, so a release can watch two Customize games playing as made)
+	looks_match = looks::read_online_extra(extras[0], lf[0], ll[0]) && looks::read_online_extra(extras[1], lf[1], ll[1]) && (lf[0] >= 0 || lf[1] >= 0);
 	board.set_customize(false);
-	if (looks_match && (lf[0] >= 0 || lf[1] >= 0)) {
+	if (looks_match) {
 		if (board.set_customize(true) == 0) return false;
 		for (int sd = 0; sd < 2; sd++) {
 			fighter_look::Look a[fighter_look::FIGHTERS];

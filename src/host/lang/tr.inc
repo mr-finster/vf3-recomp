@@ -900,6 +900,10 @@ T(CU_CLOTHES, "Clothes")   // TODO translate
 T(CU_SKIN, "Skin")   // TODO translate
 T(CU_HAIR, "Hair")   // TODO translate
 T(CU_OUTFIT_OWN, "As picked")   // TODO translate
+T(CU_HEAD, "Head")   // TODO translate
+T(CU_OWN, "Own")   // TODO translate
+T(CU_HELP_HEAD, "Any fighter's head on this body: face, eyes and hair (hair that swings stays the body's). Dimmed: it won't fit.")   // TODO translate
+T(CU_SAVE_FAILED, "Your looks couldn't be saved (looks.ini): the last ones saved are kept")   // TODO translate
 T(CU_TYPE_A, "Type A")   // TODO translate
 T(CU_TYPE_B, "Type B")   // TODO translate
 T(CU_ON, "On")   // TODO translate

@@ -251,7 +251,16 @@ int main()
 			b.profiles[size_t(p)].slots[size_t(fi)][size_t(si)] = { i % 2 ? "LOOK " + std::to_string(i) : "", random_look(r, i % 3, fi) };
 			b.profiles[size_t(p)].active[size_t(fi)] = uint8_t(si);
 		}
-		b.save(path);
+		expect(b.save(path), "looks.ini saved");
+		// (a second save over the first, changed: read back as the second; the first build's std::rename left every
+		// save after the first in looks.ini.new on Windows)
+		looks::Book b1 = b;
+		b1.profiles[0].name = "FIRST";
+		expect(b1.save(path), "looks.ini saved (first of two)");
+		looks::Book c1;
+		expect(c1.load(path) && c1.profiles[0].name == "FIRST", "looks.ini read back after the first save");
+		expect(b.save(path), "looks.ini saved over it (second of two)");
+		expect(!std::filesystem::exists(path + ".new"), "no looks.ini.new left behind");
 		looks::Book c;
 		expect(c.load(path), "looks.ini read");
 		bool same = c.player == b.player;
@@ -265,7 +274,8 @@ int main()
 		looks::Book none;
 		expect(!none.any() && !none.load(path + ".none"), "no looks.ini: nothing worn");
 		std::filesystem::remove(path);
-		printf("looks.ini: saved and read back (4 profiles, 40 looks)\n");
+		expect(!b.save(std::filesystem::temp_directory_path().string() + "/no-such-folder/looks.ini"), "a save that can't be written says so");
+		printf("looks.ini: saved twice and read back each time (4 profiles, 40 looks); a failed save reported\n");
 	}
 	printf(failures ? "lookstest: %d FAILED\n" : "lookstest: all passed\n", failures);
 	return failures ? 1 : 0;

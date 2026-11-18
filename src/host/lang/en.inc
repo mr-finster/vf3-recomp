@@ -905,6 +905,10 @@ T(CU_CLOTHES, "Clothes")   // the colors' rows (16 bold, about 10 letters fit)
 T(CU_SKIN, "Skin")
 T(CU_HAIR, "Hair")
 T(CU_OUTFIT_OWN, "As picked")   // the outfit's first row: the select's own (player 1 the first outfit, player 2 the second; Start held the other)
+T(CU_HEAD, "Head")   // a category: another costume's head on this body
+T(CU_OWN, "Own")   // a list's first row: the fighter's own
+T(CU_HELP_HEAD, "Any fighter's head on this body: face, eyes and hair (hair that swings stays the body's). Dimmed: it won't fit.")
+T(CU_SAVE_FAILED, "Your looks couldn't be saved (looks.ini): the last ones saved are kept")   // a toast when looks.ini can't be written
 T(CU_TYPE_A, "Type A")
 T(CU_TYPE_B, "Type B")
 T(CU_ON, "On")

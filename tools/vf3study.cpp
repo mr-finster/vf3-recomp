@@ -134,12 +134,15 @@ static uint64_t state_hash_x()
 	}
 	std::vector<uint8_t> area;
 	if (board.customize_on()) {
-		area.assign(board.ram.begin() + m3::custom::RAM_AT, board.ram.begin() + m3::custom::RAM_END);
-		std::fill(board.ram.begin() + m3::custom::RAM_AT, board.ram.begin() + m3::custom::RAM_END, 0);
+		area.assign(board.ram.begin() + m3::custom::CUSTOM_LO, board.ram.begin() + m3::custom::RAM_END);
+		m3::custom::clear_ram(board);
 	}
 	const uint64_t h = state_hash();
 	for (const auto &[a, v] : put) *reinterpret_cast<uint32_t *>(&board.ram[a]) = v;
-	if (!area.empty()) std::copy(area.begin(), area.end(), board.ram.begin() + m3::custom::RAM_AT);
+	if (!area.empty()) {   // (Play as Dural's inside it kept as it was)
+		std::copy(area.begin(), area.begin() + (m3::custom::DURAL_LO - m3::custom::CUSTOM_LO), board.ram.begin() + m3::custom::CUSTOM_LO);
+		std::copy(area.begin() + (m3::custom::DURAL_HI - m3::custom::CUSTOM_LO), area.end(), board.ram.begin() + m3::custom::DURAL_HI);
+	}
 	return h;
 }
 
@@ -585,6 +588,9 @@ int main(int argc, char **argv)
 					const std::string k = a[i].substr(0, eq);
 					const unsigned long v = strtoul(a[i].c_str() + eq + 1, nullptr, k == "moves" || k == "outfit" || k == "voice" ? 10 : 16);
 					if (k == "moves") l.moves = int8_t(v);
+					else if (k == "head") l.head = int8_t(strtoul(a[i].c_str() + eq + 1, nullptr, 10));
+					else if (k == "upper") l.upper = int8_t(strtoul(a[i].c_str() + eq + 1, nullptr, 10));
+					else if (k == "lower") l.lower = int8_t(strtoul(a[i].c_str() + eq + 1, nullptr, 10));
 					else if (k == "voice") l.voice = int8_t(v);
 					else if (k == "outfit") l.outfit = int8_t(v);
 					else if (k == "clothes") l.clothes = fighter_look::rgb15(uint32_t(v));
@@ -593,7 +599,23 @@ int main(int argc, char **argv)
 				}
 				L[side][f] = l;
 			}
-			m3::custom::write_looks(board, side, L[side]);
+			m3::custom::write_looks(board, side, L[side], !(a.size() > 3 && a.back() == "staged"));   // (worn at once, unless "staged": then from the side's next pick)
+		} else if (c == "focushead") {   // focushead SIDE [dx dy dz]: the orbit's centre the side's head mesh (its record's id, found in the side's load list)
+			const uint32_t obj = peek(0x102108 + 4 * uint32_t(num(1) & 1), 4);
+			const uint32_t id = peek(obj + (board.profile && strcmp(board.profile->set, "vf3tb") == 0 ? 0x1EB2 : 0x1ECE), 2);
+			focus_addr = 0;
+			for (uint32_t e = 0x13F000 + 0x500 * uint32_t(num(1) & 1), k = 0; k < 0xA0; k++, e += 8)
+				if (peek(e, 2) == id) { focus_addr = peek(e + 4, 4); break; }
+			focus_vp = false;
+			for (int k = 0; k < 3; k++) focus_off[k] = a.size() > 2 + size_t(k) ? float(atof(a[2 + k].c_str())) : 0;
+			printf("focushead %lu: mesh %X at %06X\n", num(1), id, focus_addr);
+		} else if (c == "headfit") {   // headfit BODY HEAD: whether a costume's head goes on another's body (and why not)
+			const std::string why = m3::custom::head_refusal(board, int(num(1)), int(num(2)));
+			printf("headfit %d %d: %s\n", int(num(1)), int(num(2)), why.empty() ? "fits" : why.c_str());
+		} else if (c == "partsfit") {   // partsfit BODY HEAD UPPER LOWER (-1 own): whether a look's parts go on a body
+			const int v[4] = { int(strtol(a[1].c_str(), nullptr, 10)), int(strtol(a[2].c_str(), nullptr, 10)), int(strtol(a[3].c_str(), nullptr, 10)), int(strtol(a[4].c_str(), nullptr, 10)) };
+			const std::string why = m3::custom::parts_refusal(board, v[0], v[1], v[2], v[3]);
+			printf("partsfit %d %d %d %d: %s\n", v[0], v[1], v[2], v[3], why.empty() ? "fits" : why.c_str());
 		} else if (c == "noloks" || c == "nolooks") {
 			m3::custom::clear_looks(board);
 		} else if (c == "quit") {

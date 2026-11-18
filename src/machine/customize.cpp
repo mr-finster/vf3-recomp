@@ -4,8 +4,13 @@
 #include "model3.h"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
+#include <cstdio>
+#include <cstdlib>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <cstring>
 #include <vector>
 
@@ -36,6 +41,12 @@ constexpr uint32_t xoris(int ra, int rs, uint32_t v) { return D(27, uint32_t(rs)
 constexpr uint32_t rlwnm_dot(int ra, int rs, int rb, int mb, int me) { return 23u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(rb) << 11 | uint32_t(mb) << 6 | uint32_t(me) << 1 | 1; }
 constexpr uint32_t slwi(int ra, int rs, int n) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(n) << 11 | uint32_t(31 - n) << 1; }
 constexpr uint32_t b(uint32_t from, uint32_t to) { return 18u << 26 | ((to - from) & 0x3FFFFFC); }
+constexpr uint32_t lhz(int rt, int d, int ra) { return D(40, uint32_t(rt), uint32_t(ra), d); }
+constexpr uint32_t xori(int ra, int rs, uint32_t v) { return D(26, uint32_t(rs), uint32_t(ra), int32_t(v)); }
+constexpr uint32_t cmplw(int ra, int rb) { return X(0, uint32_t(ra), uint32_t(rb), 32); }
+constexpr uint32_t li(int rt, int v) { return addi(rt, 0, v); }
+constexpr uint32_t srwi(int ra, int rs, int n) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(32 - n) << 11 | uint32_t(n) << 6 | 31u << 1; }
+constexpr uint32_t and_dot(int ra, int rs, int rb) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rb), 28) | 1; }
 // a conditional branch on cr0: lt, gt, eq (bo 12 taken if set, 4 if clear)
 enum Cond { LT = 0, GT = 1, EQ = 2 };
 constexpr uint32_t bc(bool set, Cond c, uint32_t from, uint32_t to) { return 16u << 26 | (set ? 12u : 4u) << 21 | uint32_t(c) << 16 | ((to - from) & 0xFFFC); }
@@ -65,6 +76,22 @@ struct Sites
 	size_t body_count;
 	const uint32_t *voice;
 	size_t voice_count;
+	// Heads: the loader's two list reads (lis r9,...; addi r9,r9,...: list A's then list B's table), the model loader's
+	// table read (lis r8,0xFFA1; slwi r5,r16,3; lwzux r6,r8,r5; lwz r7,4(r8): r16 the model, r14 the fighter), the eyes'
+	// reads by costume (lbz r3,0x70(r14): their place, their two models, a third), and the texture loader's tables
+	// (the CROM bank by set, a set's first place, the places for player 1's row and player 2's)
+	uint32_t list_read[2];
+	uint32_t loader;
+	uint32_t eyes[5];
+	uint32_t tex_bank, tex_start, tex_place[2];
+	uint32_t head_tiles, head_bank;   // (the head set's loader 0x4D014: its first raw tile and count by costume, its bank)
+	uint32_t eye_tables[3];           // (the eyes' models by costume, halfwords: the eyes' reads' tables)
+	// Bodies: the hands' pieces' read (lbz r3,0x71(r14); lbz r4,0x70(r14): their table by fighter, the second outfit's
+	// 0x40 on) and that table
+	uint32_t hands_site, hands_table;
+	// The dynamic models' copy into RAM (the joints, the head's: 0x3B2E0, from the ROM's table: its lis r6,0xFFA1 ...
+	// add r6,r6,r5, with r3 the model and r4 where to)
+	uint32_t dyn_copy;
 };
 
 // Revision D's: the body's (found by the reads of +0x71 through a match's start and a fight, each read in its context):
@@ -100,10 +127,12 @@ const uint32_t TB_VOICE[] = { 0x2F34 };
 const Sites SITES[] = {
 	{ "vf3", 0x9D24, { 0x126BC, 0x126C4 }, { 0x126CC, 0x126D4 }, { 0x126D0, 0x126D8 }, 0xFFFDC268, true, 0x106029, { 0x2C9FC, 0x2CA6C },
 	  0xFFFC2A34, 0xFFFD4FD2, 0xFFFD5042, false,
-	  REV_D_BODY, sizeof REV_D_BODY / sizeof REV_D_BODY[0], REV_D_VOICE, sizeof REV_D_VOICE / sizeof REV_D_VOICE[0] },
+	  REV_D_BODY, sizeof REV_D_BODY / sizeof REV_D_BODY[0], REV_D_VOICE, sizeof REV_D_VOICE / sizeof REV_D_VOICE[0],
+	  { 0x5512C, 0x5514C }, 0x5490C, { 0x43088, 0x431F0, 0x4335C, 0x433A8, 0x43624 }, 0x7C640, 0x4C974, { 0x7C68C, 0x7C6BC }, 0x7C74C, 0x7C780, { 0xFFFDD55C, 0xFFFDD590, 0xFFFDD528 }, 0x57CD0, 0xFFFC91E0, 0x3B348 },
 	{ "vf3tb", 0xBF38, { 0x149E4, 0x149E8 }, { 0x149F4, 0x149FC }, { 0x149F8, 0x14A00 }, 0x0007ABA4, false, 0x106029, { 0x30874, 0 },
 	  0xFFFC0F94, 0xFFFD3A92, 0xFFFD3B02, true,
-	  TB_BODY, sizeof TB_BODY / sizeof TB_BODY[0], TB_VOICE, sizeof TB_VOICE / sizeof TB_VOICE[0] },
+	  TB_BODY, sizeof TB_BODY / sizeof TB_BODY[0], TB_VOICE, sizeof TB_VOICE / sizeof TB_VOICE[0],
+	  { 0x5A764, 0x5A784 }, 0x5A190, { 0x48518, 0x48680, 0x487EC, 0x48838, 0x48AB4 }, 0x82830, 0x52214, { 0x8287C, 0x828AC }, 0x8293C, 0x82970, { 0x817CC, 0x81800, 0x81798 }, 0x5D0D8, 0xFFFC7CA0, 0x40158 },
 };
 
 const Sites *sites_for(const Profile *p)
@@ -114,6 +143,56 @@ const Sites *sites_for(const Profile *p)
 }
 
 struct Word { uint32_t at, known, now; };
+
+// A side's block for a costume, as the loader (lists, models), the record stub and the hands' read decide it: rA = the
+// block (HB[side][costume]) when the side is a player's and the other side neither plays a costume the block takes a
+// part from nor has a look taking a part from one of the same (one place a model): the block's mask of donors against
+// the other's costume and its block's mask; else 0. rC the costume, rS the side (kept); rT1-rT3 and cr0 used
+void head_block(std::vector<uint32_t> &v, uint32_t base, const Sites &s, int rC, int rS, int rA, int rT1, int rT2, int rT3)
+{
+	constexpr int HI = int(custom::RAM_AT >> 16);
+	auto at = [&] { return base + 4 * uint32_t(v.size()); };
+	std::vector<size_t> to_none, to_ok;
+	v.push_back(li(rA, 0));
+	v.push_back(addis(rT1, 0, ha(s.playing)));
+	v.push_back(lbz(rT1, lo(s.playing), rT1));
+	v.push_back(srw(rT1, rT1, rS));
+	v.push_back(andi_(rT1, rT1, 1));
+	to_none.push_back(v.size()); v.push_back(0);           // beq none (the CPU's side)
+	v.push_back(slwi(rT1, rS, 7));
+	v.push_back(slwi(rT2, rC, 2));
+	v.push_back(add(rT1, rT1, rT2));
+	v.push_back(addis(rT1, rT1, HI));
+	v.push_back(lwz(rA, int(custom::HB & 0xFFFF), rT1));
+	v.push_back(cmplwi(rA, 0));
+	to_ok.push_back(v.size()); v.push_back(0);             // beq end (none: rA 0)
+	v.push_back(lwz(rT3, 20, rA));                         // the donors' mask
+	v.push_back(xori(rT1, rS, 1));
+	v.push_back(slwi(rT1, rT1, 2));
+	v.push_back(addis(rT1, rT1, ha(0x102108)));
+	v.push_back(lwz(rT1, lo(0x102108), rT1));             // the other side's fighter
+	v.push_back(lbz(rT2, 0x70, rT1));                      // its costume
+	v.push_back(srw(rT1, rT3, rT2));
+	v.push_back(andi_(rT1, rT1, 1));
+	const size_t nz = v.size(); v.push_back(0);            // bne none (it plays a donor)
+	v.push_back(xori(rT1, rS, 1));
+	v.push_back(slwi(rT1, rT1, 7));
+	v.push_back(slwi(rT2, rT2, 2));
+	v.push_back(add(rT1, rT1, rT2));
+	v.push_back(addis(rT1, rT1, HI));
+	v.push_back(lwz(rT1, int(custom::HB & 0xFFFF), rT1));
+	v.push_back(cmplwi(rT1, 0));
+	to_ok.push_back(v.size()); v.push_back(0);             // beq end
+	v.push_back(lwz(rT1, 20, rT1));
+	v.push_back(and_dot(rT1, rT1, rT3));
+	to_ok.push_back(v.size()); v.push_back(0);             // beq end (no donor the same)
+	const uint32_t none = at();
+	v.push_back(li(rA, 0));
+	const uint32_t end = at();
+	for (size_t k : to_none) v[k] = bc(true, EQ, base + 4 * uint32_t(k), none);
+	for (size_t k : to_ok) v[k] = bc(true, EQ, base + 4 * uint32_t(k), end);
+	v[nz] = bc(false, EQ, base + 4 * uint32_t(nz), none);
+}
 
 // The patches for a program (empty: not known)
 std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)> &s_word)
@@ -169,6 +248,33 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	a.push_back(slwi(10, 10, 2));
 	a.push_back(addis(10, 10, ha(custom::SPHERES)));
 	a.push_back(stw(9, lo(custom::SPHERES), 10));
+	// The head: first the costume's own (its own eyes, no head this round), then a player's side's head look for it
+	// when it plays (head_block below: the same choice the loader made for the lists and models): the block's record
+	// (+0x64, and r3: the fill reads it on), the donor's eyes, and the donor's tiles to come
+	{
+		constexpr int HI = int(custom::RAM_AT >> 16);
+		auto o = [](uint32_t x) { return int(x & 0xFFFF); };
+		a.push_back(lbz(4, 0x70, 14));                     // r4 = costume
+		a.push_back(lbz(5, 4, 14));                        // r5 = side
+		a.push_back(addis(8, 4, HI));
+		a.push_back(stb(4, o(custom::HEADC), 8));          // HEADC[c] = c
+		a.push_back(addis(8, 5, HI));
+		a.push_back(li(10, 0));
+		a.push_back(stb(10, o(custom::HEADST), 8));        // HEADST[side] = 0, its tiles not in
+		a.push_back(stb(10, o(custom::HEADST) + 2, 8));
+		head_block(a, custom::STUBS, s, 4, 5, 9, 6, 7, 8);
+		a.push_back(cmplwi(9, 0));
+		const size_t h1 = a.size(); a.push_back(0);        // beq done
+		a.push_back(lwz(3, 4, 9));                         // the record
+		a.push_back(stw(3, 0x64, 14));
+		a.push_back(lwz(7, 0, 9));                         // the donor
+		a.push_back(addis(8, 4, HI));
+		a.push_back(stb(7, o(custom::HEADC), 8));          // its eyes
+		a.push_back(addis(8, 5, HI));
+		a.push_back(addi(10, 7, 1));
+		a.push_back(stb(10, o(custom::HEADST), 8));
+		a[h1] = bc(true, EQ, custom::STUBS + 4 * uint32_t(h1), at());
+	}
 	a.push_back(b(at(), back));
 	w.push_back({ s.record_store, stw(3, 0x64, 14), b(s.record_store, custom::STUBS) });
 	for (size_t k = 0; k < a.size(); k++) w.push_back({ custom::STUBS + 4 * uint32_t(k), 0xFFFFFFFFu, a[k] });
@@ -179,6 +285,31 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	std::vector<uint32_t> p;
 	auto pat = [&] { return pick + 4 * uint32_t(p.size()); };
 	p.push_back(rlwnm_dot(2, 4, 5, 0, 0));                 // (the word replaced: Start held)
+	// the side's look for the fighter as staged taken now: its entry, its two outfits' head blocks and the buffer they're
+	// in (a fighter held, not picked again, keeps the look it was picked with; r2 and cr0 kept: lwz/stw only)
+	{
+		constexpr int HI = int(custom::RAM_AT >> 16);
+		auto o = [](uint32_t x) { return int(x & 0xFFFF); };
+		p.push_back(slwi(8, 3, 8));
+		p.push_back(slwi(0, 7, 4));
+		p.push_back(add(8, 8, 0));
+		p.push_back(addis(8, 8, HI));
+		for (int k = 0; k < 16; k += 4) {
+			p.push_back(lwz(0, o(custom::ENTRIES_STAGE) + k, 8));
+			p.push_back(stw(0, o(custom::ENTRIES) + k, 8));
+		}
+		p.push_back(slwi(8, 3, 7));
+		p.push_back(slwi(0, 7, 2));
+		p.push_back(add(8, 8, 0));
+		p.push_back(addis(8, 8, HI));
+		for (int k : { 0, 13 * 4 }) {
+			p.push_back(lwz(0, o(custom::HB_STAGE) + k, 8));
+			p.push_back(stw(0, o(custom::HB) + k, 8));
+		}
+		p.push_back(addis(8, 3, HI));
+		p.push_back(lbz(0, o(custom::STAGE_BUF), 8));
+		p.push_back(stb(0, o(custom::STAGE_BUF) + 2, 8));
+	}
 	p.push_back(slwi(8, 3, 4));
 	p.push_back(add(8, 8, 7));
 	p.push_back(slwi(8, 8, 4));                            // (side x 16 + fighter) x 16
@@ -245,7 +376,7 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 		for (size_t k = 0; k < q.size(); k++) w.push_back({ r + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
 		r += 4 * uint32_t(q.size());
 	};
-	for (size_t i = 0; i < s.body_count; i++) redirect(s.body[i], custom::BODY);
+	for (size_t i = 0; i < s.body_count; i++) if (s.body[i] != s.hands_site) redirect(s.body[i], custom::BODY);
 	for (size_t i = 0; i < s.voice_count; i++) redirect(s.voice[i], custom::VOICE);
 	if (!known) return {};
 	// The hit spheres: by costume (+0x70) from the table the stub fills
@@ -254,6 +385,147 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 		w.push_back({ s.sphere_lbz[i], lbz(reg[i], 0x71, obj[i]), lbz(reg[i], 0x70, obj[i]) });
 		w.push_back({ s.sphere_addis[i], addis(reg[i], reg[i], ha(s.sphere_table)), addis(reg[i], reg[i], ha(custom::SPHERES)) });
 		w.push_back({ s.sphere_addi[i], addi(reg[i], reg[i], lo(s.sphere_table)), addi(reg[i], reg[i], lo(custom::SPHERES)) });
+	}
+	// Heads. The loader's lists: a side's head look's (head_block) or the ROM's; lis r9 of each table to a stub that
+	// gives r4 and returns to the code after the table's lwzx (r3, r5-r10 free there: set before they're read)
+	for (int i = 0; i < 2; i++) {
+		const uint32_t site = s.list_read[i], rom = i ? s.list_b : s.list_a;
+		if (s_word(site) != addis(9, 0, ha(rom)) || s_word(site + 4) != addi(9, 9, lo(rom))) return {};
+		std::vector<uint32_t> q;
+		const uint32_t q0 = r;
+		q.push_back(lbz(5, 4, 14));
+		head_block(q, q0, s, 17, 5, 9, 6, 7, 8);
+		q.push_back(cmplwi(9, 0));
+		const size_t d = q.size(); q.push_back(0);         // beq the ROM's
+		q.push_back(lwz(4, i ? 12 : 8, 9));
+		q.push_back(b(q0 + 4 * uint32_t(q.size()), site + 16));
+		q[d] = bc(true, EQ, q0 + 4 * uint32_t(d), q0 + 4 * uint32_t(q.size()));
+		q.push_back(slwi(6, 17, 2));
+		q.push_back(addis(6, 6, int(custom::RAM_AT >> 16)));
+		q.push_back(lwz(4, int((i ? custom::DEF_B : custom::DEF_A) & 0xFFFF), 6));
+		q.push_back(b(q0 + 4 * uint32_t(q.size()), site + 16));
+		w.push_back({ site, addis(9, 0, ha(rom)), b(site, q0) });
+		for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 4 * uint32_t(q.size());
+	}
+	// The model loader: a model the side's head look has in RAM from there (its size and place), else the ROM's table
+	{
+		const uint32_t L = s.loader;
+		const uint32_t was[4] = { addis(8, 0, -0x5F), slwi(5, 16, 3), X(6, 8, 5, 55), lwz(7, 4, 8) };   // (lwzux r6,r8,r5)
+		std::vector<uint32_t> q;
+		const uint32_t q0 = r;
+		auto qat = [&] { return q0 + 4 * uint32_t(q.size()); };
+		q.push_back(lbz(5, 4, 14));
+		q.push_back(lbz(10, 0x70, 14));
+		head_block(q, q0, s, 10, 5, 9, 6, 7, 8);
+		q.push_back(cmplwi(9, 0));
+		const size_t d1 = q.size(); q.push_back(0);        // beq the ROM's
+		q.push_back(lwz(8, 16, 9));                        // the block's models
+		const uint32_t loop = qat();
+		q.push_back(lhz(5, 0, 8));
+		q.push_back(cmplwi(5, 0xFFFF));
+		const size_t d2 = q.size(); q.push_back(0);        // beq the ROM's
+		q.push_back(cmplw(5, 16));
+		const size_t f1 = q.size(); q.push_back(0);        // beq found
+		q.push_back(addi(8, 8, 12));
+		q.push_back(b(qat(), loop));
+		const uint32_t found = qat();
+		q.push_back(lwz(6, 4, 8));
+		q.push_back(lwz(7, 8, 8));
+		q.push_back(addis(7, 7, 0x100));                   // (the copy adds 0xFEFFFFFC: the RAM address less 4)
+		q.push_back(b(qat(), L + 0x14));
+		const uint32_t rom = qat();
+		for (uint32_t k : was) q.push_back(k);
+		q.push_back(b(qat(), L + 0x10));
+		q[d1] = bc(true, EQ, q0 + 4 * uint32_t(d1), rom);
+		q[d2] = bc(true, EQ, q0 + 4 * uint32_t(d2), rom);
+		q[f1] = bc(true, EQ, q0 + 4 * uint32_t(f1), found);
+		for (int k = 0; k < 4; k++) if (s_word(L + 4 * uint32_t(k)) != was[k]) return {};
+		w.push_back({ L, was[0], b(L, q0) });
+		for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 4 * uint32_t(q.size());
+	}
+	// The eyes by the head's costume: lbz r3,0x70(r14); oris r3,r3,0x7F; lbz r3,HEADC(r3)
+	for (uint32_t site : s.eyes) {
+		if (s_word(site) != lbz(3, 0x70, 14)) return {};
+		const uint32_t q[4] = { lbz(3, 0x70, 14), D(25, 3, 3, int32_t(custom::RAM_AT >> 16)), lbz(3, int(custom::HEADC & 0xFFFF), 3), b(r + 12, site + 4) };
+		w.push_back({ site, lbz(3, 0x70, 14), b(site, r) });
+		for (int k = 0; k < 4; k++) w.push_back({ r + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 16;
+	}
+	// The dynamic models' copies (their template in RAM, its polygons' places what's drawn each frame): a model either
+	// side's block has in RAM from there (one place a model: a donor is on one side), else the ROM's. r19-r26 free there
+	// (saved, and loaded before they're read)
+	{
+		const uint32_t site = s.dyn_copy;
+		const uint32_t was[8] = { addis(6, 0, -0x5F), slwi(3, 3, 3), add(6, 6, 3), lwz(7, 0, 6), lwz(6, 4, 6), slwi(7, 7, 2), slwi(6, 6, 2), add(6, 6, 5) };
+		for (int k = 0; k < 8; k++) if (s_word(site + 4 * uint32_t(k)) != was[k]) return {};
+		if (s_word(site + 32) != add(7, 4, 7) || s_word(site + 36) != lwz(19, 0, 6)) return {};
+		std::vector<uint32_t> q;
+		const uint32_t q0 = r;
+		auto qat = [&] { return q0 + 4 * uint32_t(q.size()); };
+		q.push_back(li(20, 0));
+		const uint32_t side_loop = qat();
+		q.push_back(slwi(21, 20, 2));
+		q.push_back(addis(21, 21, ha(0x102108)));
+		q.push_back(lwz(21, lo(0x102108), 21));               // the side's fighter
+		q.push_back(srwi(22, 21, 16));
+		q.push_back(addi(22, 22, -0x10));
+		q.push_back(cmplwi(22, 0x10));
+		const size_t n0 = q.size(); q.push_back(0);           // bge next (not one: 0x100000-0x1FFFFF)
+		q.push_back(lbz(22, 0x70, 21));
+		head_block(q, q0, s, 22, 20, 23, 24, 25, 26);
+		q.push_back(cmplwi(23, 0));
+		const size_t n1 = q.size(); q.push_back(0);           // beq next
+		q.push_back(lwz(24, 16, 23));
+		const uint32_t search = qat();
+		q.push_back(lhz(25, 0, 24));
+		q.push_back(cmplwi(25, 0xFFFF));
+		const size_t n2 = q.size(); q.push_back(0);           // beq next
+		q.push_back(cmplw(25, 3));
+		const size_t f1 = q.size(); q.push_back(0);           // beq found
+		q.push_back(addi(24, 24, 12));
+		q.push_back(b(qat(), search));
+		const uint32_t found = qat();
+		q.push_back(lwz(7, 4, 24));
+		q.push_back(lwz(6, 8, 24));
+		q.push_back(slwi(7, 7, 2));
+		q.push_back(b(qat(), site + 32));                     // (add r7,r4,r7; the copy)
+		const uint32_t next = qat();
+		q.push_back(addi(20, 20, 1));
+		q.push_back(cmplwi(20, 2));
+		q.push_back(bc(true, LT, qat(), side_loop));
+		for (uint32_t k : was) q.push_back(k);                // the ROM's
+		q.push_back(b(qat(), site + 32));
+		q[n0] = bc(false, LT, q0 + 4 * uint32_t(n0), next);
+		q[n1] = bc(true, EQ, q0 + 4 * uint32_t(n1), next);
+		q[n2] = bc(true, EQ, q0 + 4 * uint32_t(n2), next);
+		q[f1] = bc(true, EQ, q0 + 4 * uint32_t(f1), found);
+		w.push_back({ site, was[0], b(site, q0) });
+		for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 4 * uint32_t(q.size());
+	}
+	// The hands' pieces by the upper body's costume: r4 = the block's upper body (else the costume), r3 its fighter (r5-r10
+	// and cr0 free: set before they're read)
+	{
+		const uint32_t site = s.hands_site;
+		if (s_word(site) != lbz(3, 0x71, 14) || s_word(site + 4) != lbz(4, 0x70, 14)) return {};
+		std::vector<uint32_t> q;
+		const uint32_t q0 = r;
+		q.push_back(lbz(4, 0x70, 14));
+		q.push_back(lbz(5, 4, 14));
+		head_block(q, q0, s, 4, 5, 9, 6, 7, 8);
+		q.push_back(cmplwi(9, 0));
+		q.push_back(bc(true, EQ, q0 + 4 * uint32_t(q.size()), q0 + 4 * uint32_t(q.size() + 2)));
+		q.push_back(lwz(4, 24, 9));
+		q.push_back(mr(3, 4));
+		q.push_back(cmplwi(4, 13));
+		q.push_back(bc(true, LT, q0 + 4 * uint32_t(q.size()), q0 + 4 * uint32_t(q.size() + 2)));
+		q.push_back(addi(3, 4, -13));
+		q.push_back(b(q0 + 4 * uint32_t(q.size()), site + 8));
+		w.push_back({ site, lbz(3, 0x71, 14), b(site, q0) });
+		for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 4 * uint32_t(q.size());
 	}
 	return w;
 }
@@ -278,7 +550,7 @@ int Model3::set_customize(bool on, bool live)
 			crom_word(it->first) = it->second;
 			if (live) ram_word(it->first) = it->second;
 		}
-		if (!custom_words.empty() && ram.size() >= custom::RAM_END) std::fill(ram.begin() + custom::RAM_AT, ram.begin() + custom::RAM_END, 0);
+		if (!custom_words.empty()) custom::clear_ram(*this);
 		custom_words.clear();
 		custom_patched.clear();
 		custom_ram.clear();
@@ -289,7 +561,7 @@ int Model3::set_customize(bool on, bool live)
 			for (const auto &[a, was] : custom_words)
 				if (ram_word(a) == was) ram_word(a) = crom_word(a);
 			if (!custom_ram.empty() && *reinterpret_cast<uint32_t *>(&ram[custom::SPHERES]) == 0)   // (and its table, if that state had none)
-				memcpy(&ram[custom::RAM_AT], custom_ram.data(), custom_ram.size());
+				custom::restore_ram(*this);
 		}
 		return int(custom_words.size());
 	}
@@ -305,8 +577,8 @@ int Model3::set_customize(bool on, bool live)
 		crom_word(k.at) = k.now;
 		if (live) ram_word(k.at) = k.now;
 	}
-	custom_ram.assign(custom::RAM_END - custom::RAM_AT, 0);
-	std::fill(ram.begin() + custom::RAM_AT, ram.begin() + custom::RAM_END, 0);
+	custom_ram.assign(custom::RAM_END - custom::CUSTOM_LO, 0);
+	custom::clear_ram(*this);
 	custom::reset_spheres(*this);
 	return int(custom_words.size());
 }
@@ -318,17 +590,37 @@ namespace {
 void put8(Model3 &b, uint32_t a, uint8_t v)
 {
 	b.ram[a ^ 3] = v;
-	if (b.custom_ram.size() == RAM_END - RAM_AT) b.custom_ram[(a - RAM_AT) ^ 3] = v;
+	if (b.custom_ram.size() == RAM_END - CUSTOM_LO) b.custom_ram[(a - CUSTOM_LO) ^ 3] = v;
 }
 void put16(Model3 &b, uint32_t a, uint16_t v) { put8(b, a, uint8_t(v >> 8)); put8(b, a + 1, uint8_t(v)); }
 void put32(Model3 &b, uint32_t a, uint32_t v) { for (int k = 0; k < 4; k++) put8(b, a + uint32_t(k), uint8_t(v >> (24 - 8 * k))); }
 } // namespace
 
-void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGHTERS])
+void restore_ram(Model3 &b)
+{
+	if (b.custom_ram.size() != RAM_END - CUSTOM_LO || b.ram.size() < RAM_END) return;
+	memcpy(&b.ram[CUSTOM_LO], b.custom_ram.data(), DURAL_LO - CUSTOM_LO);
+	memcpy(&b.ram[DURAL_HI], b.custom_ram.data() + (DURAL_HI - CUSTOM_LO), RAM_END - DURAL_HI);
+}
+void clear_ram(Model3 &b)
+{
+	if (b.ram.size() < RAM_END) return;
+	std::fill(b.ram.begin() + CUSTOM_LO, b.ram.begin() + DURAL_LO, 0);
+	std::fill(b.ram.begin() + DURAL_HI, b.ram.begin() + RAM_END, 0);
+}
+
+namespace {
+uint8_t ram8(const Model3 &b, uint32_t a);
+void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&looks)[fighter_look::FIGHTERS]);
+}
+
+void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGHTERS], bool now)
 {
 	if (board.ram.size() < RAM_END || side < 0 || side > 1) return;
+	// the buffer the side's pick hasn't taken: its heads written there, its entries and blocks staged (now: taken too)
+	const int buf = 1 - (ram8(board, STAGE_BUF + 2 + uint32_t(side)) & 1);
 	for (int f = 0; f < 16; f++) {
-		const uint32_t e = ENTRIES + uint32_t(side * 16 + f) * ENTRY;
+		const uint32_t e = ENTRIES_STAGE + uint32_t(side * 16 + f) * ENTRY;
 		for (uint32_t k = 0; k < ENTRY; k++) put8(board, e + k, 0);
 		if (f >= fighter_look::FIGHTERS || looks[f].made()) continue;
 		const Look &l = looks[f];
@@ -340,6 +632,16 @@ void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGH
 		put16(board, e + E_CLOTHES, l.clothes ? uint16_t(0x8000 | fighter_look::to555(l.clothes)) : 0);
 		put16(board, e + E_SKIN, l.skin ? uint16_t(0x8000 | fighter_look::to555(l.skin)) : 0);
 		put16(board, e + E_HAIR, l.hair ? uint16_t(0x8000 | fighter_look::to555(l.hair)) : 0);
+		put8(board, e + E_HEAD, l.head >= 0 && l.head < fighter_look::COSTUMES ? uint8_t(l.head) : 0xFF);
+		put8(board, e + E_UPPER, l.upper >= 0 && l.upper < fighter_look::COSTUMES ? uint8_t(l.upper) : 0xFF);
+		put8(board, e + E_LOWER, l.lower >= 0 && l.lower < fighter_look::COSTUMES ? uint8_t(l.lower) : 0xFF);
+	}
+	if (const Sites *s = sites_for(board.profile)) write_parts(board, *s, side, buf, looks);
+	put8(board, STAGE_BUF + uint32_t(side), uint8_t(buf));
+	if (now) {
+		for (uint32_t k = 0; k < 16 * ENTRY; k++) put8(board, ENTRIES + uint32_t(side) * 16 * ENTRY + k, ram8(board, ENTRIES_STAGE + uint32_t(side) * 16 * ENTRY + k));
+		for (uint32_t k = 0; k < 128; k++) put8(board, HB + uint32_t(side) * 128 + k, ram8(board, HB_STAGE + uint32_t(side) * 128 + k));
+		put8(board, STAGE_BUF + 2 + uint32_t(side), uint8_t(buf));
 	}
 }
 
@@ -347,6 +649,9 @@ void clear_looks(Model3 &board)
 {
 	if (board.ram.size() < RAM_END) return;
 	for (uint32_t a = ENTRIES; a < ENTRIES + 2 * 16 * ENTRY; a++) put8(board, a, 0);
+	for (uint32_t a = HB; a < HB + 256; a++) put8(board, a, 0);
+	for (uint32_t a = ENTRIES_STAGE; a < ENTRIES_STAGE + 2 * 16 * ENTRY; a++) put8(board, a, 0);
+	for (uint32_t a = HB_STAGE; a < HB_STAGE + 256; a++) put8(board, a, 0);
 }
 
 // ---- the colours ----
@@ -673,6 +978,920 @@ void recolour_side(Model3 &b, int side)
 	}
 }
 
+// ---- heads ----
+
+namespace {
+
+// A word as the CPU reads it from the ROM: the CROM's, or for the program's own tables (below 8 MB) the program in the
+// CROM the boot copies to RAM (never RAM itself: a board not booted yet, or another machine's, has it the same)
+uint32_t rd32(const Model3 &b, uint32_t a)
+{
+	if (a < 0x800000) {
+		const size_t at = b.profile->program_at + (a & ~3u);
+		return at + 4 <= b.crom.size() && a < b.profile->program_size ? *reinterpret_cast<const uint32_t *>(&b.crom[at]) : 0;
+	}
+	return b.peek32(a);
+}
+uint16_t rom16(const Model3 &b, uint32_t a) { return uint16_t(rd32(b, a & ~3u) >> (a & 2 ? 0 : 16)); }
+uint8_t rom8(const Model3 &b, uint32_t a) { return uint8_t(rd32(b, a & ~3u) >> (24 - 8 * (a & 3))); }
+
+std::vector<uint16_t> rom_list(const Model3 &b, uint32_t table, int c)
+{
+	std::vector<uint16_t> v;
+	const uint32_t p = b.peek32(table + 4 * uint32_t(c));
+	if (!p) return v;
+	for (uint32_t k = 0; k < 600; k++) {
+		const uint16_t id = rom16(b, p + 2 * k);
+		if (id == 0xFFFF) break;
+		v.push_back(id);
+	}
+	return v;
+}
+
+// A model's words as the CPU reads them from the ROM (the loader's copy: size and place from the model table)
+bool rom_model(const Model3 &b, uint16_t id, std::vector<uint32_t> &w)
+{
+	const uint32_t n = b.peek32(0xFFA10000 + 8 * uint32_t(id)), off = b.peek32(0xFFA10004 + 8 * uint32_t(id));
+	const size_t at = 0x1000000 + size_t(off) * 4;
+	w.clear();
+	if (!n || n > 0x40000 || at + size_t(n) * 4 > b.banked.size()) return false;
+	w.resize(n);
+	memcpy(w.data(), &b.banked[at], size_t(n) * 4);
+	return true;
+}
+uint32_t model_size(const Model3 &b, uint16_t id) { return b.peek32(0xFFA10000 + 8 * uint32_t(id)); }
+
+// Each textured polygon's header words 4 and 5 (the texture's place) in a model's words (the CPU's order): f(h4, h5)
+template <class F> void each_texture(std::vector<uint32_t> &w, F f)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	const size_t n = w.size();
+	for (size_t i = 0; i + 7 <= n;) {
+		uint32_t h[7];
+		for (int k = 0; k < 7; k++) h[k] = __builtin_bswap32(w[i + size_t(k)]);
+		if (h[6] == 0) break;
+		if ((h[6] & 0x400) && (h[4] >> 6 & 1)) {
+			uint32_t h4 = h[4], h5 = h[5];
+			f(h4, h5, h[3]);
+			w[i + 4] = __builtin_bswap32(h4);
+			w[i + 5] = __builtin_bswap32(h5);
+		}
+		const int count = (h[0] & 0x40) ? 4 : 3;
+		if (h[1] & 4) break;
+		i += 7 + size_t(count - SHARED[h[0] & 0xF]) * 4;
+	}
+}
+unsigned tex_x(uint32_t h4, uint32_t h5) { return (32 * (((h4 & 0x1F) << 1) | ((h5 >> 7) & 1))) & 2047; }
+unsigned tex_y(uint32_t h5) { return (32 * (h5 & 0x1F)) & 1023; }
+unsigned tex_w(uint32_t h3) { const unsigned sx = h3 >> 3 & 7; return 32u << (sx < 6 ? sx : 0); }
+unsigned tex_h(uint32_t h3) { const unsigned sy = h3 & 7; return 32u << (sy < 6 ? sy : 0); }
+
+// Each costume's pieces on its head bone that its own code draws (hair and ribbons on chains, earrings; list B's),
+// from a survey of each as player 1 at five moments (tools/vf3study models), each widened to its run of ids in list B:
+// emptied when another head is on it
+const std::vector<uint16_t> HEAD_CHAINS[26] = {
+	{ 0x10C8, 0x10C9, 0x10CA, 0x10CB },
+	{ 0x14C, 0x14D, 0x14E, 0x14F, 0x150, 0x151, 0x152, 0x153, 0x154, 0x155, 0x156, 0x157, 0x158, 0x159, 0x15A, 0x15B, 0x15C, 0x15D, 0x15E, 0x15F, 0x160, 0x161, 0x162, 0x163, 0x164, 0xD63, 0xD64, 0xD65, 0xD66, 0xD67, 0xD68 },
+	{ 0x466, 0x467, 0x468, 0x469, 0x46A, 0x46B, 0x4DF, 0x4E0, 0x4E1, 0x4E2, 0x4E3, 0xB76, 0x1490, 0x177D, 0x177E, 0x177F, 0x1780, 0x1781, 0x1782, 0x1783, 0x1784, 0x1785, 0x1786, 0x1787, 0x1788, 0x18D0, 0x18D1, 0x18D2, 0x18D3, 0x18D4, 0x18D5, 0x1B4C, 0x1B4D, 0x1B4E, 0x1B4F, 0x1B50, 0x1B51 },
+	{ 0x1789, 0x178A, 0x178B, 0x178C },
+	{  },
+	{ 0x61, 0x14A },
+	{ 0x122, 0x123, 0x149 },
+	{ 0x400, 0x401, 0x402, 0x1044 },
+	{ 0x4B6, 0xE67, 0xE68, 0xE69, 0xE6A, 0xE6B, 0xE6C, 0xE6D, 0xE6E, 0xE6F, 0xE70, 0xE71, 0xE72, 0xE73, 0xE74, 0xE75, 0xE76, 0xE77, 0xE78, 0xE79, 0xE7A, 0xE7B, 0xE7C, 0xE7D, 0xE7E },
+	{  },
+	{  },
+	{ 0x34A, 0x34B, 0x34C, 0x34D, 0x34E, 0x34F, 0x350, 0x351, 0x352, 0x353, 0x354, 0x355, 0x356, 0x357, 0x358, 0x359, 0x35A, 0x35B, 0x35C, 0x35D, 0xF0E, 0xF0F },
+	{  },
+	{ 0x1C53, 0x1C54, 0x1C55, 0x1C56 },
+	{ 0x2F7, 0x2F8, 0x2F9, 0x2FA, 0x2FB, 0x2FC, 0x2FD, 0x2FE, 0x2FF, 0x300, 0x301, 0x302, 0x303, 0x304, 0x305, 0x306, 0x307, 0x308, 0x309, 0x30A, 0x30B, 0x30C, 0x30D, 0x30E, 0x30F, 0xD69, 0xD6A, 0xD6B, 0xD6C, 0xD6D, 0xD6E },
+	{ 0xB73, 0xB74, 0xB75, 0xCF6, 0xCF7, 0xCF8, 0xCF9, 0xCFA, 0xCFB, 0xCFC, 0xCFD, 0xCFE, 0xCFF, 0xD00, 0xD01, 0xD02, 0xD03, 0xD04, 0x145C, 0x145D, 0x145E, 0x145F, 0x1460, 0x1461, 0x1557, 0x1558, 0x1559, 0x155A, 0x155B, 0x155C, 0x155D },
+	{ 0x2E0 },
+	{  },
+	{ 0x12A2 },
+	{ 0x16D0, 0x16D1, 0x16D2 },
+	{ 0x1041, 0x1042, 0x1043, 0x1340 },
+	{ 0x61C, 0xE7F, 0xE80, 0xE81, 0xE82, 0xE83, 0xE84, 0xE85, 0xE86, 0xE87, 0xE88, 0xE89, 0xE8A, 0xE8B, 0xE8C, 0xE8D, 0xE8E, 0xE8F, 0xE90, 0xE91, 0xE92, 0xE93, 0xE94, 0xE95, 0xE96, 0x17BE, 0x17C3, 0x17C4 },
+	{  },
+	{ 0x1106, 0x1107 },
+	{ 0xB65, 0xB66, 0xB67, 0xB68, 0xB69, 0xB6A, 0xB6B, 0xB6C, 0xB6D, 0xB6E, 0xB6F, 0xB70, 0xC80, 0x1476, 0x1477 },
+	{  },
+};
+// and the ones under its head's own nodes (its assembly's): loaded with the head when it goes on another body
+const std::vector<uint16_t> HEAD_EXTRA[26] = {
+	{  },
+	{  },
+	{  },
+	{  },
+	{  },
+	{  },
+	{  },
+	{  },
+	{ 0x25A, 0x369 },
+	{  },
+	{  },
+	{  },
+	{ 0x4AB, 0x859 },
+	{  },
+	{  },
+	{  },
+	{  },
+	{  },
+	{ 0x12A1 },
+	{ 0x16CF },
+	{ 0x133F },
+	{ 0x628, 0x6BB },
+	{  },
+	{  },
+	{  },
+	{ 0x1365 },
+};
+
+// A costume's head: list A's mesh to face (the mesh, the eyes, the face, Kage's and Lau's assembly), and the part list's
+// head assembly (list B's, most of them)
+struct Head
+{
+	bool ok = false;
+	std::vector<uint16_t> seg;   // list A's, in order
+	uint16_t assembly = 0xFFFF;
+	bool assembly_in_b = false;
+	std::vector<uint16_t> extra;   // (list B's pieces under its assembly's nodes: HEAD_EXTRA)
+	std::vector<uint16_t> eyes_a, eyes_b;   // (the eyes' tables' models not in seg, from list A or B: Taka-Arashi's before his mesh)
+	uint32_t rec = 0;
+};
+Head head_of(const Model3 &b, const Sites &s, int c)
+{
+	Head h;
+	if (c < 0 || c >= fighter_look::COSTUMES) return h;
+	h.rec = b.peek32(s.costume_table + 4 * uint32_t(c));
+	const uint16_t mesh = uint16_t(b.peek32(h.rec + 0x20) & 0xFFFF), face = rom16(b, h.rec + 0x2C);
+	if (mesh == 0xFFFF || face == 0xFFFF) return h;   // (Dural: all her parts in list A, no head of its own)
+	h.assembly = uint16_t(b.peek32(b.peek32(h.rec) + 4 * 3) & 0xFFFF);
+	const std::vector<uint16_t> A = rom_list(b, s.list_a, c), B = rom_list(b, s.list_b, c);
+	size_t i0 = A.size(), i1 = A.size();
+	for (size_t i = 0; i < A.size(); i++) {
+		if (A[i] == mesh && i0 == A.size()) i0 = i;
+		if (A[i] == face) i1 = i;
+	}
+	if (i0 >= A.size() || i1 >= A.size() || i1 < i0) return h;
+	h.seg.assign(A.begin() + long(i0), A.begin() + long(i1) + 1);
+	h.assembly_in_b = std::find(B.begin(), B.end(), h.assembly) != B.end();
+	for (uint16_t id : HEAD_EXTRA[c]) if (std::find(B.begin(), B.end(), id) != B.end()) h.extra.push_back(id);
+	for (uint32_t t : s.eye_tables) {
+		const uint16_t id = rom16(b, t + 2 * uint32_t(c));
+		if (!id || id == 0xFFFF || std::find(h.seg.begin(), h.seg.end(), id) != h.seg.end()) continue;
+		if (std::find(A.begin(), A.end(), id) != A.end()) { if (std::find(h.eyes_a.begin(), h.eyes_a.end(), id) == h.eyes_a.end()) h.eyes_a.push_back(id); }
+		else if (std::find(B.begin(), B.end(), id) != B.end()) { if (std::find(h.eyes_b.begin(), h.eyes_b.end(), id) == h.eyes_b.end()) h.eyes_b.push_back(id); }
+	}
+	if (!h.assembly_in_b && std::find(h.seg.begin(), h.seg.end(), h.assembly) == h.seg.end()) return h;
+	h.ok = true;
+	return h;
+}
+std::vector<uint16_t> head_models(const Head &h)
+{
+	std::vector<uint16_t> v = h.seg;
+	if (h.assembly_in_b) v.push_back(h.assembly);
+	v.insert(v.end(), h.extra.begin(), h.extra.end());
+	v.insert(v.end(), h.eyes_a.begin(), h.eyes_a.end());
+	v.insert(v.end(), h.eyes_b.begin(), h.eyes_b.end());
+	return v;
+}
+
+// Where a costume's textures are: its "places" (256 x 256 tiles, a side's 12: 0-7 the first band's x 0-7, 8-11 the
+// second band's x 0-3; the side's row in each band the game's, by the texture row rule): its head set first (places 1
+// to n, raw tiles, 0x4D014), then its body set (LZSS, 0x4CB30). Place 0 is no one's; the places after its body set
+// are free too. Texture places here are "logical": x 0-2047, y 0-511 (y 256 on the second band), the row left out.
+struct Places { int head_first = 1, head_n = 0, body_first = 0, body_n = 0; };
+Places places_of(const Model3 &b, const Sites &s, int c)
+{
+	Places p;
+	auto pbyte = [&](uint32_t a) { return rom8(b, a); };
+	p.head_n = pbyte(s.head_tiles + 2 * uint32_t(c) + 1);
+	p.body_first = pbyte(s.tex_start + 2 * uint32_t(c)) + 1;
+	const uint32_t idx = b.peek32(0xFF901800 + 4 * uint32_t(c));
+	while (p.body_n < 12 && b.peek32(0xFF900800 + 4 * (idx + uint32_t(p.body_n))) != 0xFFFFFFFF) p.body_n++;
+	return p;
+}
+unsigned logical_y(unsigned y) { return (y & 255) | ((y >> 9) & 1) << 8; }
+int place_at(unsigned lx, unsigned ly) { return ly < 256 ? int(lx >> 8) : (lx < 1024 ? 8 + int(lx >> 8) : -1); }
+
+// A look's parts from other costumes on a body: its head (head_of), its upper body (the chest, the arms and hands: the
+// part list's 2, 5-7 and 9-11, the hands' poses (+0x28) and pieces (hands_table), the joints 0-3 and 8-15) and its lower
+// body (the hips, legs and feet: 12-18, the joints 4-7 and 16-19); each a costume, or -1 the body's own
+struct Donors
+{
+	int head = -1, upper = -1, lower = -1;
+	bool any() const { return head >= 0 || upper >= 0 || lower >= 0; }
+	uint32_t mask() const { uint32_t m = 0; for (int c : { head, upper, lower }) if (c >= 0) m |= 1u << c; return m; }
+};
+const int UPPER_SLOTS[] = { 2, 5, 6, 7, 9, 10, 11 }, LOWER_SLOTS[] = { 12, 13, 14, 15, 16, 17, 18 };
+bool upper_joint(int k) { return k < 4 || (k >= 8 && k < 16); }   // (by their textures: the arms' and the chest's)
+uint32_t joint_word(const Model3 &b, const Sites &s, int c, int k) { const uint32_t j = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)) + 0x24); return j ? b.peek32(j + 4 * uint32_t(k)) : 0xFFFFFFFF; }
+uint32_t hands_list(const Model3 &b, const Sites &s, int c) { return b.peek32(s.hands_table + 4 * uint32_t(c % 13)) + (c >= 13 ? 0x40 : 0); }
+std::vector<uint16_t> part_models(const Model3 &b, const Sites &s, int c, bool upper)
+{
+	std::vector<uint16_t> v;
+	auto put = [&](uint32_t w) { const uint16_t id = uint16_t(w); if (w != 0xFFFFFFFF && id && id != 0xFFFF && std::find(v.begin(), v.end(), id) == v.end()) v.push_back(id); };
+	const uint32_t rec = b.peek32(s.costume_table + 4 * uint32_t(c)), parts = b.peek32(rec);
+	for (int slot : upper ? std::vector<int>(std::begin(UPPER_SLOTS), std::end(UPPER_SLOTS)) : std::vector<int>(std::begin(LOWER_SLOTS), std::end(LOWER_SLOTS)))
+		put(b.peek32(parts + 4 * uint32_t(slot)));
+	if (upper) {
+		const uint32_t poses = b.peek32(rec + 0x28), hands = hands_list(b, s, c);
+		for (uint32_t k = 2; k < 62; k++) put(rom16(b, poses + 2 * k));
+		for (uint32_t k = 0; k < 32; k++) put(rom16(b, hands + 2 * k));
+	}
+	return v;
+}
+// The joints (dynamic: their own code bends them between the bones, by the body's ids): the body's joint k drawn with the
+// donor's joint k's model (where both have one the same size; else the body's own stays, a seam)
+std::vector<std::pair<uint16_t, uint16_t>> joint_swaps(const Model3 &b, const Sites &s, int body, int donor, bool upper)
+{
+	std::vector<std::pair<uint16_t, uint16_t>> v;
+	for (int k = 0; k < 20; k++) {
+		if (upper_joint(k) != upper) continue;
+		const uint32_t bw = joint_word(b, s, body, k), dw = joint_word(b, s, donor, k);
+		const uint16_t bi = uint16_t(bw), di = uint16_t(dw);
+		if (bw == 0xFFFFFFFF || dw == 0xFFFFFFFF || bi == 0xFFFF || di == 0xFFFF || model_size(b, bi) != model_size(b, di)) continue;
+		v.push_back({ bi, di });
+	}
+	return v;
+}
+// each donor's models (its head's, its upper body's, its lower body's; the joints it lends), and the body's own they
+// take the place of
+std::vector<std::pair<int, std::vector<uint16_t>>> donor_models(const Model3 &b, const Sites &s, int body, const Donors &d)
+{
+	std::vector<std::pair<int, std::vector<uint16_t>>> v;
+	if (d.head >= 0) v.push_back({ d.head, head_models(head_of(b, s, d.head)) });
+	for (int upper : { 1, 0 }) {
+		const int D = upper ? d.upper : d.lower;
+		if (D < 0) continue;
+		std::vector<uint16_t> m = part_models(b, s, D, upper);
+		for (const auto &[bi, di] : joint_swaps(b, s, body, D, upper)) m.push_back(di);
+		v.push_back({ D, m });
+	}
+	return v;
+}
+std::vector<uint16_t> replaced_models(const Model3 &b, const Sites &s, int body, const Donors &d)
+{
+	std::vector<uint16_t> v;
+	if (d.head >= 0) v = head_models(head_of(b, s, body));
+	for (int upper : { 1, 0 }) {
+		const int D = upper ? d.upper : d.lower;
+		if (D < 0) continue;
+		for (uint16_t id : part_models(b, s, body, upper)) v.push_back(id);
+		for (const auto &[bi, di] : joint_swaps(b, s, body, D, upper)) v.push_back(bi);
+	}
+	return v;
+}
+
+// The donors' textures as islands (overlapping places merged, in 32-texel cells; each donor's own) and where each goes
+// on the body: where it is, when the body keeps nothing there and the place is the body's or free; else the first room
+// that is (place 0 and other sets' places never)
+struct Island
+{
+	unsigned x, y, w, h, nx, ny;   // (its box and where it goes: texels once planned)
+	int donor;
+	std::vector<uint8_t> cells;    // (its own 32 x 32 cells in its box, w / 32 x h / 32: islands' boxes may overlap)
+	bool has(unsigned tx, unsigned ty) const { return tx >= x && tx < x + w && ty >= y && ty < y + h && cells[(ty - y) / 32 * (w / 32) + (tx - x) / 32]; }
+};
+struct Plan { bool ok = false; std::string why; std::vector<Island> islands; };
+Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
+{
+	Plan pl;
+	if (d.head >= 0) {
+		if (!head_of(b, s, body).ok) { pl.why = "this body has no head of its own to take off"; return pl; }
+		if (!head_of(b, s, d.head).ok) { pl.why = "this head isn't one piece"; return pl; }
+	}
+	for (int c : { d.upper, d.lower })
+		if (c >= 0 && (c % 13 == 9 || body % 13 == 9)) { pl.why = "Dural's chrome is one piece"; return pl; }
+	// the cells: 64 x 16 (2048 x 512 logical); usable: the body's places (its head set's, its body set's) and the free
+	// ones; used: every texture of the body's it keeps
+	constexpr int CW = 64, CH = 16;
+	std::vector<uint8_t> usable(CW * CH, 0), used(CW * CH, 0);
+	const Places pb = places_of(b, s, body);
+	for (int place = 1; place < 12; place++) {
+		const bool body_set = place >= pb.body_first && place < pb.body_first + pb.body_n;
+		const bool head_set = place <= pb.head_n;
+		if (!body_set && !head_set && place < pb.body_first) continue;   // (another set's)
+		const int cx = (place & 7) * 8, cy = place < 8 ? 0 : 8;
+		for (int y = cy; y < cy + 8; y++) for (int x = cx; x < cx + 8; x++) usable[size_t(y * CW + x)] = 1;
+	}
+	const std::vector<uint16_t> gone = replaced_models(b, s, body, d);
+	auto mark = [&](uint16_t id, std::vector<uint8_t> &grid) {
+		std::vector<uint32_t> w;
+		if (!rom_model(b, id, w)) return;
+		each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+			const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+			for (unsigned cy = y / 32; cy < (y + th + 31) / 32 && cy < CH; cy++)
+				for (unsigned cx = x / 32; cx < (x + tw + 31) / 32 && cx < CW; cx++) grid[cy * CW + cx] = 1;
+		});
+	};
+	for (uint32_t list : { s.list_a, s.list_b })
+		for (uint16_t id : rom_list(b, list, body))
+			if (std::find(gone.begin(), gone.end(), id) == gone.end()) {
+			mark(id, used);
+			}
+	// each donor's islands: its textures' places, those that overlap joined (each moved whole, so a texture's place stays
+	// in one)
+	for (const auto &[donor, models] : donor_models(b, s, body, d)) {
+		std::vector<std::array<unsigned, 4>> rects;   // (in cells: x0, y0, x1, y1 inclusive)
+		for (uint16_t id : models) {
+			std::vector<uint32_t> w;
+			if (!rom_model(b, id, w)) continue;
+			each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+				const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+				const std::array<unsigned, 4> r = { x / 32, y / 32, std::min<unsigned>(CW, (x + tw + 31) / 32) - 1, std::min<unsigned>(CH, (y + th + 31) / 32) - 1 };
+				if (r[0] <= r[2] && r[1] <= r[3] && std::find(rects.begin(), rects.end(), r) == rects.end()) rects.push_back(r);
+			});
+		}
+		std::vector<size_t> group(rects.size());
+		for (size_t i = 0; i < group.size(); i++) group[i] = i;
+		std::function<size_t(size_t)> root = [&](size_t i) { return group[i] == i ? i : group[i] = root(group[i]); };
+		for (size_t i = 0; i < rects.size(); i++)
+			for (size_t j = i + 1; j < rects.size(); j++) {
+				const auto &p = rects[i], &q = rects[j];
+				if (p[0] <= q[2] && q[0] <= p[2] && p[1] <= q[3] && q[1] <= p[3]) group[root(i)] = root(j);
+			}
+		for (size_t g = 0; g < rects.size(); g++) {
+			if (root(g) != g) continue;
+			Island is{ 9999, 9999, 0, 0, 0, 0, donor, {} };
+			unsigned x1 = 0, y1 = 0;
+			for (size_t i = 0; i < rects.size(); i++)
+				if (root(i) == g) is.x = std::min(is.x, rects[i][0]), is.y = std::min(is.y, rects[i][1]), x1 = std::max(x1, rects[i][2]), y1 = std::max(y1, rects[i][3]);
+			is.w = x1 - is.x + 1, is.h = y1 - is.y + 1;
+			is.cells.assign(is.w * is.h, 0);
+			for (size_t i = 0; i < rects.size(); i++)
+				if (root(i) == g)
+					for (unsigned y = rects[i][1]; y <= rects[i][3]; y++)
+						for (unsigned x = rects[i][0]; x <= rects[i][2]; x++) is.cells[(y - is.y) * is.w + x - is.x] = 1;
+			pl.islands.push_back(is);
+		}
+	}
+	// place them: as they are if free, else the first room (within a band)
+	std::vector<uint8_t> taken(CW * CH, 0);
+	auto fits = [&](unsigned x, unsigned y, const Island &is) {
+		if (x + is.w > CW || y + is.h > CH || (y < 8 && y + is.h > 8)) return false;
+		for (unsigned yy = 0; yy < is.h; yy++)
+			for (unsigned xx = 0; xx < is.w; xx++) {
+				if (!is.cells[yy * is.w + xx]) continue;
+				const size_t c = (y + yy) * CW + x + xx;
+				if (!usable[c] || used[c] || taken[c]) return false;
+			}
+		return true;
+	};
+	auto take = [&](unsigned x, unsigned y, const Island &is) {
+		for (unsigned yy = 0; yy < is.h; yy++) for (unsigned xx = 0; xx < is.w; xx++) if (is.cells[yy * is.w + xx]) taken[(y + yy) * CW + x + xx] = 1;
+	};
+	std::vector<size_t> order(pl.islands.size());
+	for (size_t i = 0; i < order.size(); i++) order[i] = i;
+	auto area = [&](size_t i) { return std::count(pl.islands[i].cells.begin(), pl.islands[i].cells.end(), 1); };
+	std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) { return area(i) > area(j); });
+	std::vector<bool> placed(pl.islands.size(), false);
+	for (size_t i : order) {   // (first those that stay)
+		Island &is = pl.islands[i];
+		if (fits(is.x, is.y, is)) { is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; }
+	}
+	for (size_t i : order) {
+		if (placed[i]) continue;
+		Island &is = pl.islands[i];
+		for (unsigned y = 0; y < CH && !placed[i]; y++)
+			for (unsigned x = 0; x < CW && !placed[i]; x++)
+				if (fits(x, y, is)) { is.nx = x, is.ny = y; take(x, y, is); placed[i] = true; }
+		if (!placed[i]) {
+			if (getenv("VF3_PLAN_DEBUG")) {
+				fprintf(stderr, "plan %d: island %u,%u %ux%u donor %d unplaced\n", body, is.x, is.y, is.w, is.h, is.donor);
+				for (int y = 0; y < CH; y++) { for (int x = 0; x < CW; x++) { const size_t c = size_t(y * CW + x); fputc(!usable[c] ? ' ' : taken[c] ? '#' : used[c] ? 'u' : '.', stderr); } fputc('\n', stderr); }
+			}
+			pl.why = "no room for its textures on this body";
+			return pl;
+		}
+	}
+	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
+	if (getenv("VF3_PLAN_DEBUG"))
+		for (const Island &is : pl.islands) fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny);
+	pl.ok = true;
+	return pl;
+}
+
+// The frame a costume's skeleton gives its chest (the spine and the neck: bones 1 and 2), against which another's chest
+// or hips are too big or too small (the skeleton follows the upper body: its bones 0-9 the upper body's, 10-16 the lower
+// body's)
+float frame_of(const Model3 &b, const Sites &s, int c)
+{
+	const uint32_t sk = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)) + 4);
+	auto f = [&](uint32_t i) { const uint32_t v = b.peek32(sk + 4 * i); float x; memcpy(&x, &v, 4); return std::isfinite(x) ? x : 0.f; };
+	return std::hypot(f(3), f(4), f(5)) + std::hypot(f(6), f(7), f(8));
+}
+
+// A model's words with every vertex at the origin: nothing drawn, the same size (the loads' places as they were)
+void empty_model(std::vector<uint32_t> &w)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	const size_t n = w.size();
+	for (size_t i = 0; i + 7 <= n;) {
+		const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h6 = __builtin_bswap32(w[i + 6]);
+		if (h6 == 0) break;
+		const int count = (h0 & 0x40) ? 4 : 3, fresh = count - SHARED[h0 & 0xF];
+		for (int v = 0; v < fresh; v++)
+			for (int k = 0; k < 3; k++) if (i + 7 + size_t(v) * 4 + size_t(k) < n) w[i + 7 + size_t(v) * 4 + size_t(k)] = 0;
+		if (h1 & 4) break;
+		i += 7 + size_t(fresh) * 4;
+	}
+}
+
+// The texture loader's tile k of a set (a costume), unpacked as the game unpacks it (Revision D 0x4C9A8: LZSS, a
+// 4,096-byte ring from 0xFEE), its texels as the texture FIFO has them (the words byte-reversed, as 0x4CCE0 does)
+bool rom_tile(const Model3 &b, const Sites &s, int set, int k, std::vector<uint32_t> &fifo)
+{
+	auto pbyte = [&](uint32_t a) { return rom8(b, a); };   // (the program's tables, from the ROM)
+	const unsigned v = pbyte(s.tex_bank + uint32_t(set)) & 7;
+	const unsigned bank = ((v << 1) | (v >> 2)) & 7;   // (0x18B4's: the 3 bits turned left)
+	const uint8_t *base = b.banked.data() + size_t(bank) * 0x800000;
+	if (size_t(bank + 1) * 0x800000 > b.banked.size()) return false;
+	auto bw = [&](uint32_t a) { return *reinterpret_cast<const uint32_t *>(&base[a & 0x7FFFFC]); };
+	auto bb = [&](uint32_t a) { return base[(a & 0x7FFFFF) ^ 3]; };
+	const uint32_t idx = b.peek32(0xFF901800 + 4 * uint32_t(set));
+	const uint32_t p = b.peek32(0xFF900800 + 4 * (idx + uint32_t(k)));
+	if (p == 0xFFFFFFFF || (p >> 23) != 0x1FE) return false;
+	if (bw(p) != 2) return false;   // (fighters' tiles: packed)
+	uint32_t n = bw(p + 4);
+	if (n > 0x2AAB0) return false;
+	std::vector<uint8_t> out;
+	out.reserve(0x2AAB0);
+	uint8_t ring[4096] = {};
+	unsigned r = 0xFEE, flags = 0;
+	uint32_t in = p + 0x10;
+	auto next = [&](uint8_t &c) { if (!n) return false; n--; c = bb(in++); return true; };
+	for (;;) {
+		flags >>= 1;
+		if (!(flags & 0x100)) { uint8_t c; if (!next(c)) break; flags = c | 0xFF00; }
+		if (flags & 1) {
+			uint8_t c; if (!next(c)) break;
+			out.push_back(c); ring[r] = c; r = (r + 1) & 0xFFF;
+		} else {
+			uint8_t lo, hi; if (!next(lo) || !next(hi)) break;
+			const unsigned off = lo | (hi & 0xF0) << 4, len = (hi & 0xF) + 2;
+			for (unsigned j = 0; j <= len; j++) { const uint8_t c = ring[(off + j) & 0xFFF]; out.push_back(c); ring[r] = c; r = (r + 1) & 0xFFF; }
+		}
+	}
+	// (the first 4 bytes are where the place goes; the texels from 4 on, each word byte-reversed, then the DMA's swap)
+	const size_t words = (out.size() > 4 ? out.size() - 4 : 0) / 4;
+	fifo.assign(words, 0);
+	for (size_t i = 0; i < words; i++) {
+		const uint8_t *q = &out[4 + 4 * i];
+		fifo[i] = uint32_t(q[0]) << 24 | uint32_t(q[1]) << 16 | uint32_t(q[2]) << 8 | q[3];
+	}
+	return words >= 256 * 256 / 2;
+}
+
+// The side's looks in RAM: per costume (the fighter's two outfits) a block: the head's costume, the record, the lists,
+// the models, the donors' mask, the upper body's and the lower body's costumes; then the record's lists and skeleton
+uint32_t heap_at(int side, int buf) { return HEAP + uint32_t(side * 2 + buf) * BUF_SIZE; }
+constexpr uint32_t AREA_WORDS = 0x1A000;   // (a side's polygon RAM: player 1's from 0x800, player 2's from 0x1A800)
+
+void ram_put32(Model3 &b, uint32_t a, uint32_t v)
+{
+	*reinterpret_cast<uint32_t *>(&b.ram[a]) = v;
+	if (b.custom_ram.size() == RAM_END - CUSTOM_LO) *reinterpret_cast<uint32_t *>(&b.custom_ram[a - CUSTOM_LO]) = v;
+}
+
+// A model's words with its textures' places where the plan puts its donor's islands, in the body's row (a costume's
+// models name their own: the first outfit's row 0, the second's row 1; the game moves a side's whole row when it must)
+void retarget(std::vector<uint32_t> &w, const Plan &pl, int body, int donor)
+{
+	const unsigned rowbit = body >= 13 ? 256 : 0;
+	each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t) {
+		const unsigned x = tex_x(h4, h5), ym = tex_y(h5), y = logical_y(ym);
+		for (const Island &is : pl.islands)
+			if (is.donor == donor && is.has(x, y)) {
+				const unsigned nx = x - is.x + is.nx, ny = y - is.y + is.ny;
+				const unsigned my = (ny & 255) | rowbit | (ny >> 8) << 9;
+				const unsigned X6 = nx / 32, Y5 = (my / 32) & 0x1F;
+				h4 = (h4 & ~0x1Fu) | (X6 >> 1);
+				h5 = (h5 & ~0x9Fu) | ((X6 & 1) << 7) | Y5;
+				return;
+			}
+	});
+}
+
+std::string fighter_name(int c)
+{
+	std::string n = fighter_look::VF3_CAST[c % 13].name;
+	for (size_t i = 1; i < n.size(); i++) if (n[i - 1] != '-') n[i] = char(tolower(n[i]));
+	return n;
+}
+
+// A body with a look's parts: what the game reads (the load lists, the record's part list, skeleton, joints, hands'
+// poses and +0x38 list) and the plan for the donors' textures; or why it can't be
+struct Composed
+{
+	std::string why;
+	Plan plan;
+	std::vector<uint16_t> a, bl;
+	uint32_t parts[19], skeleton[51], x38[26];
+	uint16_t poses[62];
+	Head hb, hd;
+};
+Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
+{
+	Composed cm;
+	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; return cm; }
+	for (int c : { d.head, d.upper, d.lower })
+		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; return cm; }
+	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
+	if (d.upper >= 0 || d.lower >= 0) {
+		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
+		const float r = frame_of(b, s, U) / std::max(0.01f, frame_of(b, s, L));
+		if (r > 1.25f) { cm.why = d.upper >= 0 ? "too big for " + fighter_name(L) + "'s frame" : "too small for " + fighter_name(U) + "'s frame"; return cm; }
+		if (r < 0.8f) { cm.why = d.upper >= 0 ? "too small for " + fighter_name(L) + "'s frame" : "too big for " + fighter_name(U) + "'s frame"; return cm; }
+	}
+	// a body's chest and arms, or its legs, that its own code moves (Jeffry's and Wolf's chests, Lau's shoes, Kage's
+	// second outfit's trousers: list A's, not the part list's) can't be taken off or put on another
+	for (int upper : { 1, 0 }) {
+		const int D = upper ? d.upper : d.lower;
+		if (D < 0) continue;
+		for (int c : { B, D }) {
+			const std::vector<uint16_t> A = rom_list(b, s.list_a, c);
+			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
+			for (int slot : upper ? std::vector<int>(std::begin(UPPER_SLOTS), std::end(UPPER_SLOTS)) : std::vector<int>(std::begin(LOWER_SLOTS), std::end(LOWER_SLOTS))) {
+				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
+				if (w != 0xFFFFFFFF && std::find(A.begin(), A.end(), uint16_t(w)) != A.end()) {
+					cm.why = fighter_name(c) + (c >= 13 ? " 2P" : "") + (upper ? "'s chest and arms move by their own code" : "'s legs move by their own code");
+					return cm;
+				}
+			}
+		}
+	}
+	cm.plan = plan_for(b, s, B, d);
+	if (!cm.plan.ok) { cm.why = cm.plan.why; return cm; }
+	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
+	const std::vector<uint16_t> A = rom_list(b, s.list_a, B), Bl = rom_list(b, s.list_b, B);
+	// the head: the donor's mesh to face in the body's place (its eyes after when they aren't in it), its assembly and
+	// the pieces under it in list B
+	std::vector<uint16_t> &a2 = cm.a, &b2 = cm.bl;
+	if (d.head >= 0) {
+		const Head &hb = cm.hb = head_of(b, s, B), &hd = cm.hd = head_of(b, s, d.head);
+		for (uint16_t id : A) {
+			if (id == hb.seg.front()) {
+				for (uint16_t x : hd.seg) a2.push_back(x);
+				for (uint16_t x : hd.eyes_a) if (std::find(A.begin(), A.end(), x) == A.end()) a2.push_back(x);
+			}
+			if (std::find(hb.seg.begin(), hb.seg.end(), id) == hb.seg.end()) a2.push_back(id);
+		}
+		for (uint16_t id : Bl) {
+			if (hb.assembly_in_b && id == hb.assembly) { if (hd.assembly_in_b) b2.push_back(hd.assembly); continue; }
+			if (std::find(hb.extra.begin(), hb.extra.end(), id) != hb.extra.end()) continue;   // (under its own assembly: gone with it)
+			b2.push_back(id);
+		}
+		if (!hb.assembly_in_b && hd.assembly_in_b) b2.push_back(hd.assembly);
+		for (uint16_t id : hd.extra) b2.push_back(id);
+		for (uint16_t id : hd.eyes_b) if (std::find(b2.begin(), b2.end(), id) == b2.end()) b2.push_back(id);
+	} else a2 = A, b2 = Bl;
+	// the record's lists, the body's; then the donors' parts
+	const uint32_t bparts = b.peek32(brec);
+	for (uint32_t k = 0; k < 19; k++) cm.parts[k] = b.peek32(bparts + 4 * k);
+	if (d.head >= 0) cm.parts[3] = b.peek32(b.peek32(cm.hd.rec) + 4 * 3);
+	const uint32_t bsk = b.peek32(brec + 4);
+	for (uint32_t k = 0; k < 51; k++) cm.skeleton[k] = b.peek32(bsk + 4 * k);
+	const uint32_t bposes = b.peek32(brec + 0x28), bx38 = b.peek32(brec + 0x38);
+	for (uint32_t k = 0; k < 62; k++) cm.poses[k] = rom16(b, bposes + 2 * k);
+	for (uint32_t k = 0; k < 26; k++) cm.x38[k] = bx38 ? b.peek32(bx38 + 4 * k) : 0;
+	for (int upper : { 1, 0 }) {
+		const int D = upper ? d.upper : d.lower;
+		if (D < 0) continue;
+		const uint32_t drec = b.peek32(s.costume_table + 4 * uint32_t(D)), dparts = b.peek32(drec), dsk = b.peek32(drec + 4);
+		for (int slot : upper ? std::vector<int>(std::begin(UPPER_SLOTS), std::end(UPPER_SLOTS)) : std::vector<int>(std::begin(LOWER_SLOTS), std::end(LOWER_SLOTS)))
+			cm.parts[slot] = b.peek32(dparts + 4 * uint32_t(slot));
+		for (uint32_t k = upper ? 0 : 30; k < (upper ? 30u : 51u); k++) cm.skeleton[k] = b.peek32(dsk + 4 * k);
+		if (upper) for (uint32_t k = 2; k < 62; k++) cm.poses[k] = rom16(b, b.peek32(drec + 0x28) + 2 * k);
+		// list B: the body's parts out, the donor's in
+		std::vector<uint16_t> mine = part_models(b, s, B, upper), theirs = part_models(b, s, D, upper);
+		b2.erase(std::remove_if(b2.begin(), b2.end(), [&](uint16_t id) { return std::find(mine.begin(), mine.end(), id) != mine.end(); }), b2.end());
+		for (uint16_t id : theirs)
+			if (std::find(a2.begin(), a2.end(), id) == a2.end() && std::find(b2.begin(), b2.end(), id) == b2.end()) b2.push_back(id);
+	}
+	if (d.lower >= 0 && bx38) cm.x38[0] = cm.parts[18];   // (the left foot's, as the ROM's)
+	// the side's polygon RAM: every model of both lists
+	uint32_t words = 0;
+	for (const auto *l : { &a2, &b2 }) for (uint16_t id : *l) words += model_size(b, id);
+	if (words > AREA_WORDS) { cm.why = "too big for this body's room"; return cm; }
+	return cm;
+}
+
+// A look's parts for a body: each the look's unless it is the body's own; then, if they won't all go, the most of them
+// that will (the head kept first, then the upper body)
+Donors donors_for(const Model3 &b, const Sites &s, int B, const Look &l)
+{
+	Donors d;
+	auto ok = [](int8_t c) { return c >= 0 && c < fighter_look::COSTUMES; };
+	if (ok(l.head) && l.head != B) d.head = l.head;
+	if (ok(l.upper) && l.upper != B) d.upper = l.upper;
+	if (ok(l.lower) && l.lower != B) d.lower = l.lower;
+	if (!d.any()) return d;
+	const Donors tries[] = { d, { d.head, d.upper, -1 }, { d.head, -1, d.lower }, { d.head, -1, -1 }, { -1, d.upper, d.lower }, { -1, d.upper, -1 }, { -1, -1, d.lower } };
+	for (const Donors &t : tries)
+		if (t.any() && compose(b, s, B, t).why.empty()) return t;
+	return {};
+}
+
+} // namespace
+
+std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lower)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s) return "not this program";
+	Donors d;
+	d.head = head == body ? -1 : head, d.upper = upper == body ? -1 : upper, d.lower = lower == body ? -1 : lower;
+	if (!d.any()) return "";
+	return compose(b, *s, body, d).why;
+}
+std::string head_refusal(const Model3 &b, int body, int head) { return parts_refusal(b, body, head, -1, -1); }
+
+namespace {
+// One side's looks' parts into RAM (from scratch: its blocks, lists, records and models, the HB pointers)
+void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&looks)[fighter_look::FIGHTERS])
+{
+	for (uint32_t c = 0; c < 32; c++) ram_put32(board, HB_STAGE + uint32_t(side) * 128 + 4 * c, 0);
+	uint32_t heap = heap_at(side, buf), heap_end = heap + BUF_HEAP;
+	uint32_t mod = heap_end, mod_end = heap + BUF_SIZE;
+	auto put_be = [&](uint32_t a, uint32_t v) { ram_put32(board, a, v); };
+	auto put_h = [&](uint32_t a, uint16_t v) { put8(board, a, uint8_t(v >> 8)); put8(board, a + 1, uint8_t(v)); };
+	struct Copy { uint16_t id; uint32_t size, at; };
+	for (int f = 0; f < fighter_look::FIGHTERS; f++) {
+		for (int p = 0; p < 2; p++) {
+			const int B = f + 13 * p;
+			const Donors d = donors_for(board, s, B, looks[f]);
+			if (!d.any()) continue;
+			const Composed cm = compose(board, s, B, d);
+			if (!cm.why.empty()) continue;
+			// the donors' models whose texture places move (the others load from the ROM as they are)
+			// (and the joints the donors lend: under the body's ids, always)
+			std::vector<Copy> all;
+			bool fits = true;
+			auto copy = [&](uint16_t as, uint16_t id, int donor, bool always) {
+				std::vector<uint32_t> w;
+				if (!rom_model(board, id, w) || std::any_of(all.begin(), all.end(), [&](const Copy &c) { return c.id == as; })) return;
+				const std::vector<uint32_t> was = w;
+				retarget(w, cm.plan, B, donor);
+				if (w == was && !always) return;
+				if (mod + 4 * uint32_t(w.size()) > mod_end) { fits = false; return; }
+				for (size_t k = 0; k < w.size(); k++) ram_put32(board, mod + 4 * uint32_t(k), w[k]);
+				all.push_back({ as, uint32_t(w.size()), mod });
+				mod += 4 * uint32_t(w.size());
+			};
+			if (d.head >= 0) for (uint16_t id : head_models(head_of(board, s, d.head))) copy(id, id, d.head, false);
+			for (int upper : { 1, 0 }) {
+				const int D = upper ? d.upper : d.lower;
+				if (D < 0) continue;
+				for (uint16_t id : part_models(board, s, D, upper)) copy(id, id, D, false);
+				for (const auto &[bi, di] : joint_swaps(board, s, B, D, upper)) copy(bi, di, D, true);
+			}
+			// the body's own pieces on its head bone (its code draws them) under another head: emptied
+			if (d.head >= 0)
+				for (uint16_t id : HEAD_CHAINS[B]) {
+					if (std::find(cm.bl.begin(), cm.bl.end(), id) == cm.bl.end()) continue;
+					std::vector<uint32_t> w;
+					if (!rom_model(board, id, w) || mod + 4 * uint32_t(w.size()) > mod_end) continue;
+					empty_model(w);
+					for (size_t k = 0; k < w.size(); k++) ram_put32(board, mod + 4 * uint32_t(k), w[k]);
+					all.push_back({ id, uint32_t(w.size()), mod });
+					mod += 4 * uint32_t(w.size());
+				}
+			if (!fits) continue;
+			// the block (8 words), the record (0x40), its part list (19 words), skeleton (51), +0x38 list (26), hands'
+			// poses (62 halfwords), lists A and B, the models
+			const uint32_t blk = heap, rec = blk + 32, parts = rec + 0x40, skel = parts + 19 * 4;
+			const uint32_t x38 = skel + 51 * 4, poses = x38 + 26 * 4, la = poses + 62 * 2, lb = la + 2 * uint32_t(cm.a.size() + 1);
+			const uint32_t ovr = (lb + 2 * uint32_t(cm.bl.size() + 1) + 3) & ~3u;
+			const uint32_t end = ovr + 12 * uint32_t(all.size() + 1);
+			if (end > heap_end) continue;
+			put_be(blk, uint32_t(d.head >= 0 ? d.head : B));
+			put_be(blk + 4, rec);
+			put_be(blk + 8, la);
+			put_be(blk + 12, lb);
+			put_be(blk + 16, ovr);
+			put_be(blk + 20, d.mask());
+			put_be(blk + 24, uint32_t(d.upper >= 0 ? d.upper : B));
+			put_be(blk + 28, uint32_t(d.lower >= 0 ? d.lower : B));
+			// the record: the body's, its lists ours; the head's size bytes and mesh and the faces the head's
+			const uint32_t brec = board.peek32(s.costume_table + 4 * uint32_t(B));
+			for (uint32_t o = 0; o < 0x3C; o += 4) put_be(rec + o, board.peek32(brec + o));
+			put_be(rec, parts);
+			for (uint32_t k = 0; k < 19; k++) put_be(parts + 4 * k, cm.parts[k]);
+			if (d.upper >= 0 || d.lower >= 0) put_be(rec + 4, skel);
+			for (uint32_t k = 0; k < 51; k++) put_be(skel + 4 * k, cm.skeleton[k]);
+			if (d.upper >= 0) put_be(rec + 0x28, poses);
+			for (uint32_t k = 0; k < 62; k++) put_h(poses + 2 * k, cm.poses[k]);
+			if (d.lower >= 0 && board.peek32(brec + 0x38)) put_be(rec + 0x38, x38);
+			for (uint32_t k = 0; k < 26; k++) put_be(x38 + 4 * k, cm.x38[k]);
+			if (d.head >= 0) {
+				put_be(rec + 0x20, board.peek32(cm.hd.rec + 0x20));
+				for (uint32_t o = 0x2C; o < 0x36; o += 2) put_h(rec + o, rom16(board, cm.hd.rec + o));
+			}
+			for (size_t k = 0; k < cm.a.size(); k++) put_h(la + 2 * uint32_t(k), cm.a[k]);
+			put_h(la + 2 * uint32_t(cm.a.size()), 0xFFFF);
+			for (size_t k = 0; k < cm.bl.size(); k++) put_h(lb + 2 * uint32_t(k), cm.bl[k]);
+			put_h(lb + 2 * uint32_t(cm.bl.size()), 0xFFFF);
+			for (size_t k = 0; k < all.size(); k++) {
+				const Copy &cp = all[k];
+				put_be(ovr + 12 * uint32_t(k), uint32_t(cp.id) << 16);
+				put_be(ovr + 12 * uint32_t(k) + 4, cp.size);
+				put_be(ovr + 12 * uint32_t(k) + 8, cp.at);
+			}
+			put_be(ovr + 12 * uint32_t(all.size()), 0xFFFF0000u);
+			heap = end;
+			put_be(HB_STAGE + uint32_t(side) * 128 + 4 * uint32_t(B), blk);
+		}
+	}
+}
+} // namespace
+
+namespace {
+// head_block's choice, read from RAM as the program makes it: the side's block for the costume (its donors), or none
+Donors block_donors(const Model3 &b, const Sites &s, int side, int c)
+{
+	Donors none;
+	if (!(ram8(b, s.playing) >> side & 1)) return none;
+	const uint32_t blk = ram32(b, HB + uint32_t(side) * 128 + 4 * uint32_t(c));
+	if (!blk || blk < HEAP || blk + 32 > HEAP_END) return none;
+	const uint32_t mask = ram32(b, blk + 20);
+	const uint32_t other = ram32(b, 0x102108 + 4 * uint32_t(side ^ 1));
+	if (other < 0x100000 || other >= 0x200000) return none;
+	const int oc = ram8(b, other + 0x70);
+	if (oc < 32 && (mask >> oc & 1)) return none;
+	if (oc < 32) {
+		const uint32_t ob = ram32(b, HB + uint32_t(side ^ 1) * 128 + 4 * uint32_t(oc));
+		if (ob && ob >= HEAP && ob + 32 <= HEAP_END && (ram32(b, ob + 20) & mask)) return none;
+	}
+	Donors d;
+	const int h = int(ram32(b, blk)), u = int(ram32(b, blk + 24)), l = int(ram32(b, blk + 28));
+	auto get = [&](int v) { return v >= 0 && v < fighter_look::COSTUMES && v != c ? v : -1; };
+	d.head = get(h), d.upper = get(u), d.lower = get(l);
+	return d;
+}
+} // namespace
+
+void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || page != 1 || (x0 & 255) || (y0 & 255) || y0 >= 1024 || b.ram.size() < RAM_END) return;
+	const unsigned row = (y0 >> 8) & 1;
+	const bool versus = ram8(b, s->playing) == 3;
+	const uint32_t bits = ram32(b, 0x102088);
+	auto pbyte = [&](uint32_t a) { return rom8(b, a); };   // (the program's tables, from the ROM)
+	auto header_of = [&](unsigned r, int place) { return rd32(b, s->tex_place[r] + 4 * uint32_t(place)); };   // (as uploaded)
+	auto hx = [](uint32_t h) { return 32 * (h & 0x3F); };
+	auto hy = [](uint32_t h) { return 32 * ((h >> 7) & 0x1F); };
+	for (int sd = 0; sd < 2; sd++) {
+		const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(sd));
+		if (obj < 0x100000 || obj >= 0x200000) continue;
+		const int c = ram8(b, obj + 0x70);
+		if (c >= fighter_look::COSTUMES) continue;
+		const bool bit = bits >> (31 - c % 13) & 1;
+		const unsigned r = ((s->tb || versus) && bit) ? (c < 13) : (c >= 13);
+		if (r != row) continue;
+		const Donors d = block_donors(b, *s, sd, c);
+		if (!d.any()) return;
+		// when the costume's last tile is in (each time its textures are loaded), the donors' islands put in
+		const Places pb = places_of(b, *s, c);
+		const uint32_t last = header_of(row, pb.body_first + pb.body_n - 1);
+		if (hx(last) != x0 || hy(last) != y0) return;
+		const Plan pl = plan_for(b, *s, c, d);
+		if (!pl.ok) return;
+		// each source place of a donor's, unpacked to texels: uploaded to place 0 (its texels kept and put back)
+		const uint32_t scratch = header_of(row, 0);
+		const unsigned sx = hx(scratch), sy = hy(scratch) + 1024;
+		std::vector<uint16_t> keep(256 * 256);
+		for (unsigned y = 0; y < 256; y++) memcpy(&keep[y * 256], &b.tex_ram[size_t(sy + y) * 2048 + sx], 512);
+		std::map<int, std::vector<uint16_t>> src;   // (by donor x 16 + place)
+		auto source = [&](int donor, int place) -> const std::vector<uint16_t> & {
+			std::vector<uint16_t> &t = src[donor * 16 + place];
+			if (!t.empty() || place < 1) return t;
+			const Places pd = places_of(b, *s, donor);
+			std::vector<uint32_t> fifo;
+			if (place <= pd.head_n) {   // (the head set: raw tiles)
+				const unsigned v = pbyte(s->head_bank + uint32_t(donor)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
+				const size_t at = size_t(bank) * 0x800000 + size_t(pbyte(s->head_tiles + 2 * uint32_t(donor)) + place - 1) * 0x20018 + 0x14 + 4;
+				if (at + 0x20000 > b.banked.size()) return t;
+				fifo.resize(0x8000);
+				for (size_t i = 0; i < fifo.size(); i++) fifo[i] = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(&b.banked[at + 4 * i]));
+			} else if (place >= pd.body_first && place < pd.body_first + pd.body_n) {
+				if (!rom_tile(b, *s, donor, place - pd.body_first, fifo)) return t;
+			} else return t;
+			const uint32_t h = (scratch & ~(0xFFu << 24)) | (1u << 24);
+			b.custom_uploading = true;
+			b.texture_upload(h, reinterpret_cast<const uint16_t *>(fifo.data()), fifo.size() * 2);
+			b.custom_uploading = false;
+			t.resize(256 * 256);
+			for (unsigned y = 0; y < 256; y++) memcpy(&t[y * 256], &b.tex_ram[size_t(sy + y) * 2048 + sx], 512);
+			return t;
+		};
+		for (const Island &is : pl.islands)
+			for (unsigned y = is.y; y < is.y + is.h; y += 32)
+				for (unsigned x = is.x; x < is.x + is.w; x += 32) if (is.has(x, y)) source(is.donor, place_at(x, y));
+		for (unsigned y = 0; y < 256; y++) memcpy(&b.tex_ram[size_t(sy + y) * 2048 + sx], &keep[y * 256], 512);
+		// the islands into their places (the side's row), then each tile touched its levels below made again
+		bool touched[12] = {};
+		for (const Island &is : pl.islands)
+			for (unsigned y = 0; y < is.h; y++)
+				for (unsigned x = 0; x < is.w; x++) {
+					if (!is.cells[y / 32 * (is.w / 32) + x / 32]) continue;
+					const unsigned lx = is.x + x, ly = is.y + y, nx = is.nx + x, ny = is.ny + y;
+					const int sp = place_at(lx, ly), dp = place_at(nx, ny);
+					if (sp < 0 || dp < 0) continue;
+					const std::vector<uint16_t> &t = src[is.donor * 16 + sp];
+					const uint16_t texel = t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
+					const unsigned ry = 1024 + (ny & 255) + (ny >> 8) * 512 + row * 256;
+					b.tex_ram[size_t(ry) * 2048 + nx] = texel;
+					touched[dp] = true;
+				}
+		for (int place = 0; place < 12; place++) {
+			if (!touched[place]) continue;
+			const uint32_t h = header_of(row, place);
+			const unsigned x = hx(h), y = hy(h);
+			b.tex_changed(x, 1024 + y, 256, 256);
+			unsigned px = x, py = y, w = 256;
+			for (int i = 1; i < 11 && w > 1; i++) {
+				const unsigned mx = unsigned(MIP_X[i]) + (x >> i), my = unsigned(MIP_Y[i]) + (y >> i), nw = w / 2;
+				for (unsigned yy = 0; yy < nw; yy++)
+					for (unsigned xx = 0; xx < nw; xx++) {
+						unsigned sr = 0, sg = 0, sb = 0, sa = 0;
+						for (unsigned dy = 0; dy < 2; dy++)
+							for (unsigned dx = 0; dx < 2; dx++) {
+								const uint16_t t = b.tex_ram[size_t(1024 + py + 2 * yy + dy) * 2048 + px + 2 * xx + dx];
+								sr += t >> 10 & 31, sg += t >> 5 & 31, sb += t & 31, sa += t >> 15;
+							}
+						b.tex_ram[size_t(1024 + my + yy) * 2048 + mx + xx] = uint16_t((sa >= 2 ? 0x8000 : 0) | (sr / 4) << 10 | (sg / 4) << 5 | (sb / 4));
+					}
+				b.tex_changed(mx, 1024 + my, nw, nw);
+				px = mx, py = my, w = nw;
+			}
+		}
+		return;
+	}
+}
+
+// A loaded state's tables (a rollback's, a save's, a watcher's snapshot from another machine): every field the program's
+// stubs or this file use as an index, a count or an address within what write_looks and the stubs make; else refused
+bool state_sane(const Model3 &b)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || b.ram.size() < RAM_END) return true;
+	auto r8 = [&](uint32_t a) { return b.ram[a ^ 3]; };
+	auto r16 = [&](uint32_t a) { return uint16_t(r8(a) << 8 | r8(a + 1)); };
+	auto r32 = [&](uint32_t a) { return *reinterpret_cast<const uint32_t *>(&b.ram[a]); };
+	if (!r32(SPHERES)) {   // (a state from before the patches: no tables yet, the board's put back after; no blocks then)
+		for (uint32_t k = 0; k < 64; k++) if (r32(HB + 4 * k) || r32(HB_STAGE + 4 * k)) return false;
+		return true;
+	}
+	for (uint32_t c = 0; c < 26; c++) {
+		if (r8(BODY + c) >= 13 || r8(VOICE + c) >= 13 || r8(HEADC + c) >= 26) return false;
+		const uint32_t sp = r32(SPHERES + 4 * c);
+		bool known = false;
+		for (uint32_t k = 0; k < 13 && !known; k++) {
+			const uint32_t a = s->sphere_table + 4 * k;
+			known = sp == (s->sphere_table_crom ? b.peek32(a) : *reinterpret_cast<const uint32_t *>(&b.crom[b.profile->program_at + a]));
+		}
+		if (!known) return false;
+	}
+	for (uint32_t c = 0; c < 27; c++)
+		if (r32(DEF_A + 4 * c) != b.peek32(s->list_a + 4 * c) || r32(DEF_B + 4 * c) != b.peek32(s->list_b + 4 * c)) return false;
+	for (uint32_t e0 = 0; e0 < 4 * 16 * ENTRY; e0 += ENTRY) {
+		const uint32_t e = (e0 < 2 * 16 * ENTRY ? ENTRIES : ENTRIES_STAGE - 2 * 16 * ENTRY) + e0;
+		if (r8(e + E_FLAGS) > 3) return false;
+		auto ok = [&](uint32_t k, unsigned n) { const uint8_t v = r8(e + k); return v == 0xFF || v < n; };
+		if (!ok(E_MOVES, 13) || !ok(E_OUTFIT, 2) || !ok(E_VOICE, 13) || !ok(E_HEAD, 26) || !ok(E_UPPER, 26) || !ok(E_LOWER, 26)) return false;
+	}
+	// the head blocks: in the heap, their lists ended within it, their models' copies within the models' room
+	auto in_heap = [&](uint32_t a, uint32_t n) { return a >= HEAP && a + n <= HEAP_END && !(a & 1); };
+	for (uint32_t k = 0; k < 128; k++) {   // (the blocks taken and the ones staged)
+		const uint32_t blk = r32((k < 64 ? HB : HB_STAGE) + 4 * (k & 63));
+		if (!blk) continue;
+		if ((blk & 3) || !in_heap(blk, 32) || r32(blk) >= 26 || r32(blk + 20) >= 1u << 26 || r32(blk + 24) >= 26 || r32(blk + 28) >= 26) return false;
+		const uint32_t rec = r32(blk + 4), la = r32(blk + 8), lb = r32(blk + 12), ovr = r32(blk + 16);
+		if ((rec & 3) || !in_heap(rec, 0x3C) || !in_heap(r32(rec), 19 * 4)) return false;
+		// (the record's skeleton, joints, hands' poses and +0x38 list: the ROM's, or ours in the heap)
+		const uint32_t sizes[4][2] = { { 4, 51 * 4 }, { 0x24, 24 * 4 }, { 0x28, 62 * 2 }, { 0x38, 26 * 4 } };   // (+0x24: the ROM's)
+		for (const auto &f : sizes) {
+			const uint32_t v = r32(rec + f[0]);
+			if (v && v < 0xFF800000u && !in_heap(v, f[1])) return false;
+		}
+		for (uint32_t list : { la, lb }) {
+			uint32_t n = 0;
+			while (in_heap(list + 2 * n, 2) && r16(list + 2 * n) != 0xFFFF && n < 600) n++;
+			if (!in_heap(list + 2 * n, 2) || n >= 600) return false;
+		}
+		if ((ovr & 3) || !in_heap(ovr, 12)) return false;
+		uint32_t n = 0;
+		for (; n < 256 && in_heap(ovr + 12 * n, 12) && r16(ovr + 12 * n) != 0xFFFF; n++) {
+			const uint32_t size = r32(ovr + 12 * n + 4), at = r32(ovr + 12 * n + 8);
+			if (!size || size > 0x40000 || (at & 3) || at < MODELS || at + 4 * size > MODELS_END) return false;
+		}
+		if (n >= 256 || !in_heap(ovr + 12 * n, 12)) return false;
+	}
+	return true;
+}
+
 void reset_spheres(Model3 &board)
 {
 	const Sites *s = sites_for(board.profile);
@@ -684,6 +1903,12 @@ void reset_spheres(Model3 &board)
 		put32(board, SPHERES + 4 * c, v);
 		put8(board, BODY + c, uint8_t(c % 13));   // (the body's and the voice's fighter: the costume's own)
 		put8(board, VOICE + c, uint8_t(c % 13));
+		put8(board, HEADC + c, uint8_t(c));        // (the head's costume: its own)
+	}
+	// the load lists' tables as the ROM has them (27: Taka-Arashi's second record's too)
+	for (uint32_t c = 0; c < 27; c++) {
+		put32(board, DEF_A + 4 * c, board.peek32(s->list_a + 4 * c));
+		put32(board, DEF_B + 4 * c, board.peek32(s->list_b + 4 * c));
 	}
 }
 

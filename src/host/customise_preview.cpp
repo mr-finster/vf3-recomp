@@ -14,7 +14,8 @@ struct Preview::Impl
 	std::thread th;
 	std::mutex mx;
 	std::condition_variable cv;
-	bool quit = false, held = false;
+	std::atomic<bool> quit{ false };
+	bool held = false;
 	const m3::Profile *profile = nullptr;
 	std::string zip;
 	// (asked for: the newest look, the stage, the camera, the demo)
@@ -124,6 +125,7 @@ void Preview::run()
 	using clock_ = std::chrono::steady_clock;
 	auto pv = std::make_unique<look_preview>(d->profile, d->zip);
 	if (!pv->ok()) { state_ = State::failed; return; }
+	pv->cancel_when([this] { return d->quit.load(); });   // (the boot and replays give up when the screen's closed for good)
 	auto publish = [&] {
 		std::lock_guard<std::mutex> lk(d->mx);
 		d->w = pv->width(), d->h = pv->height();
@@ -163,6 +165,7 @@ void Preview::run()
 			bool ok;
 			if (!started) ok = started = pv->start(f, l);
 			else ok = pv->show(f, l).ok;
+			if (d->quit) return;
 			if (!ok) { state_ = State::failed; return; }
 			{
 				std::lock_guard<std::mutex> lk(d->mx);

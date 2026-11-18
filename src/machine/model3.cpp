@@ -405,8 +405,7 @@ bool Model3::load(const std::string &zip, std::string &error)
 void Model3::reset()
 {
 	std::fill(ram.begin(), ram.end(), 0);
-	if (!custom_ram.empty() && ram.size() >= custom::RAM_AT + custom_ram.size())   // (Customize's looks: customize.h's table)
-		memcpy(&ram[custom::RAM_AT], custom_ram.data(), custom_ram.size());
+	if (!custom_ram.empty()) custom::restore_ram(*this);   // (Customize's looks: customize.h's tables)
 	set_crom_bank(0xFF);
 	input_bank = serial1 = serial2 = adc_channel = 0;
 	midi_ctrl = 0;
@@ -620,6 +619,8 @@ bool Model3::state_sane() const
 	for (const uint8_t f : c.cr) if (f > 15) return false;
 	auto fetchable = [](uint32_t pc) { return !(pc & 3) && (pc <= 0x007FFFFC || pc >= 0xFF800000); };
 	if (!fetchable(c.pc) || !fetchable(c.npc) || c.timer_ratio < 1 || (c.reserved != 0 && c.reserved != 1)) return false;
+	// (Customize's tables, while its patches are on: the stubs and the uploads read them)
+	if (!custom_words.empty() && !custom::state_sane(*this)) return false;
 	// (the texture FIFO and the sound bytes: no more than the board keeps; the frame's)
 	return tex_fifo.size() <= 0x100000 / 4 && midi.size() <= 0x10000;
 }
@@ -1066,7 +1067,10 @@ void Model3::r3d_upload(uint32_t header, const uint16_t *data, size_t avail)
 			r3d_store(mx, my + page * 1024, w, h, data, end, sixteen, lsb, msb);
 			if (nlevels < 16) levels[nlevels++] = { mx, my + page * 1024, w, h, i };
 		}
-	if (customize_on() && sixteen) custom::recolour_upload(*this, page, x0, y0, levels, nlevels);
+	if (customize_on() && sixteen && !custom_uploading) {
+		custom::recolour_upload(*this, page, x0, y0, levels, nlevels);
+		custom::head_upload(*this, page, x0, y0);
+	}
 }
 
 void Model3::tex_changed(unsigned x, unsigned y, unsigned w, unsigned h)

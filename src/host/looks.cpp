@@ -5,7 +5,13 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <vector>
+#ifdef _WIN32
+#include <io.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace looks {
 
@@ -70,11 +76,13 @@ bool Book::load(const std::string &path)
 	return true;
 }
 
-void Book::save(const std::string &path) const
+bool Book::save(const std::string &path) const
 {
+	// written beside the old file, every write checked, flushed to the disk, then swapped in over it (std::filesystem's
+	// rename replaces the old on Windows too, where std::rename fails when it's there): a failure keeps the old file
 	const std::string tmp = path + ".new";
 	FILE *f = fopen(tmp.c_str(), "w");
-	if (!f) return;
+	if (!f) return false;
 	fprintf(f, "# Game > Customize's looks: each profile, the look worn by each fighter (active: Akira, Jacky, Sarah, Kage, Lau,\n");
 	fprintf(f, "# Jeffry, Pai, Wolf, Shun, Dural, Lion, Aoi, Taka-Arashi), and its looks (slot = fighter, slot, the look's share code, its name;\n");
 	fprintf(f, "# online = the fighter whose look goes online)\n");
@@ -91,8 +99,17 @@ void Book::save(const std::string &path) const
 				if (const Slot &s = p.slots[size_t(fi)][size_t(si)]; !(s == Slot{}))
 					fprintf(f, "slot = %d %d %s%s%s\n", fi, si, share_code(fi, s.look).c_str(), s.name.empty() ? "" : " ", s.name.c_str());
 	}
-	fclose(f);
-	std::rename(tmp.c_str(), path.c_str());
+	bool ok = !ferror(f) && fflush(f) == 0;
+#ifdef _WIN32
+	ok = ok && _commit(_fileno(f)) == 0;
+#else
+	ok = ok && fsync(fileno(f)) == 0;
+#endif
+	std::error_code ec;
+	if (fclose(f) != 0 || !ok) { std::filesystem::remove(tmp, ec); return false; }
+	std::filesystem::rename(tmp, path, ec);
+	if (ec) { std::filesystem::remove(tmp, ec); return false; }
+	return true;
 }
 
 std::array<Look, FIGHTERS> Book::worn_by(int pl) const

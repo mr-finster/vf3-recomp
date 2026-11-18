@@ -297,6 +297,9 @@ public:
 	// Texels changed outside an upload (Customize's colours, src/machine/customize.cpp): a save state's pages and the
 	// renderers' copies told, as an upload does
 	void tex_changed(unsigned x, unsigned y, unsigned w, unsigned h);
+	// A texture upload as the FIFO's (Customize's heads: a donor's tiles into the free ones), Customize's own hooks left out
+	void texture_upload(uint32_t header, const uint16_t *data, size_t avail) { r3d_upload(header, data, avail); }
+	bool custom_uploading = false;
 	uint64_t ram_hash() const;
 	// RAM or CROM as the CPU reads it, without its side effects (0 elsewhere)
 	uint16_t peek16(uint32_t addr) const;

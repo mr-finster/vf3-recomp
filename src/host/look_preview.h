@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -60,6 +61,8 @@ public:
 	struct Step { uint8_t in; int frames; };
 	void demo(const std::vector<Step> &steps);
 	static constexpr float YAW = 135, DISTANCE = 2.8f, HEIGHT = 0;
+	// Asked to stop (the screen closing, the game quitting): the boot and a replay give up at the next frame
+	void cancel_when(std::function<bool()> f) { m_cancel = std::move(f); }
 	m3::Model3 &board() { return *m_board; }
 
 private:
@@ -70,6 +73,7 @@ private:
 	video::SceneBuilder m_builder;
 	video::Raster m_raster;
 	bool m_ok = false, m_booted = false;
+	int m_head = -1;   // (the head worn in the round's start saved: another needs the match's loads again)
 	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_scale = 2, m_w = 0, m_h = 0;
 	std::vector<uint8_t> m_attract, m_select, m_ready;   // (the attract after the boot; the select on m_select_stage; the round's start)
 	std::vector<uint32_t> m_pic, m_under;
@@ -80,6 +84,8 @@ private:
 	int m_demo_left = 0, m_since_ready = 0;
 	float m_span = 0, m_floor = 0, m_fwd[2] = { 1, 0 };   // (at the round's start: the fighter's parts' height, lowest place, facing)
 	bool m_showroom = false;   // (the round's start loaded: the demo's inputs given, the rest let go)
+	std::function<bool()> m_cancel;
+	bool stopping() const { return m_cancel && m_cancel(); }
 	void frame(bool draw);
 	bool boot();
 	bool to_select();
