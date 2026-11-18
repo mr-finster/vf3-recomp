@@ -22,6 +22,12 @@ int main(int argc, char **argv)
 	if (argc > 4 && atoi(argv[4]) >= 0) l.moves = int8_t(atoi(argv[4]));
 	if (argc > 5 && atoi(argv[5]) >= 0) l.outfit = int8_t(atoi(argv[5]));
 	if (argc > 6 && argv[6][0] != '-') l.clothes = fighter_look::rgb15(uint32_t(strtoul(argv[6], nullptr, 16)));
+	// (PT_HEAD / PT_UPPER / PT_LOWER: parts from other costumes; PT_SKIN / PT_HAIR: colours RRGGBB)
+	if (const char *v = getenv("PT_HEAD")) l.head = int8_t(atoi(v));
+	if (const char *v = getenv("PT_UPPER")) l.upper = int8_t(atoi(v));
+	if (const char *v = getenv("PT_LOWER")) l.lower = int8_t(atoi(v));
+	if (const char *v = getenv("PT_SKIN")) l.skin = fighter_look::rgb15(uint32_t(strtoul(v, nullptr, 16)));
+	if (const char *v = getenv("PT_HAIR")) l.hair = fighter_look::rgb15(uint32_t(strtoul(v, nullptr, 16)));
 	const auto t0 = std::chrono::steady_clock::now();
 	if (getenv("QUITTEST")) {   // (the screen's preview closed while it boots, and while it replays: how long the close takes)
 		auto ms = [](auto a) { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - a).count(); };
@@ -55,6 +61,20 @@ int main(int argc, char **argv)
 		for (uint32_t &p : px) p = 0xFF000000u | (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
 		write_png((out + "/" + name + ".png").c_str(), px.data(), pv.width(), pv.height());
 	};
+	if (getenv("CLOSE")) {   // (close on the head and neck: CLOSE=dist,height; a picture at four angles, then done)
+		float dist = 1.3f, rise = 0.6f;
+		sscanf(getenv("CLOSE"), "%f,%f", &dist, &rise);
+		for (float yaw : { 135.0f, 90.0f, 45.0f, 180.0f }) {
+			pv.camera(yaw, dist, rise);
+			pv.step();
+			shot("close" + std::to_string(int(yaw)));
+		}
+		if (const char *td = getenv("TEXDUMP")) {   // (the fighters' texture page as the preview has it: 16-bit texels, row by row)
+			FILE *fo = fopen(td, "wb");
+			if (fo) { fwrite(&pv.board().tex_ram[size_t(1024) * 2048], 2, size_t(2048) * 1024, fo); fclose(fo); }
+		}
+		return 0;
+	}
 	for (float yaw : { 135.0f, 90.0f, 0.0f, 180.0f }) {
 		pv.camera(yaw, 2.8f, 0);
 		pv.step();

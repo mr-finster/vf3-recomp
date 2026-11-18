@@ -73,7 +73,7 @@ private:
 	video::SceneBuilder m_builder;
 	video::Raster m_raster;
 	bool m_ok = false, m_booted = false;
-	int m_head = -1;   // (the head worn in the round's start saved: another needs the match's loads again)
+	int m_head = -1, m_upper = -1, m_lower = -1;   // (the parts worn in the round's start saved: others need the match's loads again)
 	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_scale = 2, m_w = 0, m_h = 0;
 	std::vector<uint8_t> m_attract, m_select, m_ready;   // (the attract after the boot; the select on m_select_stage; the round's start)
 	std::vector<uint32_t> m_pic, m_under;

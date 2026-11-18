@@ -179,7 +179,7 @@ bool look_preview::replay(int fighter, const fighter_look::Look &look)
 	m_ready_stage = m_stage;
 	m_fighter = fighter;
 	m_outfit = std::max<int>(0, look.outfit);
-	m_head = look.head;
+	m_head = look.head, m_upper = look.upper, m_lower = look.lower;
 	return true;
 }
 
@@ -208,7 +208,7 @@ look_preview::timing look_preview::show(int fighter, const fighter_look::Look &l
 	timing t;
 	const auto t0 = clock_::now();
 	if (!m_ok || fighter < 0 || fighter >= fighter_look::FIGHTERS) return t;
-	if (fighter != m_fighter || std::max<int>(0, look.outfit) != m_outfit || look.head != m_head || m_ready_stage != m_stage || m_ready.empty()) {
+	if (fighter != m_fighter || std::max<int>(0, look.outfit) != m_outfit || look.head != m_head || look.upper != m_upper || look.lower != m_lower || m_ready_stage != m_stage || m_ready.empty()) {
 		if (!replay(fighter, look)) return t;
 		t.replayed = true;
 	}

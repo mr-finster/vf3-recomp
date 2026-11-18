@@ -959,6 +959,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 			if (expected >> t & 1) recolour_tile(unsigned(t & 7) * 256, tile_y0(t));
 }
 
+namespace { bool reload_side(Model3 &b, const Sites &s, int c, unsigned row); }
 void recolour_side(Model3 &b, int side)
 {
 	const Sites *s = sites_for(b.profile);
@@ -971,7 +972,10 @@ void recolour_side(Model3 &b, int side)
 	const unsigned row = ((s->tb || versus) && bit) ? (c < 13) : (c >= 13);
 	const uint32_t st = REFS + 16 * uint32_t(side);
 	for (uint32_t k = 0; k < 16; k++) put8(b, st + k, 0);
-	for (unsigned t = 0; t < 16; t++) {   // (each of the row's tiles as if uploaded: the last of the costume's completes the set)
+	// the costume's tiles loaded again from the ROM, as the game loads them at a round's start (each recoloured as it
+	// comes in, every level, then the borrowed parts' textures put in at the last): what a match shows, exactly
+	if (reload_side(b, *s, c, row)) return;
+	for (unsigned t = 0; t < 16; t++) {   // (else each of the row's tiles as if uploaded: the last of the costume's completes the set)
 		const unsigned x = (t & 7) * 256, y = (t >> 3) * 512 + row * 256;
 		const TexLevel l{ x, 1024 + y, 256, 256, 0 };
 		recolour_upload(b, 1, x, y, &l, 1);
@@ -1728,6 +1732,35 @@ Donors block_donors(const Model3 &b, const Sites &s, int side, int c)
 	auto get = [&](int v) { return v >= 0 && v < fighter_look::COSTUMES && v != c ? v : -1; };
 	d.head = get(h), d.upper = get(u), d.lower = get(l);
 	return d;
+}
+} // namespace
+
+namespace {
+// A costume's tiles uploaded again (its head set's raw tiles, then its body set's), through the game's own upload: the
+// colours and the borrowed parts as a round's start makes them
+bool reload_side(Model3 &b, const Sites &s, int c, unsigned row)
+{
+	if (c < 0 || c >= fighter_look::COSTUMES || row > 1) return false;
+	const Places p = places_of(b, s, c);
+	if (p.body_n < 1) return false;
+	for (int place = 1; place <= p.head_n; place++) {
+		const unsigned v = rom8(b, s.head_bank + uint32_t(c)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
+		const size_t at = size_t(bank) * 0x800000 + size_t(rom8(b, s.head_tiles + 2 * uint32_t(c)) + place - 1) * 0x20018 + 0x14 + 4;
+		if (at + 0x20000 > b.banked.size()) return false;
+	}
+	for (int place = 1; place <= p.head_n; place++) {
+		const unsigned v = rom8(b, s.head_bank + uint32_t(c)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
+		const size_t at = size_t(bank) * 0x800000 + size_t(rom8(b, s.head_tiles + 2 * uint32_t(c)) + place - 1) * 0x20018 + 0x14 + 4;
+		std::vector<uint32_t> fifo(0x8000);
+		for (size_t i = 0; i < fifo.size(); i++) fifo[i] = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(&b.banked[at + 4 * i]));
+		b.texture_upload(rd32(b, s.tex_place[row] + 4 * uint32_t(place)), reinterpret_cast<const uint16_t *>(fifo.data()), fifo.size() * 2);
+	}
+	for (int k = 0; k < p.body_n; k++) {
+		std::vector<uint32_t> fifo;
+		if (!rom_tile(b, s, c, k, fifo)) continue;
+		b.texture_upload(rd32(b, s.tex_place[row] + 4 * uint32_t(p.body_first + k)), reinterpret_cast<const uint16_t *>(fifo.data()), fifo.size() * 2);
+	}
+	return true;
 }
 } // namespace
 
