@@ -4,6 +4,7 @@
 #include "model3.h"
 
 #include <algorithm>
+#include <functional>
 #include <cstring>
 #include <vector>
 
@@ -28,6 +29,10 @@ constexpr uint32_t add(int rt, int ra, int rb) { return X(uint32_t(rt), uint32_t
 constexpr uint32_t lwzx(int rt, int ra, int rb) { return X(uint32_t(rt), uint32_t(ra), uint32_t(rb), 23); }
 constexpr uint32_t srw(int ra, int rs, int rb) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rb), 536); }
 constexpr uint32_t mr(int ra, int rs) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rs), 444); }   // (or ra,rs,rs)
+constexpr uint32_t xor_(int ra, int rs, int rb) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rb), 316); }
+constexpr uint32_t or_dot(int ra, int rs) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rs), 444) | 1; }   // (mr. ra,rs)
+constexpr uint32_t xoris(int ra, int rs, uint32_t v) { return D(27, uint32_t(rs), uint32_t(ra), int32_t(v)); }
+constexpr uint32_t rlwnm_dot(int ra, int rs, int rb, int mb, int me) { return 23u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(rb) << 11 | uint32_t(mb) << 6 | uint32_t(me) << 1 | 1; }
 constexpr uint32_t slwi(int ra, int rs, int n) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(n) << 11 | uint32_t(31 - n) << 1; }
 constexpr uint32_t b(uint32_t from, uint32_t to) { return 18u << 26 | ((to - from) & 0x3FFFFFC); }
 // a conditional branch on cr0: lt, gt, eq (bo 12 taken if set, 4 if clear)
@@ -47,11 +52,52 @@ struct Sites
 	uint32_t sphere_table;     // the table's address (the pointers to each fighter's 28 radii)
 	bool sphere_table_crom;    // (in the fixed CROM: Revision D's; Team Battle's is the program's own, in RAM)
 	uint32_t playing;          // the players' bits (bit 0 player 1, bit 1 player 2; r13 - 0x1FD7)
+	// The select's pick: rlwnm. r2,r4,r5,0,0, "Start held" (the second outfit, the side's other), with r3 the side and
+	// r7 the fighter (Revision D a test a side, Team Battle one for both; 0 none)
+	uint32_t pick_start[2];
+	// The fighter's number (+0x71) read for what's the body's, not the moves': each an lbz rX,0x71(rY) that reads the
+	// body's table instead (by costume), and the voice's (the sound words by fighter)
+	const uint32_t *body;
+	size_t body_count;
+	const uint32_t *voice;
+	size_t voice_count;
 };
 
+// Revision D's: the body's (found by the reads of +0x71 through a match's start and a fight, each read in its context):
+// the names under the energy bars (0x8974, 0x89B0: the pictures 0x73894[]), the HUD's and the VS screen's names and
+// portraits (0x2D728-0x2E3CC), the hair and cloth (0x46B14-0x489A0), the camera's
+// framing by fighter (0x4A90C-0x4B174), the texture loads (0x4CD14-0x4D4D8, 0x550B4, 0x55A14), the model loads and the
+// strands (0x52A60-0x54B24), the hands' and faces' pieces (0x57CD0), the draw (0x5C308-0x5F700: Dural's chrome,
+// Taka-Arashi's, Aoi's), player 2's fighter for the stage (0x6005C)
+const uint32_t REV_D_BODY[] = {
+	0x8974, 0x89B0,
+	0x2D728, 0x2D7F0, 0x2D934, 0x2D9E8, 0x2DB88, 0x2DC50, 0x2DDA4, 0x2DE54, 0x2E068, 0x2E3C8, 0x2E3CC,
+	0x46B14, 0x46EF4, 0x47564, 0x47C90, 0x48084, 0x48178, 0x48558, 0x4874C, 0x489A0,
+	0x4A90C, 0x4A918, 0x4A924, 0x4AD64, 0x4AD68, 0x4B174,
+	0x4CD14, 0x4D0D8, 0x4D108, 0x4D468, 0x4D4D8, 0x550B4, 0x55A14,
+	0x52A60, 0x52BBC, 0x52DF4, 0x52E28, 0x53724, 0x53734, 0x546E0, 0x54734, 0x548B4, 0x54B24, 0x57CD0,
+	0x5C308, 0x5C4EC, 0x5C5B0, 0x5D654, 0x5DA90, 0x5DC58, 0x5DF24, 0x5DF5C, 0x5F700, 0x6005C,
+};
+// the voice: the sound words by fighter (0x298C: 0x72C80[])
+const uint32_t REV_D_VOICE[] = { 0x298C };
+// Team Battle's: the same reads, found by matching Revision D's code around each (its names' code is its own: both
+// fighters' read at 0xA8F0 too)
+const uint32_t TB_BODY[] = {
+	0xA8F0, 0xA8F4, 0xA94C, 0xA988,
+	0x31AF8, 0x31BC0, 0x31CF8, 0x31DAC, 0x31F68, 0x32030, 0x32178, 0x32228, 0x324E0, 0x32848, 0x3284C,
+	0x4C194, 0x4C568, 0x4CBD8, 0x4D304, 0x4D6F8, 0x4D7EC, 0x4DBCC, 0x4DDC0, 0x4E020,
+	0x4FFF4, 0x50000, 0x5000C, 0x504B8, 0x504BC, 0x50928,
+	0x525A8, 0x52978, 0x5299C, 0x52CF0, 0x52D60, 0x5A6D8, 0x5A95C,
+	0x582DC, 0x58438, 0x58670, 0x586A4, 0x58FA0, 0x58FB0, 0x59F48, 0x59F80, 0x5A150, 0x5A494, 0x5D0D8,
+	0x618B4, 0x61A94, 0x61B70, 0x62C80, 0x630EC, 0x632BC, 0x63588, 0x635C0, 0x64E14, 0x65774,
+};
+const uint32_t TB_VOICE[] = { 0x2F34 };
+
 const Sites SITES[] = {
-	{ "vf3", 0x9D24, { 0x126BC, 0x126C4 }, { 0x126CC, 0x126D4 }, { 0x126D0, 0x126D8 }, 0xFFFDC268, true, 0x106029 },
-	{ "vf3tb", 0xBF38, { 0x149E4, 0x149E8 }, { 0x149F4, 0x149FC }, { 0x149F8, 0x14A00 }, 0x0007ABA4, false, 0x106029 },
+	{ "vf3", 0x9D24, { 0x126BC, 0x126C4 }, { 0x126CC, 0x126D4 }, { 0x126D0, 0x126D8 }, 0xFFFDC268, true, 0x106029, { 0x2C9FC, 0x2CA6C },
+	  REV_D_BODY, sizeof REV_D_BODY / sizeof REV_D_BODY[0], REV_D_VOICE, sizeof REV_D_VOICE / sizeof REV_D_VOICE[0] },
+	{ "vf3tb", 0xBF38, { 0x149E4, 0x149E8 }, { 0x149F4, 0x149FC }, { 0x149F8, 0x14A00 }, 0x0007ABA4, false, 0x106029, { 0x30874, 0 },
+	  TB_BODY, sizeof TB_BODY / sizeof TB_BODY[0], TB_VOICE, sizeof TB_VOICE / sizeof TB_VOICE[0] },
 };
 
 const Sites *sites_for(const Profile *p)
@@ -64,7 +110,7 @@ const Sites *sites_for(const Profile *p)
 struct Word { uint32_t at, known, now; };
 
 // The patches for a program (empty: not known)
-std::vector<Word> patches(const Sites &s)
+std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)> &s_word)
 {
 	std::vector<Word> w;
 	const uint32_t back = s.record_store + 4;
@@ -98,6 +144,11 @@ std::vector<Word> patches(const Sites &s)
 	const uint32_t skip = at();
 	for (size_t k : { skip1, skip2 }) a[k] = bc(true, EQ, custom::STUBS + 4 * uint32_t(k), skip);
 	a[skip3] = bc(false, LT, custom::STUBS + 4 * uint32_t(skip3), skip);
+	// the body's and the voice's fighter, by costume (the reads the patches below send there)
+	a.push_back(lbz(10, 0x70, 14));
+	a.push_back(addis(10, 10, ha(custom::BODY)));
+	a.push_back(stb(8, lo(custom::BODY), 10));
+	a.push_back(stb(8, lo(custom::VOICE), 10));
 	// the hit spheres' table, by costume: the body's own fighter's
 	a.push_back(slwi(9, 8, 2));
 	a.push_back(addis(10, 0, ha(s.sphere_table)));
@@ -110,6 +161,82 @@ std::vector<Word> patches(const Sites &s)
 	a.push_back(b(at(), back));
 	w.push_back({ s.record_store, stw(3, 0x64, 14), b(s.record_store, custom::STUBS) });
 	for (size_t k = 0; k < a.size(); k++) w.push_back({ custom::STUBS + 4 * uint32_t(k), 0xFFFFFFFFu, a[k] });
+	// The select's pick: Start held as the player presses it, or the look's outfit when it's the side's other (player
+	// 1's second, player 2's first): the game's own Start held then, whatever follows (another player's same costume:
+	// the other). r3 the side, r7 the fighter, r4/r5 the Start test's; r0, r8 free (r8 loaded before it's read)
+	const uint32_t pick = custom::STUBS + 4 * uint32_t(a.size());
+	std::vector<uint32_t> p;
+	auto pat = [&] { return pick + 4 * uint32_t(p.size()); };
+	p.push_back(rlwnm_dot(2, 4, 5, 0, 0));                 // (the word replaced: Start held)
+	p.push_back(slwi(8, 3, 4));
+	p.push_back(add(8, 8, 7));
+	p.push_back(slwi(8, 8, 4));                            // (side x 16 + fighter) x 16
+	p.push_back(addis(8, 8, ha(custom::ENTRIES)));
+	p.push_back(lbz(0, lo(custom::ENTRIES) + custom::E_FLAGS, 8));
+	p.push_back(andi_(0, 0, 1));
+	const size_t d1 = p.size(); p.push_back(0);            // beq done (no look)
+	p.push_back(lbz(0, lo(custom::ENTRIES) + custom::E_OUTFIT, 8));
+	p.push_back(cmplwi(0, 1));
+	const size_t d2 = p.size(); p.push_back(0);            // bgt done (own)
+	p.push_back(xor_(0, 0, 3));
+	p.push_back(cmplwi(0, 0));
+	const size_t d3 = p.size(); p.push_back(0);            // beq done (the side's own outfit)
+	p.push_back(xoris(2, 2, 0x8000));                      // Start held, or not
+	const uint32_t done = pat();
+	p[d1] = bc(true, EQ, pick + 4 * uint32_t(d1), done);
+	p[d2] = bc(true, GT, pick + 4 * uint32_t(d2), done);
+	p[d3] = bc(true, EQ, pick + 4 * uint32_t(d3), done);
+	p.push_back(or_dot(2, 2));                             // (cr0 as the test left it)
+	const size_t ret = p.size(); p.push_back(0);           // b back (each site its own return: below)
+	for (size_t k = 0; k < p.size(); k++) w.push_back({ pick + 4 * uint32_t(k), 0xFFFFFFFFu, p[k] });
+	// (a second site returns through a second copy of the last words)
+	uint32_t tail = pick + 4 * uint32_t(p.size());
+	for (int i = 0; i < 2; i++) {
+		const uint32_t site = s.pick_start[i];
+		if (!site) continue;
+		if (i == 0) {
+			w.back().now = b(pick + 4 * uint32_t(ret), site + 4);
+			w.push_back({ site, rlwnm_dot(2, 4, 5, 0, 0), b(site, pick) });
+		} else {
+			// its own copy (the branches within are relative: the same words), returning to its own site
+			const uint32_t copy = tail;
+			for (size_t k = 0; k < p.size(); k++) {
+				uint32_t v = p[k];
+				if (k == ret) v = b(copy + 4 * uint32_t(k), site + 4);
+				w.push_back({ copy + 4 * uint32_t(k), 0xFFFFFFFFu, v });
+			}
+			w.push_back({ site, rlwnm_dot(2, 4, 5, 0, 0), b(site, copy) });
+			tail = copy + 4 * uint32_t(p.size());
+		}
+	}
+	// The body's reads of +0x71 (and the voice's): each to a stub of its own that reads the table by costume instead.
+	// rX not r0: lbz rX,0x70(rY); oris rX,rX,0x7F; lbz rX,table(rX), no condition register touched. rX r0 (no base
+	// register): the costume less its outfit (every such read is followed by a compare of its own)
+	uint32_t r = custom::STUBS + 0x400;
+	bool known = true;
+	auto redirect = [&](uint32_t site, uint32_t table) {
+		const uint32_t was = s_word(site);
+		if ((was & 0xFC00FFFF) != 0x88000071) { known = false; return; }
+		const int rx = int(was >> 21 & 31), ry = int(was >> 16 & 31);
+		std::vector<uint32_t> q;
+		if (rx) {
+			q.push_back(lbz(rx, 0x70, ry));
+			q.push_back(D(25, uint32_t(rx), uint32_t(rx), int32_t(custom::RAM_AT >> 16)));   // oris rX,rX,0x7F
+			q.push_back(lbz(rx, int(table & 0xFFFF), rx));
+		} else {
+			q.push_back(lbz(0, 0x70, ry));
+			q.push_back(cmplwi(0, 13));
+			q.push_back(bc(true, LT, r + 8, r + 16));
+			q.push_back(addi(0, 0, -13));
+		}
+		q.push_back(b(r + 4 * uint32_t(q.size()), site + 4));
+		w.push_back({ site, was, b(site, r) });
+		for (size_t k = 0; k < q.size(); k++) w.push_back({ r + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 4 * uint32_t(q.size());
+	};
+	for (size_t i = 0; i < s.body_count; i++) redirect(s.body[i], custom::BODY);
+	for (size_t i = 0; i < s.voice_count; i++) redirect(s.voice[i], custom::VOICE);
+	if (!known) return {};
 	// The hit spheres: by costume (+0x70) from the table the stub fills
 	const int reg[2] = { 22, 23 }, obj[2] = { 14, 15 };
 	for (int i = 0; i < 2; i++) {
@@ -148,7 +275,8 @@ int Model3::set_customize(bool on, bool live)
 	}
 	const Sites *s = sites_for(profile);
 	if (!s || crom.size() < CROM_AT + profile->program_size || ram.size() < custom::RAM_END) return 0;
-	const std::vector<Word> w = patches(*s);
+	const std::vector<Word> w = patches(*s, [&](uint32_t a) { return crom_word(a); });
+	if (w.empty()) return 0;
 	for (const Word &k : w)
 		if (crom_word(k.at) != k.known || (live && ram_word(k.at) != k.known)) return 0;
 	for (const Word &k : w) {
@@ -209,6 +337,8 @@ void reset_spheres(Model3 &board)
 		// (Revision D's in the fixed CROM; Team Battle's in the program, read from the CROM the boot copies it from)
 		const uint32_t v = s->sphere_table_crom ? board.peek32(a) : *reinterpret_cast<const uint32_t *>(&board.crom[board.profile->program_at + a]);
 		put32(board, SPHERES + 4 * c, v);
+		put8(board, BODY + c, uint8_t(c % 13));   // (the body's and the voice's fighter: the costume's own)
+		put8(board, VOICE + c, uint8_t(c % 13));
 	}
 }
 

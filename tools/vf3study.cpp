@@ -122,6 +122,27 @@ static uint64_t state_hash()
 	return h;
 }
 
+// The state's hash as the release's would be: Customize's program words and its RAM as the release has them (a look
+// as made must change nothing else)
+static uint64_t state_hash_x()
+{
+	std::vector<std::pair<size_t, uint32_t>> put;
+	for (const auto &[a, was] : board.custom_words) {
+		uint32_t &w = *reinterpret_cast<uint32_t *>(&board.ram[a]);
+		put.push_back({ a, w });
+		w = was;
+	}
+	std::vector<uint8_t> area;
+	if (board.customize_on()) {
+		area.assign(board.ram.begin() + m3::custom::RAM_AT, board.ram.begin() + m3::custom::RAM_END);
+		std::fill(board.ram.begin() + m3::custom::RAM_AT, board.ram.begin() + m3::custom::RAM_END, 0);
+	}
+	const uint64_t h = state_hash();
+	for (const auto &[a, v] : put) *reinterpret_cast<uint32_t *>(&board.ram[a]) = v;
+	if (!area.empty()) std::copy(area.begin(), area.end(), board.ram.begin() + m3::custom::RAM_AT);
+	return h;
+}
+
 static void ensure_rec()
 {
 	if (!rec_on) { board.cpu.rec = nullptr; return; }
@@ -429,6 +450,12 @@ int main(int argc, char **argv)
 				printf(" %08X", v);
 			}
 			printf("\n");
+		} else if (c == "ramhash") {   // ramhash A B: FNV-1a of RAM [A, B) as the PowerPC sees it
+			uint64_t h = 1469598103934665603ull;
+			for (uint32_t x = hex(1); x < hex(2); x++) h = (h ^ board.ram[x ^ 3]) * 1099511628211ull;
+			printf("ramhash %06X-%06X %016llX frame %llu\n", hex(1), hex(2), (unsigned long long)h, (unsigned long long)board.frame);
+		} else if (c == "hashx") {   // the state's hash with Customize's words and RAM as the release's
+			printf("hashx %016llX frame %llu\n", (unsigned long long)state_hash_x(), (unsigned long long)board.frame);
 		} else if (c == "hash") {
 			printf("hash %llu %016llx\n", (unsigned long long)board.frame, (unsigned long long)state_hash());
 		} else if (c == "hashlog") {
@@ -439,6 +466,7 @@ int main(int argc, char **argv)
 			if (a[1] != "off") for (uint32_t v : hex_list(a[1])) log_bytes.push_back(v);
 		} else if (c == "watch" || c == "trace") {
 			if (c == "watch") board.cpu.watch = hex(1) & ~3u; else board.cpu.trace_pc = hex(1);
+
 		} else if (c == "recolour") {   // recolour PAGE,X,Y,W,H DEG (look only) | recolour off
 			if (a[1] == "off") recolours.clear();
 			else { Recolour r{}; sscanf(a[1].c_str(), "%d,%d,%d,%d,%d", &r.page, &r.x, &r.y, &r.w, &r.h); r.deg = float(atof(a[2].c_str())); recolours.push_back(r); }

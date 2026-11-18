@@ -23,6 +23,8 @@ class Model3;
 namespace custom {
 
 constexpr uint32_t RAM_AT = 0x7F0000;        // the table's RAM (Play as Dural's is 0x7E0000-0x7E8000)
+constexpr uint32_t BODY = RAM_AT + 0x10;     // [costume 26] the body's fighter (what the draw, the loads and the HUD read)
+constexpr uint32_t VOICE = RAM_AT + 0x30;    // [costume 26] the voice's fighter
 constexpr uint32_t ENTRIES = RAM_AT + 0x100; // [side 2][fighter 16] x 16 bytes
 constexpr uint32_t ENTRY = 16;
 constexpr uint32_t SPHERES = RAM_AT + 0x400; // [costume 26] the hit spheres' block for each costume (a pointer)
