@@ -40,6 +40,7 @@ bool Book::load(const std::string &path)
 		else if (k == "profile") { if (++at < PROFILES) profiles[size_t(at)].name = v.substr(0, MAX_NAME); }
 		else if (at < 0 || at >= PROFILES) continue;
 		else if (k == "online") profiles[size_t(at)].online = std::clamp(atoi(v.c_str()), -1, FIGHTERS - 1);
+		else if (k == "random") profiles[size_t(at)].random_lock = uint8_t(std::clamp(atoi(v.c_str()), 0, 2));
 		else if (k == "active")
 		{
 			const char *q = v.c_str();
@@ -84,6 +85,7 @@ void Book::save(const std::string &path) const
 		for (uint8_t a : p.active) fprintf(f, " %d", a);
 		fprintf(f, "\n");
 		if (p.online >= 0) fprintf(f, "online = %d\n", p.online);
+		if (p.random_lock) fprintf(f, "random = %d\n", p.random_lock);
 		for (int fi = 0; fi < FIGHTERS; fi++)
 			for (int si = 0; si < SLOTS; si++)
 				if (const Slot &s = p.slots[size_t(fi)][size_t(si)]; !(s == Slot{}))

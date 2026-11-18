@@ -37,6 +37,10 @@ struct menu_page
 	// element with menu_row(i, sel) as its attributes; Up / Down / Left / Right go to the nearest one that way.
 	std::function<std::string(int sel, bool pad)> screen;
 	std::function<bool(const SDL_Event &)> on_event;   // (a screen's) the input first: true if it used it (typing)
+	std::function<void(int)> on_select;   // (a screen's) another item selected (a panel that follows the selection)
+	// (a screen's) a picture of the host's, drawn before the RML (under it), given the box of the element with id
+	// "picture" (window pixels): it may fill more than the box (Customize's fills the window)
+	std::function<void(SDL_Renderer *, const SDL_FRect &)> picture;
 	bool text = false;                    // (a screen's) typed into: the keyboard's text on while it's shown
 	bool own_note = false;                // (a screen's) a note (toast) shown in the page's own place for it, its element
 	                                      // #pagenote (#pagehelp hidden meanwhile), not over the page; its time counted there

@@ -1,0 +1,323 @@
+// Game > Customize's preview, its engine side (look_preview.h)
+#include "look_preview.h"
+#include "vf3_netplay.h"
+#include "../machine/customize.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+using clock_ = std::chrono::steady_clock;
+double ms_since(clock_::time_point t) { return std::chrono::duration<double, std::milli>(clock_::now() - t).count(); }
+
+// The select's grid (both programs): its top row, its bottom row; Dural a seventh column of the top row (Play as Dural)
+const int GRID[2][7] = { { 0, 6, 4, 7, 5, 3, 9 }, { 2, 1, 8, 10, 11, 12, 9 } };
+bool where(int f, int &row, int &col)
+{
+	for (int r = 0; r < 2; r++)
+		for (int c = 0; c < 7; c++)
+			if (GRID[r][c] == f) { row = r, col = c; return true; }
+	return false;
+}
+constexpr int READY_FRAMES = 660;   // (from the picks to the round's start: the load, the VS screen, Round 1, Ready, Fight)
+constexpr int RESTART = 57 * 20;    // (the round's start loaded again every 20 s standing: never its time running out)
+
+} // namespace
+
+look_preview::look_preview(const m3::Profile *profile, const std::string &zip)
+{
+	m_board = std::make_unique<m3::Model3>();
+	m_board->profile = profile;
+	std::string err;
+	if (!m_board->load(zip, err)) { m_board.reset(); return; }
+	// (the CROM's patches, from the boot: Customize's, and Play as Dural's for her place on the select)
+	if (!m_board->set_customize(true)) { m_board.reset(); return; }
+	m_board->set_dural(true, true);
+	m_ok = true;
+	set_scale(2);
+}
+
+void look_preview::set_scale(int scale)
+{
+	m_scale = std::clamp(scale, 1, 4);
+	m_w = video::W * m_scale, m_h = video::H * m_scale;
+	m_raster.resize(m_w, m_h);
+	m_pic.assign(size_t(m_w) * size_t(m_h), 0);
+	m_under.assign(size_t(m_w) * size_t(m_h), 0);
+}
+
+void look_preview::set_stage(int place) { m_stage = ((place % 16) + 16) % 16; }
+
+void look_preview::demo(const std::vector<Step> &steps)
+{
+	m_demo = steps;
+	m_demo_at = 0;
+	m_demo_left = steps.empty() ? 0 : steps[0].frames;
+	if (m_booted && !m_ready.empty()) load(m_ready);
+}
+
+void look_preview::load(const std::vector<uint8_t> &s)
+{
+	m3::Model3 &b = *m_board;
+	b.load_state(s.data(), s.size());
+	m_rec.recount();
+	m_since_ready = 0;
+	m_showroom = &s == &m_ready;
+	b.controls = m3::Controls{};
+}
+
+void look_preview::frame(bool draw)
+{
+	m3::Model3 &b = *m_board;
+	// the demo's inputs to player 1 (the fighter shown; facing right: forward is Right), then a rest, again
+	m3::Controls &c = b.controls;
+	if (m_showroom) c.up[0] = c.down[0] = c.left[0] = c.right[0] = c.punch[0] = c.kick[0] = c.guard[0] = false;
+	if (m_showroom && !m_demo.empty()) {
+		const uint8_t in = m_demo[m_demo_at].in;
+		c.right[0] = in & 0x40, c.left[0] = in & 0x80, c.up[0] = in & 0x20, c.down[0] = in & 0x10;
+		c.punch[0] = in & 1, c.kick[0] = in & 2, c.guard[0] = in & 4;
+		if (--m_demo_left <= 0) {
+			if (++m_demo_at >= m_demo.size()) { load(m_ready); m_demo_at = 0; }
+			m_demo_left = m_demo[m_demo_at].frames;
+		}
+	}
+	if (draw) b.on_line = [this](unsigned y) { if (y == 0) m_tiles.clear(); m_tiles.line(*m_board, y); };
+	else b.on_line = nullptr;
+	b.run_frame();
+	b.on_line = nullptr;
+	b.midi.clear();
+	m_since_ready++;
+	if (m_demo.empty() && m_since_ready > RESTART && !m_ready.empty()) { load(m_ready); wear(m_look); }
+}
+
+bool look_preview::boot()
+{
+	m3::Model3 &b = *m_board;
+	b.reset();
+	b.hide_free_play_text();
+	for (int i = 0; i < 300 && b.coin_setting() < 0; i++) b.run_frame();
+	b.set_coin_setting(m3::Model3::COIN_FREE_PLAY);
+	b.reset();
+	std::vector<uint32_t> seeds(b.profile->map, b.profile->map + b.profile->map_count);
+	if (m_rec.build(b.cpu, b.program_image(), seeds.data(), seeds.size())) b.cpu.rec = &m_rec;
+	while (b.frame < 1290) frame(false);
+	if (b.cpu.s.fatal) return false;
+	b.save_state(m_attract);
+	m_booted = true;
+	return true;
+}
+
+bool look_preview::to_select()
+{
+	m3::Model3 &b = *m_board;
+	load(m_attract);
+	m3::custom::clear_looks(b);
+	vf3net::set_versus_count(b, uint32_t((m_stage + 15) % 16));   // (the versus's stage: its list's place (count + 1) % 16)
+	const bool tb = std::strcmp(b.profile->set, "vf3tb") == 0;
+	auto run = [&](int n) { for (int i = 0; i < n; i++) frame(false); };
+	auto press = [&](bool &flag, int n) { flag = true; run(n); flag = false; };
+	// (Team Battle: its 1 vs 1, Down with Start when 3 vs 3 is its own; held for both)
+	b.controls.down[0] = tb;
+	press(b.controls.start[0], 6);
+	run(54);
+	b.controls.down[0] = false;
+	b.controls.down[1] = tb;
+	press(b.controls.start[1], 6);
+	run(194);
+	b.controls.down[1] = false;
+	b.save_state(m_select);
+	m_select_stage = m_stage;
+	return !b.cpu.s.fatal;
+}
+
+bool look_preview::replay(int fighter, const fighter_look::Look &look)
+{
+	m3::Model3 &b = *m_board;
+	if (m_select.empty() || m_select_stage != m_stage)
+		if (!to_select()) return false;
+	load(m_select);
+	// the look worn as a match wears it (its outfit at the pick, its moves at the round's start), but no colours: the
+	// round's start keeps the fighter's own textures, which wear() recolours
+	fighter_look::Look none[fighter_look::FIGHTERS], mine[fighter_look::FIGHTERS];
+	mine[fighter] = look;
+	mine[fighter].clothes = mine[fighter].skin = mine[fighter].hair = 0;
+	m3::custom::write_looks(b, 0, mine);
+	m3::custom::write_looks(b, 1, none);
+	auto run = [&](int n) { for (int i = 0; i < n; i++) frame(false); };
+	auto press = [&](bool &flag, int n) { flag = true; run(n); flag = false; };
+	m3::Controls &c = b.controls;
+	int row = 0, col = 0;
+	if (!where(fighter, row, col)) return false;
+	if (row) press(c.down[0], 4), run(10);
+	for (int k = 0; k < col; k++) press(c.right[0], 4), run(10);
+	// player 2: Kage (where their cursor starts), or Jeffry beside him when player 1's Kage
+	if (fighter == 3) press(c.left[1], 4), run(10);
+	press(c.punch[0], 4);
+	run(26);
+	press(c.punch[1], 4);
+	if (std::strcmp(b.profile->set, "vf3tb") == 0) { run(300); press(c.punch[1], 4); }   // (Team Battle's stage screen: the challenger's first)
+	run(READY_FRAMES);
+	if (b.cpu.s.fatal) return false;
+	b.save_state(m_ready);
+	m_ready_stage = m_stage;
+	m_fighter = fighter;
+	m_outfit = look.outfit;
+	return true;
+}
+
+void look_preview::wear(const fighter_look::Look &look)
+{
+	m3::Model3 &b = *m_board;
+	fighter_look::Look mine[fighter_look::FIGHTERS];
+	mine[m_fighter] = look;
+	m3::custom::write_looks(b, 0, mine);
+	const uint32_t obj = *reinterpret_cast<const uint32_t *>(&b.ram[0x102108]);
+	if (obj >= 0x100000 && obj < 0x200000) b.ram[(obj + 0x71) ^ 3] = uint8_t(look.moves >= 0 ? look.moves : m_fighter);
+	m3::custom::recolour_side(b, 0);
+	m_look = look;
+}
+
+bool look_preview::start(int fighter, const fighter_look::Look &look)
+{
+	if (!m_ok) return false;
+	if (!m_booted && !boot()) return false;
+	return show(fighter, look).ok;
+}
+
+look_preview::timing look_preview::show(int fighter, const fighter_look::Look &look)
+{
+	timing t;
+	const auto t0 = clock_::now();
+	if (!m_ok || fighter < 0 || fighter >= fighter_look::FIGHTERS) return t;
+	if (fighter != m_fighter || look.outfit != m_outfit || m_ready_stage != m_stage || m_ready.empty()) {
+		if (!replay(fighter, look)) return t;
+		t.replayed = true;
+	}
+	load(m_ready);
+	wear(look);
+	m_demo_at = 0;
+	m_demo_left = m_demo.empty() ? 0 : m_demo[0].frames;
+	frame(true);
+	draw();
+	t.ok = true;
+	t.frames = 1;
+	t.ms = ms_since(t0);
+	return t;
+}
+
+void look_preview::step()
+{
+	if (!m_ok || m_ready.empty()) return;
+	frame(true);
+	draw();
+}
+
+// The picture: the scene without player 2 and its shadow, through the free camera round player 1, over the layer below
+// the 3D (the stage's backdrop); the HUD (the layer above) left out
+void look_preview::draw()
+{
+	m3::Model3 &b = *m_board;
+	video::Scene sc;
+	m_builder.build(b, sc);
+	// whose each viewport is: a fighter's parts are in their own polygon RAM (player 1's from 0x800, player 2's from
+	// 0x1A800); a viewport of ROM models only (the shadows) the nearer fighter's
+	enum { STAGE, P1, P2 };
+	std::vector<int> who(sc.viewports.size(), STAGE);
+	float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f }, sum[2][3] = {};
+	int n[2] = {};
+	for (size_t v = 0; v < sc.viewports.size(); v++)
+		for (const video::Model &m : sc.viewports[v].models) {
+			if (m.addr >= 0x800 && m.addr < 0x1A000) who[v] = P1;
+			else if (m.addr >= 0x1A000 && m.addr < 0x40000) who[v] = P2;
+		}
+	// (each fighter's parts: their own polygon RAM's models only, the ROM's pieces in their viewports aside; their
+	// heights' 5th and 95th of a hundred, not the extremes)
+	std::vector<float> ys[2];
+	for (size_t v = 0; v < sc.viewports.size(); v++) {
+		if (who[v] == STAGE) continue;
+		const int p = who[v] == P1 ? 0 : 1;
+		for (const video::Model &m : sc.viewports[v].models) {
+			if (m.addr >= 0x40000 || std::fabs(m.matrix.m[12]) < 1) continue;   // (the joints: rebuilt each frame in view space, at a fixed matrix)
+			for (int k = 0; k < 3; k++) sum[p][k] += m.matrix.m[12 + k];
+			ys[p].push_back(m.matrix.m[13]);
+			n[p]++;
+		}
+	}
+	for (int p = 0; p < 2; p++)
+		if (!ys[p].empty()) {
+			std::sort(ys[p].begin(), ys[p].end());
+			lo[p] = ys[p][ys[p].size() * 5 / 100], hi[p] = ys[p][ys[p].size() * 95 / 100];
+		}
+	if (!n[0] || !n[1]) {   // (not a fight's scene: drawn as the game's)
+		m_raster.render(sc, b.tex_ram.data());
+	} else {
+		float c1[3], c2[3];
+		for (int k = 0; k < 3; k++) c1[k] = sum[0][k] / float(n[0]), c2[k] = sum[1][k] / float(n[1]);
+		// the shadows (ROM models only, below the fighters' middles): the nearer fighter's
+		for (size_t v = 0; v < sc.viewports.size(); v++) {
+			if (who[v] != STAGE || sc.viewports[v].models.empty() || sc.viewports[v].full_screen) continue;
+			float s[3] = {};
+			for (const video::Model &m : sc.viewports[v].models) for (int k = 0; k < 3; k++) s[k] += m.matrix.m[12 + k];
+			const float cnt = float(sc.viewports[v].models.size());
+			auto d2 = [&](const float *c) { float d = 0; for (int k : { 0, 2 }) d += (s[k] / cnt - c[k]) * (s[k] / cnt - c[k]); return d; };
+			const float a = d2(c1), bb = d2(c2), far = std::max(1.0f, (c1[0] - c2[0]) * (c1[0] - c2[0]) + (c1[2] - c2[2]) * (c1[2] - c2[2]));
+			if (std::min(a, bb) < far * 0.2f) who[v] = a < bb ? P1 : P2;
+		}
+		for (size_t v = 0; v < sc.viewports.size(); v++)
+			if (who[v] == P2) sc.viewports[v].models.clear();
+		// the camera: round player 1's middle (the parts' places: 0.55 of the way up from their lowest), yaw from
+		// their own facing (forward toward player 2), at the distance asked (2.8 their whole height in view)
+		float c[3] = { c1[0], lo[0] + (hi[0] - lo[0]) * 0.46f + m_height * (hi[0] - lo[0]) * 0.5f, c1[2] };
+		float fwd[3] = { c2[0] - c1[0], 0, c2[2] - c1[2] };
+		const float fl = std::sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
+		if (fl > 1e-3f) fwd[0] /= fl, fwd[2] /= fl;
+		else fwd[0] = 1, fwd[2] = 0;
+		const float left[3] = { fwd[2], 0, -fwd[0] };   // (the fighter's left, as the board's world turns)
+		const video::Viewport *fv = nullptr;
+		for (size_t v = 0; v < sc.viewports.size(); v++) if (who[v] == P1) { fv = &sc.viewports[v]; break; }
+		const float fv0_top = fv ? fv->top : 0.34f;
+		const float y = (m_yaw - 135) * 3.14159265f / 180;   // (135: the face and chest, three-quarter: found by pictures)
+		const float dir[3] = { std::cos(y) * left[0] + std::sin(y) * fwd[0], 0, std::cos(y) * left[2] + std::sin(y) * fwd[2] };   // (the fighter to the camera)
+		const float height = std::max(500.0f, (hi[0] - lo[0]) * 1.1f);   // (the parts' places' span: about the body's height)
+		// (a narrower view than the game's, the camera nearer for the same framing: inside a stage's walls, its cage)
+		// (a wider view than the game's, the camera nearer for the same framing: inside a stage's walls, its cage; the
+		// fighter's whole height, about 1.45 times their parts' places' span, 0.8 of the picture's at 2.8)
+		constexpr float LENS = 1.4f;
+		const float D = m_dist / 2.8f * (height / 1.1f * 1.45f / 2) / (std::max(0.1f, fv0_top) * LENS * 0.66f * m_visible);
+		for (auto &vp : sc.viewports) vp.left *= LENS, vp.right *= LENS, vp.bottom *= LENS, vp.top *= LENS;
+		// view: the camera at c + dir * D looking at c, level (the view's up)
+		const float zf[3] = { dir[0], 0, dir[2] };   // (the new view's +z: from c to the camera)
+		const float xf[3] = { zf[2], 0, -zf[0] };    // (its +x: right)
+		video::Mat4 r = video::Mat4::identity();
+		r.m[0] = xf[0], r.m[4] = xf[1], r.m[8] = xf[2];
+		r.m[1] = 0, r.m[5] = 1, r.m[9] = 0;
+		r.m[2] = zf[0], r.m[6] = zf[1], r.m[10] = zf[2];
+		// where the middle's drawn: the box's (the fighter viewport's frustum, ax / ay across it)
+		const float lt = fv ? fv->left : -LENS, rt = fv ? fv->right : LENS, bt = fv ? fv->bottom : -LENS, tp = fv ? fv->top : LENS;
+		const float sx = D * (lt + (m_across[0] + 1) / 2 * (rt - lt)), sy = D * (bt + (m_across[1] + 1) / 2 * (tp - bt));
+		if (getenv("VF3_PREVIEW_LOG"))
+			fprintf(stderr, "preview: p1 %d models c %.0f %.0f %.0f lo %.0f hi %.0f p2 %.0f %.0f %.0f D %.0f frustum %.2f %.2f %.2f %.2f vp %.0f %.0f %.0f %.0f\n", n[0], c[0], c[1], c[2], lo[0], hi[0],
+			        c2[0], c2[1], c2[2], D, lt, rt, bt, tp, fv ? fv->vp_x : 0, fv ? fv->vp_y : 0, fv ? fv->vp_w : 0, fv ? fv->vp_h : 0);
+		video::Mat4 t = video::Mat4::identity(), back = video::Mat4::identity();
+		t.m[12] = -c[0], t.m[13] = -c[1], t.m[14] = -c[2];
+		back.m[12] = sx, back.m[13] = sy, back.m[14] = -D;
+		if (getenv("VF3_PREVIEW_NOTURN")) r = video::Mat4::identity();
+		const video::Mat4 cam = back * r * t;
+		for (auto &vp : sc.viewports)
+			for (auto &m : vp.models) m.matrix = cam * m.matrix;
+		m_raster.render(sc, b.tex_ram.data());
+	}
+	// over the layer below (the backdrop), enlarged to the picture's size
+	const std::vector<uint32_t> &below = m_tiles.below;
+	for (int y = 0; y < m_h; y++)
+		for (int x = 0; x < m_w; x++) {
+			const uint32_t p = below[size_t(y / m_scale) * video::W + size_t(x / m_scale)];
+			m_under[size_t(y) * size_t(m_w) + size_t(x)] = (p >> 24) ? p : 0xFF000000u;
+		}
+	m_raster.compose(m_under.data(), m_pic.data());
+	for (uint32_t &p : m_pic) p = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);   // (RGBA, red in the low byte, to 0x00RRGGBB)
+}

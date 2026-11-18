@@ -260,6 +260,14 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 
 } // namespace
 
+void Model3::customize_crom(bool patched)
+{
+	for (size_t i = 0; i < custom_words.size(); i++) {
+		uint32_t &w = *reinterpret_cast<uint32_t *>(&crom[profile->program_at + custom_words[i].first]);
+		if (i < custom_patched.size()) w = patched ? custom_patched[i] : custom_words[i].second;
+	}
+}
+
 int Model3::set_customize(bool on, bool live)
 {
 	const size_t CROM_AT = profile->program_at;
@@ -272,6 +280,7 @@ int Model3::set_customize(bool on, bool live)
 		}
 		if (!custom_words.empty() && ram.size() >= custom::RAM_END) std::fill(ram.begin() + custom::RAM_AT, ram.begin() + custom::RAM_END, 0);
 		custom_words.clear();
+		custom_patched.clear();
 		custom_ram.clear();
 		return 0;
 	}
@@ -292,6 +301,7 @@ int Model3::set_customize(bool on, bool live)
 		if (crom_word(k.at) != k.known || (live && ram_word(k.at) != k.known)) return 0;
 	for (const Word &k : w) {
 		custom_words.push_back({ k.at, k.known });
+		custom_patched.push_back(k.now);
 		crom_word(k.at) = k.now;
 		if (live) ram_word(k.at) = k.now;
 	}
@@ -626,6 +636,25 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 	else
 		for (int t = 0; t < 16; t++)
 			if (expected >> t & 1) recolour_tile(unsigned(t & 7) * 256, tile_y0(t));
+}
+
+void recolour_side(Model3 &b, int side)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || side < 0 || side > 1 || b.ram.size() < RAM_END) return;
+	const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(side));
+	if (obj < 0x100000 || obj >= 0x200000) return;
+	const int c = ram8(b, obj + 0x70);
+	if (c >= fighter_look::COSTUMES) return;
+	const bool versus = ram8(b, s->playing) == 3, bit = ram32(b, 0x102088) >> (31 - c % 13) & 1;
+	const unsigned row = ((s->tb || versus) && bit) ? (c < 13) : (c >= 13);
+	const uint32_t st = REFS + 16 * uint32_t(side);
+	for (uint32_t k = 0; k < 16; k++) put8(b, st + k, 0);
+	for (unsigned t = 0; t < 16; t++) {   // (each of the row's tiles as if uploaded: the last of the costume's completes the set)
+		const unsigned x = (t & 7) * 256, y = (t >> 3) * 512 + row * 256;
+		const TexLevel l{ x, 1024 + y, 256, 256, 0 };
+		recolour_upload(b, 1, x, y, &l, 1);
+	}
 }
 
 void reset_spheres(Model3 &board)

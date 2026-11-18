@@ -1,0 +1,53 @@
+// Game > Customize's preview for the screen (VF2 Recomp's customise_preview.h, VF4's vf4_preview: one family):
+// look_preview's hidden board (look_preview.h) run on a thread of its own, its pictures handed over as they're made. It
+// boots when opened (a few seconds), then shows each look asked for (the newest only: a sweep across a list loads its
+// last), and between changes goes on drawing the showroom (the fighter in their stance, or the moves' demonstration)
+// through its camera. The player's own board is never touched.
+#pragma once
+#include "looks.h"
+#include "../machine/profile.h"
+
+#include <atomic>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace customise_preview {
+
+class Preview
+{
+public:
+	Preview();
+	~Preview();
+	// Starts the board (the ROMs loaded again from zip, the program's profile) on its own thread and returns at once:
+	// state() booting meanwhile, failed if it can't be had (not the program known)
+	void open(const m3::Profile *profile, const std::string &zip);
+	// What to show (a fighter number, the look): returns the request's number
+	uint64_t want(int fighter, const looks::Look &look);
+	// The stage behind them (the versus's stage list's place, look_preview::set_stage): a change replays
+	uint64_t stage(int place);
+	// The camera round the fighter (look_preview::camera) and where the fighter's middle is drawn (look_preview::across)
+	void camera(float yaw, float distance, float height);
+	void across(float x, float y);
+	void shape(float aspect);   // (the window's: look_preview::shape)
+	// The moves shown: inputs for the fighter, over and over (look_preview::demo); none: standing
+	struct Step { uint8_t in; int frames; };
+	void demo(const std::vector<Step> &steps);
+	// The newest picture, if newer than seq (which it updates): 0x00RRGGBB, w x h pixels (the arcade's 4:3)
+	bool picture(std::vector<uint32_t> &px, int &w, int &h, uint64_t &seq);
+	// Held, it stops between pictures (the screen not shown)
+	void hold(bool on);
+	enum class State { off, booting, loading, showing, failed };
+	State state() const { return state_.load(); }
+	double last_change_ms() const;   // (tests)
+	uint64_t shown() const;
+
+private:
+	struct Impl;
+	std::unique_ptr<Impl> d;
+	std::atomic<State> state_{ State::off };
+	void run();
+};
+
+} // namespace customise_preview

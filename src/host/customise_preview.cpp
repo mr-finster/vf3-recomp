@@ -1,0 +1,185 @@
+// Game > Customize's preview for the screen (customise_preview.h)
+#include "customise_preview.h"
+#include "look_preview.h"
+
+#include <chrono>
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+
+namespace customise_preview {
+
+struct Preview::Impl
+{
+	std::thread th;
+	std::mutex mx;
+	std::condition_variable cv;
+	bool quit = false, held = false;
+	const m3::Profile *profile = nullptr;
+	std::string zip;
+	// (asked for: the newest look, the stage, the camera, the demo)
+	uint64_t gen = 0, shown = 0, demo_gen = 0;
+	int fighter = 0, stage = 1;
+	looks::Look look;
+	float yaw = look_preview::YAW, distance = look_preview::DISTANCE, height = 0, ax = 0, ay = 0, aspect = 16.0f / 9;
+	std::vector<Step> steps;
+	// (made: the newest picture)
+	std::vector<uint32_t> px;
+	int w = 0, h = 0;
+	uint64_t seq = 0;
+	double change_ms = 0;
+};
+
+Preview::Preview() : d(std::make_unique<Impl>()) {}
+
+Preview::~Preview()
+{
+	{
+		std::lock_guard<std::mutex> lk(d->mx);
+		d->quit = true;
+	}
+	d->cv.notify_all();
+	if (d->th.joinable()) d->th.join();
+}
+
+void Preview::open(const m3::Profile *profile, const std::string &zip)
+{
+	if (d->th.joinable()) return;
+	d->profile = profile;
+	d->zip = zip;
+	state_ = State::booting;
+	d->th = std::thread([this] { run(); });
+}
+
+uint64_t Preview::want(int fighter, const looks::Look &look)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->fighter = fighter;
+	d->look = look;
+	d->cv.notify_all();
+	return ++d->gen;
+}
+
+uint64_t Preview::stage(int place)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->stage = place;
+	d->cv.notify_all();
+	return ++d->gen;
+}
+
+void Preview::camera(float yaw, float distance, float height)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->yaw = yaw, d->distance = distance, d->height = height;
+}
+
+void Preview::across(float x, float y)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->ax = x, d->ay = y;
+}
+
+void Preview::shape(float aspect)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->aspect = aspect;
+}
+
+void Preview::demo(const std::vector<Step> &steps)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->steps = steps;
+	d->demo_gen++;
+	d->cv.notify_all();
+}
+
+bool Preview::picture(std::vector<uint32_t> &px, int &w, int &h, uint64_t &seq)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	if (d->seq == seq || d->px.empty()) return false;
+	px = d->px;
+	w = d->w, h = d->h, seq = d->seq;
+	return true;
+}
+
+void Preview::hold(bool on)
+{
+	{
+		std::lock_guard<std::mutex> lk(d->mx);
+		d->held = on;
+	}
+	d->cv.notify_all();
+}
+
+double Preview::last_change_ms() const { std::lock_guard<std::mutex> lk(d->mx); return d->change_ms; }
+uint64_t Preview::shown() const { std::lock_guard<std::mutex> lk(d->mx); return d->shown; }
+
+// The thread: the board loaded, then (once a look's asked for) the showroom started; each newer request shown (the
+// screen's spinner meanwhile), else a frame of the showroom at the arcade's pace, its picture handed over
+void Preview::run()
+{
+	using clock_ = std::chrono::steady_clock;
+	auto pv = std::make_unique<look_preview>(d->profile, d->zip);
+	if (!pv->ok()) { state_ = State::failed; return; }
+	auto publish = [&] {
+		std::lock_guard<std::mutex> lk(d->mx);
+		d->w = pv->width(), d->h = pv->height();
+		d->px = pv->picture();
+		d->seq++;
+	};
+	bool started = false;
+	uint64_t demo_seen = 0;
+	auto next = clock_::now();
+	for (;;) {
+		uint64_t g, dg, shown;
+		int f, st;
+		looks::Look l;
+		float yaw, dist, height, ax, ay, aspect;
+		std::vector<Step> steps;
+		{
+			std::unique_lock<std::mutex> lk(d->mx);
+			d->cv.wait(lk, [&] { return d->quit || (!d->held && d->gen > 0); });
+			if (d->quit) return;
+			g = d->gen, dg = d->demo_gen, f = d->fighter, st = d->stage, l = d->look, shown = d->shown;
+			yaw = d->yaw, dist = d->distance, height = d->height, ax = d->ax, ay = d->ay, aspect = d->aspect;
+			if (dg != demo_seen) steps = d->steps;
+		}
+		pv->camera(yaw, dist, height);
+		pv->across(ax, ay);
+		pv->shape(aspect);
+		pv->set_stage(st);
+		if (dg != demo_seen) {
+			std::vector<look_preview::Step> s;
+			for (const Step &x : steps) s.push_back({ x.in, x.frames });
+			pv->demo(s);
+			demo_seen = dg;
+		}
+		if (!started || g != shown) {
+			state_ = started ? State::loading : State::booting;
+			const auto t0 = clock_::now();
+			bool ok;
+			if (!started) ok = started = pv->start(f, l);
+			else ok = pv->show(f, l).ok;
+			if (!ok) { state_ = State::failed; return; }
+			{
+				std::lock_guard<std::mutex> lk(d->mx);
+				d->shown = g;
+				d->change_ms = std::chrono::duration<double, std::milli>(clock_::now() - t0).count();
+			}
+			publish();
+			state_ = State::showing;
+			next = clock_::now();
+			continue;
+		}
+		// the showroom's next frame, at the arcade's pace (57.5 a second)
+		next += std::chrono::microseconds(17391);
+		const auto now = clock_::now();
+		if (next > now) std::this_thread::sleep_until(next);
+		else if (now - next > std::chrono::milliseconds(100)) next = now;
+		pv->step();
+		publish();
+	}
+}
+
+} // namespace customise_preview

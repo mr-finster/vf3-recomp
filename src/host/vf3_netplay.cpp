@@ -63,11 +63,14 @@ uint64_t content_hash(m3::Model3 &b)
 	const bool hidden = !b.free_play_text.empty(), dural = b.dural_on(), offline = b.dural_offline, legacy = b.dural_legacy;
 	if (hidden) b.show_free_play_text();
 	if (dural) b.set_dural(false);   // (Play as Dural's patches aside: online plays without them)
+	const bool looks = b.customize_on();
+	if (looks) b.customize_crom(false);   // (Customize's too: its looks only between games that both know them)
 	uint64_t h = 0;
 	for (const std::vector<uint8_t> *v : { &b.crom, &b.banked, &b.vrom, &b.sound_rom, &b.samples })
 		h = h * 0x100000001B3ull ^ vfnet::hash64(v->data(), v->size());
 	if (hidden) b.hide_free_play_text();
 	if (dural) b.set_dural(true, offline, legacy);
+	if (looks) b.customize_crom(true);
 	return h;
 }
 
@@ -277,6 +280,7 @@ bool Adapter::begin(const std::vector<uint8_t> &blob)
 	memcpy(board.eeprom.regs, blob.data() + 4 + board.backup.size(), sizeof board.eeprom.regs);
 	// the PC way on both sides, whatever each plays offline: the FREE PLAY notices hidden in the CROM the boot
 	// copies the program from, free play in the settings, the boot run unseen, the same clock
+	board.set_customize(false);   // (Customize's looks: a release's program on both sides)
 	if (!dural) board.set_dural(false);   // (Dural on the select: the match's, the same on both sides)
 	else if (board.set_dural(true, false, dural_legacy) == 0) return false;   // (without the offline patches: the arcade's own boss stages; an older version's terms, its set)
 	if (board.hide_free_play_text() != 2) return false;

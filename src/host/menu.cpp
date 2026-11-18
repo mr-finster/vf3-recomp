@@ -833,6 +833,9 @@ void game_menu::build_now()
 		if (!root) return;
 		m_built_h = std::lround(height_dp());
 		root->SetInnerRML(p.screen(m_sel, m_pad));
+		// (a page with a picture of the host's under it: the body clear, the picture drawn first shows through)
+		if (p.picture) m->screen->SetProperty("background-color", "transparent");
+		else m->screen->RemoveProperty("background-color");
 		m_pointer_moved = false;
 		// the selected item not on the screen now (the letters, gone with the pad): the page's own first one
 		m->screen->UpdateDocument();
@@ -981,8 +984,12 @@ void game_menu::select(int i)
 	if (auto *old = d->GetElementById("r" + std::to_string(m_sel))) old->SetClass("selected", false);
 	m_sel = i;
 	if (auto *e = d->GetElementById("r" + std::to_string(m_sel))) e->SetClass("selected", true);
-	if (on_screen()) { if (p.by_select) m_redraw_soon = true; return; }   // (made again at the next picture: never inside the
-	                                                                       // event that moved it, its element still in use)
+	if (on_screen()) {
+		if (p.by_select) m_redraw_soon = true;   // (made again at the next picture: never inside the event that moved it,
+		                                         // its element still in use)
+		if (auto f = p.on_select) f(m_sel);      // (a copy: it may make the screen again)
+		return;
+	}
 	scroll_to_selected();
 	show_help();
 }
@@ -1257,6 +1264,13 @@ void game_menu::render(bool fps)
 		if (m_vs_under != m_open) { m_vs_under = m_open; e->SetProperty("visibility", m_open ? "hidden" : "visible"); }
 	}
 	if (m_vs_until && !m_open) draw_versus(w, h);
+	// a screen's picture first, under its RML (Customize's fighter fills the window behind its panel): given the box of
+	// the element "picture", the place it's for
+	if (m_open && on_screen() && m->screen && m_stack.back().picture)
+		if (Rml::Element *e = m->screen->GetElementById("picture")) {
+			const Rml::Vector2f at = e->GetAbsoluteOffset(Rml::BoxArea::Border), sz = e->GetBox().GetSize(Rml::BoxArea::Border);
+			if (sz.x > 0 && sz.y > 0) m_stack.back().picture(m->ren, SDL_FRect{ at.x, at.y, sz.x, sz.y });
+		}
 	m->gfx->BeginOverlay();
 	m->ctx->Render();
 	m->gfx->EndFrame();

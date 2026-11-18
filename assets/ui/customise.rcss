@@ -1,0 +1,209 @@
+/* Game > Customise's screen (src/host/customise.cpp): VF4 Recomp's, the same file, with VF1's few additions at its end
+   (the body's tabs in the panel's head, a guarded part's reason, five rows of colours). In dp as screen.rcss: a 1280 x
+   720 window is the mock's pixels.
+   The fighter fills the window (the host draws it first, under this: Skyrim's character screen), framed in #picture,
+   the open space on the right; the fighter's look over the left on a dark, partly clear shade that fades out. Open:
+   no boxes round things, rows of text on a few thin lines, what's selected a soft glow from the left with a bar at
+   its edge, and every row's text centred in its height (its line-height the row's). */
+
+.cu { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
+/* the panel's dark: even under the words (to 400dp), then fading out over 700dp on a smoothstep curve (its slope nil
+   at both ends, so there's no line where it starts or stops): all one image (fade.png, a texel a dp, made by
+   tools/ui/make_fade.py), so no seam at any window size */
+.cu-fade { position: absolute; left: 0; top: 0; bottom: 0; width: 1100dp; decorator: image(fade.png); }
+
+/* the fighter's place, and the camera's keys over the picture */
+.cu-pic { position: absolute; left: 640dp; top: 0; right: 0; bottom: 92dp; }
+/* the stage behind the fighter, over the picture's top right: its key, "Stage", then "< Dojo >" */
+/* (on a dark rounded backing of its own: over a bright sky the panel's dark doesn't reach) */
+.cu-stage { position: absolute; right: 28dp; top: 26dp; height: 40dp; padding: 0 6dp 0 8dp; border-radius: 20dp; background-color: #070b1cc0;
+            display: flex; align-items: center; gap: 8dp; }
+.cu-stage .cu-label { width: auto; color: #aab3dc; }
+.cu-tab.stage { font-style: normal; font-size: 17dp; color: #e8ebf8; }
+/* (the camera's keys and the bottom line on a dark shade up from the bottom, as VF4's footer's, taller and darker: they
+   stand over the picture's floor, often bright: deepening to the keys' row, darker still under the bottom line) */
+.cu-shade { position: absolute; left: 0; right: 0; bottom: 92dp; height: 64dp; decorator: vertical-gradient(#070b1c00 #070b1cb0); }
+.cu-shade.low { bottom: 0; height: 92dp; decorator: vertical-gradient(#070b1cb0 #070b1ce8); }
+.cu-camhints { position: absolute; left: 640dp; right: 0; bottom: 48dp; height: 44dp; padding-right: 28dp; display: flex; justify-content: flex-end;
+	align-items: center; gap: 22dp; font-size: 16dp; font-weight: 500; color: #d8ddf5; }
+.cu-wait { position: absolute; left: 0; right: 0; top: 330dp; text-align: center; font-size: 22dp; font-weight: 500; color: #aeb7e0; }
+.cu .key { min-width: 24dp; height: 24dp; line-height: 24dp; padding: 0 7dp; border-radius: 6dp; font-size: 14dp; background-color: #d8ddf5e0; }
+
+/* what's selected, everywhere here: a glow from the left, a bar at its edge, the text kept light */
+.cu .row.selected { decorator: horizontal-gradient(#f2d14b40 #f2d14b00); color: #ffffff; border-color: #f2d14b; }
+
+/* the title */
+.cu-title { position: absolute; left: 36dp; top: 30dp; font-size: 56dp; line-height: 64dp; font-weight: 700; font-style: italic; color: #eef1ff; white-space: nowrap; }
+
+/* the fighter: Q, an arrow, the name, an arrow, E */
+.cu-fighter { position: absolute; left: 36dp; top: 104dp; height: 44dp; display: flex; align-items: center; gap: 10dp; }
+.cu-arrow { display: block; width: 32dp; height: 36dp; border-radius: 18dp; decorator: image(tri-right.png contain); image-color: #f2d14b; }
+.cu-arrow.back { decorator: image(tri-left.png contain); }
+.cu .cu-arrow.selected { decorator: image(tri-right.png contain); background-color: #f2d14b40; image-color: #ffffff; }
+.cu .cu-arrow.back.selected { decorator: image(tri-left.png contain); }
+/* the arrows round a choice's value (the profile, the stage): triangles tinted as its text */
+.cu-tab .tri { display: inline-block; width: 0.62em; height: 0.62em; margin: 0 0.3em; decorator: image(tri-right.png); image-color: #9aa4cf; }
+.cu-tab .tri.back { decorator: image(tri-left.png); }
+.cu .cu-tab.selected .tri { image-color: #ffffff; }
+.cu-tab.stage .tri { image-color: #e8ebf8; }
+.cu-name { display: block; font-size: 36dp; line-height: 44dp; font-weight: 700; font-style: italic; color: #ffffff; white-space: nowrap; }
+
+/* the profile and the costume on a line, the fighter's saved looks on the next: words, the one in use underlined */
+.cu-prof { position: absolute; left: 36dp; top: 160dp; height: 32dp; display: flex; align-items: center; gap: 4dp; }
+.cu-costume { position: absolute; left: 320dp; top: 160dp; height: 32dp; display: flex; align-items: center; gap: 4dp; }
+.cu-slots { position: absolute; left: 36dp; top: 200dp; width: 564dp; height: 32dp; display: flex; align-items: center; gap: 4dp; }
+.cu-label { display: block; width: 64dp; font-size: 15dp; line-height: 32dp; font-weight: 600; color: #7f89b8; white-space: nowrap; }
+.cu-costume .cu-label { width: auto; margin-right: 10dp; }
+.cu-tab { box-sizing: border-box; display: block; height: 32dp; line-height: 30dp; padding: 0 10dp; font-size: 18dp; font-weight: 700; font-style: italic; color: #9aa4cf;
+	border-bottom: 2dp #00000000; border-radius: 4dp; white-space: nowrap; }
+.cu-tab.on { color: #ffffff; border-bottom-color: #f2d14b; }
+.cu .cu-tab.selected { decorator: none; background-color: #f2d14b38; color: #ffffff; border-bottom-color: #f2d14b; }
+.cu-slot { box-sizing: border-box; display: block; width: 30dp; height: 30dp; line-height: 30dp; text-align: center; font-size: 16dp; font-weight: 700;
+	color: #5c6694; border-radius: 15dp; }
+.cu-slot.used { color: #c8cff0; }
+.cu-slot.on { color: #0b1026; background-color: #f2d14b; }
+.cu .cu-slot.selected { decorator: none; background-color: #f2d14b40; color: #ffffff; border: 2dp #f2d14b; line-height: 26dp; }
+.cu .cu-slot.on.selected { background-color: #f2d14b; color: #0b1026; border-color: #ffffff; }
+.cu-tab.opts { margin-left: 8dp; font-style: normal; font-size: 16dp; }
+.cu-tab.vf1 { margin-left: 6dp; font-style: normal; font-size: 15dp; padding: 0 8dp; }
+.cu-slotname { display: block; margin-left: 10dp; font-size: 17dp; line-height: 32dp; font-weight: 600; font-style: italic; color: #d8ddf5; white-space: nowrap; overflow: hidden; }
+
+/* a thin line under all that */
+.cu-cats { position: absolute; left: 36dp; top: 252dp; width: 168dp; border-top: 1dp #ffffff1c; padding-top: 10dp; }
+.cu-panel { position: absolute; left: 216dp; top: 252dp; width: 384dp; height: 352dp; border-top: 1dp #ffffff1c; }
+
+/* the categories: words, the one shown with a bar at its edge */
+.cu-cat { box-sizing: border-box; display: block; position: relative; height: 44dp; margin-bottom: 2dp; border-left: 3dp #00000000; color: #9aa4cf; }
+.cu-cat.on { color: #ffffff; border-left-color: #d8213a; decorator: horizontal-gradient(#d8213a40 #d8213a00); }
+.cu-cat.none { color: #4c557f; }
+.cu-catname { position: absolute; left: 14dp; top: 0; right: 34dp; line-height: 44dp; font-size: 20dp; font-weight: 700; white-space: nowrap; }
+.cu-count { position: absolute; right: 8dp; top: 0; line-height: 44dp; font-size: 14dp; font-weight: 600; color: #6f79a8; }
+
+/* Final Tuned's change moves: each move's label, then its two options by name, the one on in yellow */
+.cu-moves { margin: 6dp 4dp 0 14dp; }
+.cu-mvlabel { display: block; height: 30dp; line-height: 30dp; margin-top: 8dp; font-size: 15dp; font-weight: 700; color: #7f89b8; }
+.cu-mvopt { box-sizing: border-box; display: block; position: relative; height: 40dp; border-left: 3dp #00000000; border-radius: 0 4dp 4dp 0; }
+.cu-mvnum { position: absolute; left: 10dp; top: 0; line-height: 40dp; font-size: 16dp; font-weight: 700; color: #6f79a8; }
+.cu-mvname { position: absolute; left: 36dp; right: 34dp; top: 0; line-height: 40dp; font-size: 18dp; font-weight: 600; color: #d8ddf5; white-space: nowrap; overflow: hidden; }
+.cu-mvopt.on .cu-mvname, .cu-mvopt.on .cu-mvnum { color: #f2d14b; }
+.cu-mvopt .cu-ion { line-height: 40dp; }
+.cu .cu-cat.selected .cu-count { color: #d8ddf5; }
+
+/* the panel: the category's name, then its list or its rows of swatches */
+.cu-head { position: relative; height: 44dp; margin: 0 4dp 0 14dp; }
+.cu-headname { position: absolute; left: 0; top: 0; line-height: 44dp; font-size: 22dp; font-weight: 700; color: #ffffff; }
+.cu-headcount { position: absolute; right: 0; top: 0; line-height: 44dp; font-size: 14dp; font-weight: 600; color: #7f89b8; }
+.cu-empty { margin: 40dp 24dp 0 24dp; font-size: 19dp; line-height: 26dp; font-weight: 500; color: #9aa4cf; text-align: center; }
+
+/* the items: a list by name in two columns, no boxes */
+.cu-list { position: relative; margin: 2dp 0 0 10dp; width: 372dp; height: 300dp; }
+.cu-item { box-sizing: border-box; position: absolute; width: 184dp; border-left: 3dp #00000000; border-radius: 0 4dp 4dp 0; }
+.cu-inum { position: absolute; left: 8dp; top: 0; width: 24dp; font-size: 14dp; font-weight: 700; color: #6f79a8; }
+.cu-iname { position: absolute; left: 34dp; right: 6dp; top: 0; font-size: 17dp; font-weight: 600; color: #d8ddf5; white-space: nowrap; overflow: hidden; }
+.cu-item.on .cu-iname { color: #f2d14b; right: 30dp; }
+.cu-item.on .cu-inum { color: #f2d14b; }
+.cu-ion { position: absolute; right: 6dp; top: 0; font-size: 11dp; font-weight: 700; color: #f2d14b; }
+.cu-list.tight .cu-inum { font-size: 12dp; }
+.cu-list.tight .cu-iname { font-size: 14dp; left: 28dp; }
+/* Final Tuned's longer lists: three columns */
+.cu-list.three .cu-item { width: 120dp; }
+.cu-list.three .cu-inum { left: 4dp; }
+.cu-list.three .cu-iname { left: 26dp; font-size: 13dp; }
+.cu .cu-item.selected .cu-iname { color: #ffffff; }
+.cu .cu-item.on.selected .cu-iname { color: #f2d14b; }
+
+/* the colors, hair and eyes: a label, then round swatches (the color as it looks on the fighter, swatches.h; a
+   number where there's none yet), the one worn ringed in yellow, the one selected in white */
+.cu-chiprow { position: relative; height: 72dp; margin: 0 4dp 0 14dp; }
+.cu-chiprow.wide { height: 60dp; margin-top: 6dp; }
+/* the label in the middle of its chips' height (two lines of them, or one), its "no effect here" under it, the two
+   together centred */
+.cu-chiplabel { position: absolute; left: 0; top: 4dp; width: 84dp; height: 64dp; display: flex; flex-direction: column; justify-content: center; }
+.cu-chiprow.many .cu-chiplabel { height: 54dp; }
+.cu-chiprow.wide .cu-chiplabel { height: 44dp; }
+.cu-chipname { display: block; font-size: 16dp; line-height: 20dp; font-weight: 700; color: #c8cff0; white-space: nowrap; }
+.cu-chiprow.wide .cu-chipname { font-size: 15dp; line-height: 19dp; white-space: normal; }
+.cu-chips { position: absolute; left: 88dp; top: 4dp; right: 0; display: flex; flex-wrap: wrap; }
+/* (a colour's row: its 16 values and Custom, nine to a line; the hair's and eyes' rows wide) */
+.cu-chip { box-sizing: border-box; display: block; position: relative; width: 27dp; height: 27dp; line-height: 27dp; margin: 0 3dp 5dp 0; text-align: center;
+	font-size: 13dp; font-weight: 700; color: #aeb7e0; background-color: #ffffff12; border-radius: 13.5dp; }
+.cu-chiprow.wide .cu-chip { width: 44dp; height: 44dp; line-height: 44dp; border-radius: 22dp; margin-right: 10dp; font-size: 18dp; }
+.cu-chip.on { border: 2dp #f2d14b; line-height: 23dp; color: #f2d14b; }
+.cu-chiprow.wide .cu-chip.on { line-height: 40dp; }
+.cu .cu-chip.selected { decorator: none; background-color: #ffffff30; border: 2dp #ffffff; line-height: 23dp; color: #ffffff; }
+.cu .cu-chiprow.wide .cu-chip.selected { line-height: 40dp; }
+.cu-swatch { position: absolute; left: 3dp; top: 3dp; right: 3dp; bottom: 3dp; border-radius: 10.5dp; }
+.cu-chiprow.wide .cu-swatch { border-radius: 19dp; }
+.cu .cu-chip.on .cu-swatch, .cu .cu-chip.selected .cu-swatch { left: 2dp; top: 2dp; right: 2dp; bottom: 2dp; }
+.cu-chip .cu-chipnum { position: relative; }
+.cu-chip .cu-chipnum.cu-asmade { top: -0.055em; }                  /* (the dash, "as made": lower still) */
+.cu-chip.sw .cu-chipnum { top: auto; position: absolute; right: 0; bottom: -2dp; font-size: 10dp; line-height: 12dp; color: #ffffff; font-effect: outline(1dp #000000c0); }
+.cu-chiprow.wide .cu-chip.sw .cu-chipnum { font-size: 12dp; line-height: 14dp; right: 2dp; bottom: 0; }
+.cu-chiprow.unused .cu-chips { opacity: 0.3; }
+/* Final Tuned's 20 values a color and Custom: smaller chips, eleven to a line */
+.cu-chiprow.many .cu-chip { width: 22dp; height: 22dp; line-height: 22dp; margin: 0 3dp 6dp 0; font-size: 10dp; border-radius: 11dp; }
+.cu-chiprow.many .cu-chip.on, .cu .cu-chiprow.many .cu-chip.selected { line-height: 18dp; }
+.cu-chiprow.many .cu-swatch { border-radius: 8dp; }
+.cu-unused { display: block; margin-top: 3dp; font-size: 12dp; line-height: 14dp; font-weight: 500; font-style: italic; color: #7f89b8; white-space: nowrap; }
+.cu-matching { position: absolute; left: 14dp; right: 4dp; bottom: 2dp; font-size: 14dp; font-weight: 500; color: #8fd0ff; }
+
+/* what's selected, on a line under it all */
+.cu-info { box-sizing: border-box; position: absolute; left: 36dp; top: 616dp; width: 564dp; height: 40dp; border-top: 1dp #ffffff1c; }
+.cu-what { position: absolute; left: 0; top: 0; right: 80dp; line-height: 40dp; font-size: 18dp; font-weight: 600; color: #e6eaff; white-space: nowrap; overflow: hidden; }
+.cu-onword { color: #f2d14b; }
+.cu-trying { color: #8fd0ff; }
+.cu-where { position: absolute; right: 0; top: 0; line-height: 40dp; font-size: 16dp; font-weight: 600; color: #7f89b8; }
+
+/* along the bottom: what it is, and the keys */
+.cu-foot { position: absolute; left: 0; right: 0; bottom: 0; height: 48dp; decorator: vertical-gradient(#070b1c00 #070b1ce0); }
+.cu-help { position: absolute; left: 36dp; top: 0; right: 560dp; line-height: 48dp; font-size: 15dp; font-weight: 500; color: #9aa4cf; white-space: nowrap; overflow: hidden; }
+.cu-hints { position: absolute; right: 28dp; top: 0; height: 48dp; display: flex; align-items: center; gap: 20dp; font-size: 16dp; font-weight: 500; color: #c8cff0; }
+
+/* Game > Items earned by playing: the fighter's rank beside their name; what's not earned yet dim, a locked item's
+   name kept back ("???"), a locked option's rank where On would be */
+.cu-rank { display: block; height: 26dp; line-height: 24dp; margin-left: 8dp; padding: 0 10dp; border: 1dp #f2d14b; border-radius: 13dp;
+	font-size: 15dp; font-weight: 700; color: #f2d14b; white-space: nowrap; }
+.cu-item.locked .cu-iname, .cu-item.locked .cu-inum { color: #4c5379; }
+.cu .cu-item.locked.selected .cu-iname { color: #8a92bd; }
+.cu-mvopt.locked .cu-mvname, .cu-mvopt.locked .cu-mvnum { color: #4c5379; }
+.cu-mvopt.locked .cu-mvname { right: 110dp; }
+.cu-ilock { position: absolute; right: 6dp; top: 0; line-height: 40dp; font-size: 11dp; font-weight: 700; color: #6f79a8; }
+.cu-tab.vf1.locked { color: #4c5379; }
+
+/* VF1's: the body's tabs (All, Torso, Arms, Hands; All, Hips, Legs, Feet) in the panel's head, on its right, as the
+   costume's tabs; a part the fighter's frame can't take (the size guard) dimmed as a locked item, its reason in the
+   info bar; the colours' five rows (skin, hair, top, bottoms, shoes) of 16 values and Custom, the smaller chips */
+.cu-headtabs { position: absolute; right: 0; top: 6dp; height: 32dp; display: flex; align-items: center; gap: 2dp; }
+.cu-tab.ptab { font-style: normal; font-size: 16dp; padding: 0 8dp; }
+.cu-guard { color: #8a92bd; }
+.cu-chiprow.five { height: 58dp; }
+.cu-chiprow.five .cu-chiplabel { height: 50dp; top: 2dp; }
+
+/* VF1's moves (two tabs in the panel's head, as the body's): the fighters' (Moves from: own, one, two, three, as
+   tabs; each source's row, its fighter between arrows, the first the stance and base; the dealing; then what's on,
+   a line a source) and the groups' (a row each: its name, its fighter between arrows; dimmed: nothing to choose) */
+.cu-tab.mvval { font-style: normal; font-size: 17dp; padding: 0 6dp; color: #d8ddf5; }
+.cu-tab.mvval.preset { color: #f2d14b; }
+/* the moves: the moveset, a row each (its name, its inputs in grey, its fighter) */
+.cu-mv { margin: 0 4dp 0 10dp; }
+.cu-mvhead { display: block; height: 20dp; line-height: 18dp; padding-left: 8dp; font-size: 13dp; font-weight: 700; color: #7f89b8; }
+.cu-mrow { box-sizing: border-box; display: block; position: relative; height: 22dp; border-left: 3dp #00000000; border-radius: 0 4dp 4dp 0; }
+.cu-mrname { position: absolute; left: 6dp; top: 0; width: 148dp; line-height: 22dp; font-size: 15dp; font-weight: 600; color: #d8ddf5; white-space: nowrap; overflow: hidden; }
+.cu-mrkeys { position: absolute; left: 156dp; top: 0; width: 124dp; line-height: 22dp; font-family: "JetBrains Mono"; font-size: 12dp; color: #8a93c4; white-space: nowrap; overflow: hidden; }
+.cu-mrsrc { position: absolute; right: 4dp; top: 0; line-height: 22dp; font-size: 14dp; font-weight: 600; color: #9aa4cf; white-space: nowrap; }
+.cu-mrow.set .cu-mrsrc { color: #f2d14b; }
+.cu-mrsrc .tri { display: inline-block; width: 0.62em; height: 0.62em; margin: 0 0.3em; decorator: image(tri-right.png); image-color: #6f79a8; }
+.cu-mrsrc .tri.back { decorator: image(tri-left.png); }
+.cu .cu-mrow.selected .cu-mrname { color: #ffffff; }
+.cu .cu-mrow.selected .cu-mrkeys { color: #b8c0e6; }
+.cu .cu-mrow.selected .cu-mrsrc .tri { image-color: #ffffff; }
+.cu-keys { font-family: "JetBrains Mono"; font-size: 13dp; color: #c8cff0; }
+.cu-what .cu-mvwhat { font-size: 15dp; }
+
+/* VF3's moves: one row in the panel's head (Moves < Pai's >), then what the moveset brings and what stays the body's,
+   a line each (not choices: nothing selected there) */
+.cu-mrname.wide { width: auto; right: 6dp; }
+.cu-mvhead.gap { margin-top: 14dp; }
+.cu-mv .cu-mrow { height: 26dp; }
+.cu-mv .cu-mrow .cu-mrname { line-height: 26dp; font-size: 16dp; color: #aeb7e0; }
+.cu-mv .cu-mrow.set .cu-mrname { color: #f2d14b; }

@@ -1,0 +1,51 @@
+// previewtest: Game > Customize's preview engine (src/host/look_preview.h) headless: a look shown, its timings, its
+// pictures at the camera's angles. Not for a release.
+//   previewtest <vf3.zip> OUTDIR [fighter] [moves] [outfit] [clothes] [stage]   (VF3_SET=vf3tb: Team Battle)
+#include "../src/host/look_preview.h"
+#include "../src/host/png.h"
+
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+#include <vector>
+
+int main(int argc, char **argv)
+{
+	if (argc < 3) { fprintf(stderr, "usage: previewtest <vf3.zip> OUTDIR [fighter] [moves] [outfit] [clothes RRGGBB] [stage]\n"); return 2; }
+	const m3::Profile *prof = getenv("VF3_SET") ? m3::find_profile(getenv("VF3_SET")) : &m3::VF3_REV_D;
+	const std::string out = argv[2];
+	const int f = argc > 3 ? atoi(argv[3]) : 0;
+	fighter_look::Look l;
+	if (argc > 4 && atoi(argv[4]) >= 0) l.moves = int8_t(atoi(argv[4]));
+	if (argc > 5 && atoi(argv[5]) >= 0) l.outfit = int8_t(atoi(argv[5]));
+	if (argc > 6 && argv[6][0] != '-') l.clothes = fighter_look::rgb15(uint32_t(strtoul(argv[6], nullptr, 16)));
+	const auto t0 = std::chrono::steady_clock::now();
+	look_preview pv(prof, argv[1]);
+	if (!pv.ok()) { fprintf(stderr, "previewtest: not the program known\n"); return 1; }
+	if (argc > 7) pv.set_stage(atoi(argv[7]));
+	pv.across(0.5f, 0);
+	if (!pv.start(f, l)) { fprintf(stderr, "previewtest: start failed\n"); return 1; }
+	printf("start %.0f ms\n", std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+	auto shot = [&](const std::string &name) {
+		std::vector<uint32_t> px(pv.picture());
+		for (uint32_t &p : px) p = 0xFF000000u | (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
+		write_png((out + "/" + name + ".png").c_str(), px.data(), pv.width(), pv.height());
+	};
+	for (float yaw : { 135.0f, 90.0f, 0.0f, 180.0f }) {
+		pv.camera(yaw, 2.8f, 0);
+		pv.step();
+		shot("yaw" + std::to_string(int(yaw)));
+	}
+	pv.camera(135, 2.8f, 0);
+	fighter_look::Look c = l;
+	c.clothes = fighter_look::rgb15(0x2040d0);
+	auto t = pv.show(f, c);
+	printf("colour change: %.0f ms replayed %d\n", t.ms, t.replayed);
+	shot("colour");
+	c.outfit = c.outfit == 1 ? 0 : 1;
+	t = pv.show(f, c);
+	printf("outfit change: %.0f ms replayed %d\n", t.ms, t.replayed);
+	shot("outfit");
+	return 0;
+}

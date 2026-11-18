@@ -95,7 +95,8 @@
 //   VF3_ROOM2_SHOT=1     the window to build/host_room2_ready.png 1 s into the ready check (its banner)
 //   VF3_TEST_STORY=1     the window shot as a Rooms 2 room's story moves on (each change: the game, then the Online page
 //                        over it), to build/story_*.png; VF3_TEST_STORY_AT=s:open,s:key:K,s:shot:NAME,s:close,s:text:T,
-//                        s:leave,s:leaveline,s:joinline,s:closeroom,s:readyon,s:readyoff,... by time
+//                        s:leave,s:leaveline,s:joinline,s:closeroom,s:readyon,s:readyoff,s:customize (Game > Customize),
+//                        s:cu:FIGHTER:CATEGORY (its fighter, by number, and category), ... by time
 //   VF3_TEST_VS_ROUNDS=n online matches first to n rounds (the host's, which both play), not 3: shorter matches
 //   VF3_TEST_NET_DROP=S,D[,N] every packet of a room's session dropped from S s after it's made for D s, each way, the
 //                        first N sessions (1): the connection lost with both games still up
@@ -169,6 +170,10 @@
 #include "online.h"
 #include "../sound/scsp.h"   // (g_scsp_dsp_skip)
 #include "present_rate.h"
+#include "customise.h"
+#include "customise_preview.h"
+#include "looks.h"
+#include "../machine/customize.h"
 #include "links.h"
 #include "text.h"
 #include "chime.h"
@@ -710,6 +715,7 @@ struct settings
 	std::string roms_folder;
 	int dural = 0;      // Dural on the select (a cheat): 0 off, else on (1-3, from when it was per player)
 	int dural_stage = dural_stage::DEFAULT;   // Dural's stage (a cheat, issues #22, #36, #50): the way, dural_stage::Method (0 off; v0.1.23 on: Start + Guard / Punch)
+	int customize_stage = 1;   // Game > Customize: the stage behind the fighter (the versus's stage list's place, 0-15)
 	bool random_order = false;   // Revision D's CPU opponents in a random order (issue #30; offline only)
 	bool debug_mode = false;     // Arcade settings > Debug mode, the arcade's own (Model3::debug_mode; offline only, issue #37)
 	std::string language = "auto";   // Game > Language: auto (the system's), or a language's code (tr::choice_key)
@@ -803,6 +809,7 @@ struct settings
 		num("cheat_dural_stage", dural_stage, 0, 7);
 		dural_stage = dural_stage::method_of(dural_stage);   // (1, v0.1.22's Start + any button, and 2, v0.1.15's Start: Start + Guard / Punch;
 		                                                    // no key, the default: before v0.1.23 Off was left out, so Off players have it on once)
+		num("customize_stage", customize_stage, 0, 15);
 		flag("arcade_random_order", random_order);
 		num("practice_dummy", practice_dummy, 0, practice::N_DUMMY - 1);
 		if (practice_dummy == practice::CPU_UNUSED || practice_dummy == practice::PLAYBACK) practice_dummy = practice::GUARD;
@@ -950,6 +957,7 @@ struct settings
 		if (!game.empty()) fprintf(f, "game = %s\n", game.c_str());
 		if (dural) fprintf(f, "cheat_dural = %d\n", dural);
 		fprintf(f, "cheat_dural_stage = %d\n", dural_stage);   // (Off too: no key is the default, on)
+		if (customize_stage != 1) fprintf(f, "customize_stage = %d\n", customize_stage);
 		if (random_order) fprintf(f, "arcade_random_order = 1\n");
 		if (debug_mode) fprintf(f, "cheat_debug_mode = 1\n");
 		fprintf(f, "team_battle_1v1 = %d\n", int(tb_one));
@@ -2086,6 +2094,21 @@ int main(int argc, char **argv)
 		else fprintf(stderr, "couldn't save the NVRAM in %s\n", data.c_str());
 	};
 
+	// Game > Customize's looks (looks.h), beside settings.ini: worn when their fighter's picked, put on by the program's
+	// patches (Model3::set_customize, src/machine/customize.cpp), on while any look is worn, offline; each player's from
+	// their own profile, into the looks' table in RAM (game state)
+	const std::string looks_path = data + "/looks.ini";
+	static looks::Book book;
+	book.load(looks_path);
+	auto write_looks = [&] {
+		if (!board.customize_on()) return;
+		for (int pl = 0; pl < 2; pl++) {
+			const auto w = book.worn_by(pl);
+			fighter_look::Look a[fighter_look::FIGHTERS];
+			for (int f = 0; f < fighter_look::FIGHTERS; f++) a[f] = w[size_t(f)];
+			m3::custom::write_looks(board, pl, a);
+		}
+	};
 	// Boot: the PC way runs it unseen up to the SEGA logo
 	auto skip_boot = [&] { return g_pc_mode && !show_boot && !scripted; };
 	uint64_t game_frame = 0;   // frames since the boot (the script's frame numbers)
@@ -2100,6 +2123,10 @@ int main(int argc, char **argv)
 		if (dural && board.set_dural(true, true) == 0) fprintf(stderr, "not the program known: no Dural on the select\n");   // (offline: her boss stages varied too)
 		if (!dural) board.set_dural(false);
 		game.dural_players = dural && board.dural_on() ? 3 : 0;
+		// Customize's patches (from the boot: the CROM it copies from), for the looks worn
+		const bool looks = book.any() && !nvram_away;
+		if (looks != board.customize_on() && board.set_customize(looks) == 0 && looks) fprintf(stderr, "not the program known: no looks\n");
+		write_looks();
 		game.program_changed();
 	};
 	auto boot = [&] {
@@ -4035,8 +4062,163 @@ int main(int argc, char **argv)
 		team_written = -1;   // (the player's choice: written over the byte, not taken from it)
 		team_mode_sync();
 	};
+	// Game > Customize: its screen (customise.cpp), the fighter drawn live by a second board (customise_preview.h). A
+	// look worn for the first time, or the last taken off, turns the program's patches on or off live, at the game's
+	// title (the attract; never in a game, the test menu or online): said, and done when it's back there
+	bool looks_pending = false;
+	auto at_title = [&] {
+		const m3::Profile *pr = board.profile;
+		return pr->mode && board.ram[pr->mode ^ 3] == 3 && board.ram[pr->test_menu ^ 3] != 4 && online.phase() == Online::Phase::off && !nvram_away;
+	};
+	auto switch_looks = [&] {
+		if (game.emu_thread.joinable()) game.job_wait();   // (not while a frame runs alongside)
+		const bool want = book.any() && !nvram_away;
+		if (want != board.customize_on()) {
+			board.set_customize(want, true);
+			game.program_changed();
+			fprintf(stderr, "Customize: the looks' patches %s, live at the title (frame %llu)\n", want ? "on" : "off", (unsigned long long)board.frame);
+		}
+		write_looks();
+		looks_pending = false;
+	};
+	customise::Host cu{ menu, book };
+	cu.changed = [&] {
+		book.save(looks_path);   // (every change kept at once, as VF4's)
+		const bool want = book.any();
+		if (want != board.customize_on() && !nvram_away) {
+			if (at_title()) switch_looks();
+			else if (!looks_pending) { looks_pending = true; menu.toast(want ? tr::CU_LOOKS_ON : tr::CU_LOOKS_OFF, 6); }
+		} else if (board.customize_on() && !nvram_away) {
+			if (game.emu_thread.joinable()) game.job_wait();
+			write_looks();   // (worn from the next pick, the next round's start)
+			looks_pending = false;
+		}
+	};
+	// (the picture: a second board of the game, customise_preview.h, started when the Game page first opens, so it's
+	// ready by the time Customize is, and held while the screen isn't shown)
+	std::unique_ptr<customise_preview::Preview> preview;
+	SDL_Texture *preview_tex = nullptr;
+	int preview_w = 0, preview_h = 0, preview_said = -1;
+	uint64_t preview_seq = 0;
+	std::vector<uint32_t> preview_px;
+	float preview_zoom = 1, preview_pan = 0, preview_side = 0, preview_down = 0;
+	auto start_preview = [&] {
+		if (preview || getenv("VF3_TEST_NO_PREVIEW")) return;   // (tests: the screen without its picture)
+		preview = std::make_unique<customise_preview::Preview>();
+		preview->open(board.profile, zip);
+		preview->stage(cfg.customize_stage);
+		preview->hold(true);
+	};
+	cu.show = [&](int f, const looks::Look &l) { if (preview) preview->want(f, l); };
+	cu.demo = [&](const std::vector<customise::Host::DemoStep> &steps) {
+		if (!preview) return;
+		std::vector<customise_preview::Preview::Step> st;
+		for (const auto &x : steps) st.push_back({ x.in, x.frames });
+		preview->demo(st);
+	};
+	cu.camera = [&](float yaw, float d, float h) {   // (nearer than 1.6: the picture enlarged instead, moved up or down by the height)
+		preview_zoom = d < 1.6f ? 1.6f / d : 1;
+		preview_pan = h;
+		if (preview) preview->camera(yaw, std::max(d, 1.6f), 0);
+	};
+	cu.status = [&] {
+		if (!preview) return 3;
+		switch (preview->state()) {
+		case customise_preview::Preview::State::showing: return 2;
+		case customise_preview::Preview::State::failed: return 3;
+		default: return preview_seq ? 1 : 0;
+		}
+	};
+	// (the stages behind the fighter: the versus's list's places with a stage of their own, by its own order)
+	for (int k : { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0 }) cu.stages.push_back(k);
+	cu.stage = cfg.customize_stage;
+	cu.stage_name = [](int k) -> std::string { return k < 0 ? std::string(tr::CU_STAGE) : tr::fill(tr::CU_STAGE_N, { { "n", std::to_string(k == 0 ? 13 : k) } }); };
+	cu.stage_changed = [&](int k) { cfg.customize_stage = k; cfg_dirty = true; if (preview) preview->stage(k); };
+	// A spinner over the picture while a change loads (VF4's: three quarters of a ring going round, the menu's yellow)
+	auto draw_spinner = [](SDL_Renderer *r, float cx, float cy, float radius, float width) {
+		const float start = float(SDL_GetTicks() % 1000) / 1000.0f * 6.2831853f, sweep = 6.2831853f * 0.75f, f = 0.75f;
+		const float radii[4] = { radius - width - f, radius - width + f, radius - f, radius + f }, alpha[4] = { 0, 1, 1, 0 };
+		constexpr int N = 96;
+		std::vector<SDL_Vertex> v;
+		std::vector<int> idx;
+		v.reserve((N + 1) * 4);
+		for (int i = 0; i <= N; i++) {
+			const float u = float(i) / N, a = start + sweep * u, end = std::min(1.0f, std::min(u, 1 - u) * 20);
+			for (int k = 0; k < 4; k++) v.push_back({ { cx + radii[k] * std::cos(a), cy + radii[k] * std::sin(a) }, { 0xf2 / 255.0f, 0xd1 / 255.0f, 0x4b / 255.0f, alpha[k] * end }, {} });
+		}
+		for (int i = 0; i < N; i++)
+			for (int k = 0; k < 3; k++) { const int a = i * 4 + k, b = a + 4; idx.insert(idx.end(), { a, b, b + 1, a, b + 1, a + 1 }); }
+		SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+		SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+	};
+	cu.picture = [&, draw_spinner](SDL_Renderer *r, const SDL_FRect &box) {
+		if (const int st = cu.status(); st != preview_said) { preview_said = st; menu.refresh(); }   // (its words: made again)
+		if (!preview) return;
+		preview->hold(false);
+		int w = 0, h = 0;
+		if (preview->picture(preview_px, w, h, preview_seq)) {
+			if (!preview_tex || w != preview_w || h != preview_h) {
+				if (preview_tex) SDL_DestroyTexture(preview_tex);
+				preview_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
+				SDL_SetTextureScaleMode(preview_tex, SDL_SCALEMODE_LINEAR);
+				preview_w = w;
+				preview_h = h;
+			}
+			if (preview_tex) SDL_UpdateTexture(preview_tex, nullptr, preview_px.data(), w * 4);
+		}
+		const int st = cu.status();
+		int ow = 0, oh = 0;
+		SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
+		const SDL_FRect whole{ 0, 0, float(ow), float(oh) };
+		const float fx = box.x + box.w / 2, fy = box.y + box.h / 2;   // (where the fighter's shown)
+		const float spin_r = box.h * 0.045f, spin_w = std::max(3.0f, box.h * 0.008f);
+		if (!preview_tex) {   // (the first boot: a spinner over "Getting the fighter ready", on the screen's dark)
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+			SDL_SetRenderDrawColor(r, 11, 16, 38, 255);
+			SDL_RenderFillRect(r, &whole);
+			if (st < 2) draw_spinner(r, fx, box.y + box.h * 0.43f, spin_r, spin_w);
+			return;
+		}
+		// the picture as large as covers the window (its pixels the arcade's: 4:3 drawn 4:3), then nearer than 1.6
+		// enlarged round the fighter, moved up or down
+		const float pw = float(preview_h) * 4 / 3;
+		const float cover = std::max(whole.w / pw, whole.h / preview_h) * preview_zoom;
+		const float dw = pw * cover, dh = preview_h * cover;
+		const float px = pw / 2.0f * (1 + preview_side), py = preview_h / 2.0f * (1 - preview_down);
+		float dx = fx - px * cover, dy = fy - py * cover + preview_pan * (dh - whole.h) / 2;
+		dx = std::clamp(dx, whole.w - dw, 0.0f);
+		dy = std::clamp(dy, whole.h - dh, 0.0f);
+		const SDL_FRect dst{ dx, dy, dw, dh };
+		SDL_RenderTexture(r, preview_tex, nullptr, &dst);
+		{   // (the fighter's place in the picture, for the camera: where the box's middle falls in it at zoom 1)
+			const float c1 = std::max(whole.w / pw, whole.h / preview_h);
+			const float x = std::clamp((fx - (whole.w - pw * c1) / 2) / (pw * c1) * 2 - 1, -0.9f, 0.9f);
+			const float y = std::clamp(-((fy - (whole.h - preview_h * c1) / 2) / (preview_h * c1) * 2 - 1), -0.9f, 0.9f);
+			if (x != preview_side || y != preview_down) { preview_side = x, preview_down = y; preview->across(x, y); }
+			preview->shape(whole.w / std::max(1.0f, whole.h));
+		}
+		if (st < 2) {   // (a change on its way: the last picture dimmed lightly, a spinner over it, so it never looks stuck)
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_SetRenderDrawColor(r, 6, 10, 24, 70);
+			SDL_RenderFillRect(r, &whole);
+			draw_spinner(r, fx, fy, spin_r, spin_w);
+		}
+	};
+	auto open_customise = [&] {
+		start_preview();
+		menu.push(customise::page(cu));
+	};
 	auto game_page = [&] {
 		menu_page p{ tr::P_GAME, "", {} };
+		if (!nvram_away) start_preview();   // (its boot under way, so it's ready, or nearly, by the time Customize opens)
+		p.items.push_back({ tr::G_CUSTOMISE, tr::G_CUSTOMISE_HELP, {}, {}, [&] { open_customise(); } });
+		for (int pl = 0; pl < 2; pl++)   // (whose saved looks each player wears)
+			p.items.push_back({ pl ? tr::G_LOOKS_P2 : tr::G_LOOKS_P1, tr::G_LOOKS_HELP,
+				[&, pl] { return book.profiles[size_t(book.player[size_t(pl)])].name; },
+				[&, pl](int d) {
+					book.player[size_t(pl)] = ((book.player[size_t(pl)] + d) % looks::PROFILES + looks::PROFILES) % looks::PROFILES;
+					cu.changed();
+				} });
 		p.items.push_back({ tr::G_LANGUAGE, tr::G_LANGUAGE_HELP,
 			[&] {
 				const tr::choice c = language_choice();
@@ -5758,6 +5940,17 @@ int main(int argc, char **argv)
 				const std::string &w = it->what;
 				if (w == "open") { if (menu.is_open()) menu.close(); menu.open(main_page()); menu.select_row(online_row()); menu.push(online_page()); }
 				else if (w == "close") { if (menu.is_open()) menu.close(); }
+				else if (w == "customize") {   // (Game > Customize opened over the game)
+					if (menu.is_open()) menu.close();
+					menu.open(main_page());
+					menu.push(game_page());
+					open_customise();
+				} else if (w.rfind("cu:", 0) == 0) {   // (cu:FIGHTER:CATEGORY: the screen on that fighter and category)
+					int f = 0, c = 0;
+					sscanf(w.c_str() + 3, "%d:%d", &f, &c);
+					customise::test_show(f, c);
+					if (menu.is_open()) { menu.pop(); open_customise(); }
+				}
 				else if (w == "leave") online.room2_leave(false);   // (Leave room, Leave line, Join the line, the creator's Close room)
 				else if (w == "leaveline" || w == "joinline") online.room2_line(w == "joinline");
 				else if (w == "closeroom") online.room2_close();
@@ -6128,6 +6321,7 @@ int main(int argc, char **argv)
 				mix(c.punch, script_ctl.punch, live.punch); mix(c.kick, script_ctl.kick, live.kick);
 				mix(c.guard, script_ctl.guard, live.guard); mix(c.escape, script_ctl.escape, live.escape);
 				practice_frame(c);   // (Practice: its way in, the fight's upkeep, the dummy's inputs)
+				if (looks_pending && at_title()) switch_looks();   // (Customize's looks: on or off at the title)
 				stage_pick.trigger = cfg.dural_stage;
 				int left = -1;
 				for (int p = 0; p < 2; p++) {   // (Cheats > Dural's stage: the picker's inputs; offline, the byte set: picked at once)

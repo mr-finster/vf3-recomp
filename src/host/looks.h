@@ -33,6 +33,7 @@ struct Profile
 	// Online: one look a side (VF1's way: the handshake's extra holds one), the one this fighter wears (Customize's
 	// Options: Online look); -1 the first fighter, by number, wearing one
 	int online = -1;
+	uint8_t random_lock = 0;   // (what Random changes: 0 everything, 1 the looks only, 2 the moves only)
 	Look &worn(int fighter) { return slots[size_t(fighter)][active[size_t(fighter)]].look; }
 	const Look &worn(int fighter) const { return slots[size_t(fighter)][active[size_t(fighter)]].look; }
 	int online_fighter() const;   // (the fighter whose look goes online, -1 none: every one as made)

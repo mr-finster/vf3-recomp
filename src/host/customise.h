@@ -1,0 +1,49 @@
+// Game > Customize: a screen of its own (VF4 Recomp's customise.h, ported through VF1 Recomp's: one family,
+// docs/CUSTOMIZE-FAMILY.md in the private repo), the fighter's look on the left (the fighter, the profile and its looks,
+// a category, its list or colour chips) and the fighter on the right, live (customise_preview.h, drawn by the host
+// into the box with id "picture"). assets/ui/customise.rcss lays it out. VF3's looks (looks.h): colours (clothes, skin,
+// hair), the outfit (the game's own second) and moves (any fighter's whole moveset).
+#pragma once
+#include "menu.h"
+#include "looks.h"
+
+#include <cstdint>
+#include <functional>
+#include <vector>
+
+namespace customise {
+
+struct Host
+{
+	game_menu &menu;
+	looks::Book &book;                                             // (the profiles' looks: the one edited, chosen on the screen)
+	std::function<void()> changed;                                // a look changed: saved, and the game's
+	std::function<void(int fighter, const looks::Look &look)> show;   // what the picture's to show (a fighter number)
+	std::function<int()> status;                                  // the picture: 0 none yet, 1 loading, 2 showing, 3 none to be had
+	std::function<void(SDL_Renderer *, const SDL_FRect &)> picture;
+	std::function<void(float yaw, float distance, float height)> camera;   // the picture's camera (customise_preview.h)
+	// the stage behind the fighter (the game's stage numbers; empty: none to choose), the one shown, and a change to it
+	std::vector<int> stages;
+	int stage = 0;
+	std::function<void(int stage)> stage_changed;
+	std::function<std::string(int stage)> stage_name;
+	// (the moves' row the cursor rests on: the picture shows the moveset, these inputs given to the fighter shown, over
+	// and over (customise_preview.h's demo: 0x40 forward, 0x80 back, 0x20 up, 0x10 down, 1 P, 2 K, 4 G, each for its
+	// frames); none: standing)
+	struct DemoStep { uint8_t in; int frames; };
+	std::function<void(const std::vector<DemoStep> &steps)> demo;
+};
+
+// The screen (a page to push: menu.push(customise::page(host)))
+menu_page page(Host &host);
+
+// The fighters in the select's order (the fighter row's), their numbers; and a fighter's name as the game's own
+// screens print it ("Akira Yuki"), by number
+constexpr int ORDER_N = 13;
+extern const int ORDER[ORDER_N];
+const char *fighter_name(int number);
+
+// (tests: the fighter (a number) and the category shown, so a screen can be pictured at each)
+void test_show(int fighter, int category);
+
+} // namespace customise

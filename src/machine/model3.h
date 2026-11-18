@@ -208,7 +208,10 @@ public:
 	int set_customize(bool on, bool live = false);
 	bool customize_on() const { return !custom_words.empty(); }
 	std::vector<std::pair<size_t, uint32_t>> custom_words;   // what set_customize replaced (the program's word addresses)
+	std::vector<uint32_t> custom_patched;                    // (and what it put there)
 	std::vector<uint8_t> custom_ram;   // the looks' table (custom::RAM_AT on) as written: a reset puts it back (empty: off)
+	// (the CROM's words as the ROM has them, or the patched ones again: the ROMs' hash online, which plays without them)
+	void customize_crom(bool patched);
 	bool dural_on() const { return !dural_words.empty(); }
 	bool dural_offline = false;   // the offline patches are among dural_words
 	bool dural_legacy = false;    // v0.1.16-alpha's set

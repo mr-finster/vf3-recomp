@@ -622,6 +622,14 @@ void match_rows(Online &o, OnlineSettings &s, game_menu &menu, std::function<voi
 std::string clean_name(const std::string &s);
 // An address as settings.ini has it: the letters one is typed with, lower case, at most 64
 std::string clean_address(const std::string &s);
+// A name typed (or picked with a pad, as Your name is), at most max of a name's letters: save is given it on Enter or
+// OK, and closes the page with true (false: problem said under it)
+menu_page text_page(game_menu &menu, const std::string &title, const std::string &sub, const std::string &initial, size_t max,
+                    std::function<bool(const std::string &text, std::string &problem)> save);
+// A colour typed as 6 hex digits (or picked with a pad), shown as it's typed: save is given them on Enter or OK, and
+// closes the page with true (false: problem said under it)
+menu_page hex_page(game_menu &menu, const std::string &title, const std::string &sub, const std::string &initial,
+                   std::function<bool(const std::string &text, std::string &problem)> save);
 // A room's name as typed: a name's letters and ', upper case, at most 16
 std::string clean_room(const std::string &s);
 // A room code as typed: its letters only (no 0/O, 1/I/L), upper case, at most 6

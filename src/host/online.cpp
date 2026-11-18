@@ -4387,4 +4387,87 @@ void match_rows(Online &o, OnlineSettings &s, game_menu &menu, std::function<voi
 		} });
 }
 
+// (Game > Customize's: a look's or a profile's name, a colour of one's own; VF4 Recomp's, the same)
+menu_page text_page(game_menu &menu, const std::string &title, const std::string &sub, const std::string &initial, size_t max,
+                    std::function<bool(const std::string &text, std::string &problem)> save)
+{
+	menu_page p{ title, "", {} };
+	auto t = std::make_shared<Entry>();
+	add_to(*t, NAME_LETTERS, max, initial);
+	auto done = [&menu, t, save] {
+		std::string text = t->text;
+		while (!text.empty() && text.back() == ' ') text.pop_back();
+		if (save(text, t->problem)) menu.pop();
+	};
+	for (char ch : NAME_PAD)
+		p.items.push_back({ std::string(1, ch), "", {}, {}, [t, ch, max] { add_to(*t, NAME_LETTERS, max, std::string(1, ch)); } });
+	p.items.push_back({ tr::KEY_DELETE, "", {}, {}, [t] { if (!t->text.empty()) t->text.pop_back(); } });
+	p.items.push_back({ tr::KEY_OK, "", {}, {}, done });
+	p.start = 0;
+	p.text = true;
+	p.on_event = [&menu, t, done, max](const SDL_Event &e) {
+		return entry_event(menu, *t, NAME_LETTERS, max, e, done, [&menu] { menu.pop(); }, [] {});
+	};
+	p.screen = [t, max, title, sub](int sel, bool pad) {
+		std::string r = "<div class=\"scr\"><div class=\"col\"><div class=\"title\">" + E(title) + "</div>"
+		                "<div class=\"sub\">" + E(sub) + "</div>"
+		                "<div style=\"margin-top: " + std::string(pad ? "36dp" : "64dp") + "\">" + boxes(t->text, max, "nm", true, false) + "</div>";
+		if (pad) r += keypad(NAME_PAD, 14, 0, sel, true, "name");
+		else r += "<div class=\"typed\"><div>" + E(tr::JUST_TYPE_IT) + "</div><div class=\"small\">" + E(tr::NAME_LETTERS) + "</div></div>";
+		if (!t->problem.empty()) r += "<div class=\"problem\">" + E(t->problem) + "</div>";
+		r += "</div>";
+		return r + (pad ? foot(true, { { "A", "", tr::HINT_TYPE }, { "X", "", tr::HINT_DELETE }, { "Start", "", tr::HINT_SAVE }, { "B", "", tr::HINT_CANCEL } })
+		                : foot(false, { { "", "Enter", tr::HINT_SAVE }, { "", "Backspace", tr::HINT_DELETE }, { "", "Esc", tr::HINT_CANCEL } })) + "</div>";
+	};
+	return p;
+}
+
+menu_page hex_page(game_menu &menu, const std::string &title, const std::string &sub, const std::string &initial,
+                   std::function<bool(const std::string &text, std::string &problem)> save)
+{
+	static const std::string HEX = "0123456789ABCDEF";
+	menu_page p{ title, "", {} };
+	auto t = std::make_shared<Entry>();
+	add_to(*t, HEX, 6, initial);
+	// (the colour it begins with as if selected: the first digit typed starts a new one, Delete edits it)
+	auto fresh = std::make_shared<bool>(!t->text.empty());
+	auto done = [&menu, t, save] { if (save(t->text, t->problem)) menu.pop(); };
+	for (char ch : HEX)
+		p.items.push_back({ std::string(1, ch), "", {}, {}, [t, fresh, ch] {
+			if (*fresh) t->text.clear(), *fresh = false;
+			add_to(*t, HEX, 6, std::string(1, ch));
+		} });
+	p.items.push_back({ tr::KEY_DELETE, "", {}, {}, [t, fresh] { *fresh = false; if (!t->text.empty()) t->text.pop_back(); t->problem.clear(); } });
+	p.items.push_back({ tr::KEY_OK, "", {}, {}, done });
+	p.start = 0;
+	p.text = true;
+	p.on_event = [&menu, t, fresh, done](const SDL_Event &e) {
+		if (*fresh) {
+			const bool digit = e.type == SDL_EVENT_KEY_DOWN && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) &&
+			                   ((e.key.key >= '0' && e.key.key <= '9') || (e.key.key >= 'a' && e.key.key <= 'f'));
+			const bool typed = e.type == SDL_EVENT_TEXT_INPUT && e.text.text && HEX.find(char(toupper(uint8_t(e.text.text[0])))) != std::string::npos;
+			const bool edit = (e.type == SDL_EVENT_KEY_DOWN && e.key.scancode == SDL_SCANCODE_BACKSPACE) ||
+			                  (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && e.gbutton.button == SDL_GAMEPAD_BUTTON_WEST);
+			if (digit || typed) t->text.clear(), *fresh = false;
+			else if (edit) *fresh = false;
+		}
+		return entry_event(menu, *t, HEX, 6, e, done, [&menu] { menu.pop(); }, [] {});
+	};
+	p.screen = [t, title, sub](int sel, bool pad) {
+		// (the colour itself beside the digits once there are 6 of them)
+		const std::string swatch = t->text.size() == 6 ? "#" + t->text : "transparent";
+		std::string r = "<div class=\"scr\"><div class=\"col\"><div class=\"title\">" + E(title) + "</div>"
+		                "<div class=\"sub\">" + E(sub) + "</div>"
+		                "<div style=\"margin-top: " + std::string(pad ? "36dp" : "64dp") + "\">" + boxes(t->text, 6, "nm", true, false) + "</div>"
+		                "<div style=\"margin: 18dp auto 0dp auto; width: 160dp; height: 44dp; border-radius: 6dp; border: 2dp #ffffff40; background-color: " + swatch + ";\"></div>";
+		if (pad) r += keypad(HEX, 8, 0, sel, true, "name");
+		else r += "<div class=\"typed\"><div>" + E(tr::JUST_TYPE_IT) + "</div><div class=\"small\">" + E(tr::HEX_LETTERS) + "</div></div>";
+		if (!t->problem.empty()) r += "<div class=\"problem\">" + E(t->problem) + "</div>";
+		r += "</div>";
+		return r + (pad ? foot(true, { { "A", "", tr::HINT_TYPE }, { "X", "", tr::HINT_DELETE }, { "Start", "", tr::HINT_SAVE }, { "B", "", tr::HINT_CANCEL } })
+		                : foot(false, { { "", "Enter", tr::HINT_SAVE }, { "", "Backspace", tr::HINT_DELETE }, { "", "Esc", tr::HINT_CANCEL } })) + "</div>";
+	};
+	return p;
+}
+
 } // namespace online_menu

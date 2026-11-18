@@ -885,3 +885,89 @@ T(PR_HIT_COMBO, "trafień combo")
 T(PR_DMG, "Obrażenia")
 T(STAGE_HINT_VF3, "Przytrzymaj Start + P: arena z VF3")
 T(STAGE_HINT_DURAL, "Przytrzymaj Start + G: arena Dural")
+
+// ---- Game > Customize (VF4 Recomp's screen through VF1 Recomp's, the same IDs: docs/CUSTOMIZE-FAMILY.md in the private repo) ----
+T(G_CUSTOMISE, "Customize")   // TODO translate
+T(G_CUSTOMISE_HELP, "Each fighter's look: another fighter's whole moveset, the second outfit, colors of your own. Worn when that fighter's picked, offline.")   // TODO translate
+T(G_LOOKS_P1, "Player 1's looks")   // TODO translate
+T(G_LOOKS_P2, "Player 2's looks")   // TODO translate
+T(G_LOOKS_HELP, "Whose saved looks this player wears in a fight: a profile made in Customize.")   // TODO translate
+T(CU_COLOURS, "Colors")   // TODO translate
+T(CU_OUTFIT, "Outfit")   // TODO translate
+T(CU_MOVES, "Moves")   // TODO translate
+T(CU_CLOTHES, "Clothes")   // TODO translate
+T(CU_SKIN, "Skin")   // TODO translate
+T(CU_HAIR, "Hair")   // TODO translate
+T(CU_OUTFIT_OWN, "As picked")   // TODO translate
+T(CU_TYPE_A, "Type A")   // TODO translate
+T(CU_TYPE_B, "Type B")   // TODO translate
+T(CU_ON, "On")   // TODO translate
+T(CU_AS_MADE, "As made")   // TODO translate
+T(CU_NO_PREVIEW, "No preview")   // TODO translate
+T(CU_GETTING_READY, "Getting the fighter ready…")   // TODO translate
+T(CU_TRYING, "Trying on")   // TODO translate
+T(CU_CUSTOM, "Custom")   // TODO translate
+T(CU_CUSTOM_TITLE, "Custom color")   // TODO translate
+T(CU_CUSTOM_SUB, "6 hex digits, as in 1A2B3C. Kept in your looks and their share codes.")   // TODO translate
+T(CU_HEX_SIX, "Type all 6 digits.")   // TODO translate
+T(HEX_LETTERS, "Numbers 0-9 and letters A-F")   // TODO translate
+T(CU_STAGE, "Stage")   // TODO translate
+T(CU_STAGE_N, "Stage {n}")   // TODO translate
+T(CU_HELP_STAGE, "The stage behind the fighter in the picture. Tab (View on a pad) changes it from anywhere.")   // TODO translate
+T(CU_HELP_COLOUR, "Clothes, skin and hair, each turned to a color at its own shading. The dash is the color as made.")   // TODO translate
+T(CU_HELP_CUSTOM, "A color of your own, typed as 6 hex digits. Kept in your looks and their share codes.")   // TODO translate
+T(CU_HELP_OUTFIT, "The game's second outfit, or the first, worn whichever side you pick from. Another player in the same one gets the other.")   // TODO translate
+T(CU_HELP_MOVES, "Left and Right: any fighter's whole moveset, on this fighter's body. The picture shows it.")   // TODO translate
+T(HINT_RANDOM, "random")   // TODO translate
+T(HINT_REMOVE, "remove")   // TODO translate
+T(HINT_PUT_ON, "put on")   // TODO translate
+T(HINT_ROTATE, "rotate")   // TODO translate
+T(HINT_ZOOM, "zoom")   // TODO translate
+T(HINT_PAN, "up/down")   // TODO translate
+T(HINT_RESET, "reset")   // TODO translate
+T(CU_PROFILE, "Profile")   // TODO translate
+T(CU_LOOK, "Look")   // TODO translate
+T(CU_LOOK_N, "Look {n}")   // TODO translate
+T(CU_OPTIONS, "Options")   // TODO translate
+T(CU_RENAME, "Rename")   // TODO translate
+T(CU_COPY_NEXT, "Copy to next look")   // TODO translate
+T(CU_CLEAR, "Clear this look")   // TODO translate
+T(CU_SHARE, "Copy share code")   // TODO translate
+T(CU_PASTE, "Paste share code")   // TODO translate
+T(CU_NAME_LOOK, "Name this look")   // TODO translate
+T(CU_NAME_PROFILE, "Name this profile")   // TODO translate
+T(CU_NAME_SUB, "Up to 12 letters.")   // TODO translate
+T(CU_CODE_COPIED, "Share code copied: {code}")   // TODO translate
+T(CU_CODE_PASTED, "Look pasted onto {fighter}")   // TODO translate
+T(CU_CODE_BAD, "No look code found on the clipboard.")   // TODO translate
+T(CU_COPIED_TO, "Copied to look {n}")   // TODO translate
+T(CU_LOOKS_FULL, "All 6 looks are in use.")   // TODO translate
+T(CU_HELP_PROFILE, "Whose looks you're changing. Left and Right switch profile, A renames it.")   // TODO translate
+T(CU_HELP_SLOT, "Each fighter has 6 saved looks. The one chosen is worn in fights.")   // TODO translate
+T(CU_HELP_OPTIONS, "Rename, copy, clear or share this look.")   // TODO translate
+T(CU_RENAME_HELP, "Give this look a name, like RED or TOURNAMENT.")   // TODO translate
+T(CU_COPY_HELP, "Copies this look into the next empty one and chooses it.")   // TODO translate
+T(CU_CLEAR_HELP, "This look back to how the game dresses the fighter, its name cleared.")   // TODO translate
+T(CU_SHARE_HELP, "Copies this look as a short code anyone can paste in.")   // TODO translate
+T(CU_PASTE_HELP, "Puts the look code on the clipboard onto its fighter's chosen look.")   // TODO translate
+T(CU_LOOKS_ON, "Your looks go on when the game's back at its title")   // TODO translate
+T(CU_LOOKS_OFF, "Your looks come off when the game's back at its title")   // TODO translate
+T(CU_ONLINE, "Online look")   // TODO translate
+T(CU_ONLINE_HELP, "Online, one look goes with you, worn when you pick its fighter (Enter: this fighter's). Only players with Customize see it.")   // TODO translate
+T(CU_ONLINE_NONE, "None")   // TODO translate
+T(CU_LOOK_LOCAL_ONLY, "Your look shows only to players with Customize")   // TODO translate
+T(CU_MV_OWN_OF, "{fighter}'s own")   // TODO translate
+T(CU_MV_ALL_OF, "{fighter}'s")   // TODO translate
+T(CU_MV_FROM, "From {fighter}")   // TODO translate
+T(CU_MV_GIVES_1, "Punches, kicks, throws and special moves")   // TODO translate
+T(CU_MV_GIVES_2, "The stance, the walk, the combos and the damage")   // TODO translate
+T(CU_MV_GIVES_3, "How the computer plays them")   // TODO translate
+T(CU_MV_STAYS, "Stays {fighter}'s")   // TODO translate
+T(CU_MV_STAYS_1, "The body, its reach and where it's hit")   // TODO translate
+T(CU_MV_STAYS_2, "The name, the outfit and the colors")   // TODO translate
+T(CU_MV_SHOWN, "{fighter}'s moves shown")   // TODO translate
+T(CU_RANDOM_LOCK, "Random changes")   // TODO translate
+T(CU_RANDOM_LOCK_HELP, "What R (Y on a pad) changes: everything, the looks only, or the moves only.")   // TODO translate
+T(CU_LOCK_ALL, "Everything")   // TODO translate
+T(CU_LOCK_LOOKS, "Looks only")   // TODO translate
+T(CU_LOCK_MOVES, "Moves only")   // TODO translate

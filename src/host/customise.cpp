@@ -1,0 +1,659 @@
+// Game > Customize's screen (customise.h): VF4 Recomp's customise.cpp as VF1 Recomp ported it, on VF3's looks
+// (looks.h). The layout, the look, the controls, the try-on by resting, the profiles and their looks, the options and
+// Random are VF4's; the categories are VF3's: the colours (clothes, skin, hair: chips, and a colour of one's own), the
+// outfit (the game's own second) and the moves (any fighter's whole moveset, shown by the fighter as the cursor rests).
+#include "customise.h"
+#include "online.h"
+#include "text.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <random>
+#include <string>
+
+namespace customise {
+
+const int ORDER[ORDER_N] = { 0, 6, 4, 7, 5, 3, 2, 1, 8, 10, 11, 12, 9 };   // (the select's: its top row, its bottom row, then Dural)
+
+namespace {
+
+const char *const NAMES[looks::FIGHTERS] = { "Akira Yuki", "Jacky Bryant", "Sarah Bryant", "Kage-Maru", "Lau Chan", "Jeffry McWild", "Pai Chan",
+                                              "Wolf Hawkfield", "Shun Di", "Dural", "Lion Rafale", "Aoi Umenokoji", "Taka-Arashi" };
+// (short, for a line of moves: "Pai's")
+const char *const SHORT[looks::FIGHTERS] = { "Akira", "Jacky", "Sarah", "Kage", "Lau", "Jeffry", "Pai", "Wolf", "Shun", "Dural", "Lion", "Aoi", "Taka-Arashi" };
+
+// The items: the categories, the fighter's arrows, the profile, the fighter's saved looks and their options, then the
+// panel's tiles (as many as the most a panel has: the colours' three rows, ROW apart, of the as made dash, 16 chips and
+// Custom; a panel shows only its own, the rest have no element), then the stage
+constexpr int COLOURS = 3, CHIPS = 16, ROW = CHIPS + 2;   // (a row: 0 as made, 1-16 the chips, 17 Custom)
+enum : int { CAT = 0, CATS = 3, PREV = CAT + CATS, NEXT, PROFILE, SLOT, OPTIONS = SLOT + looks::SLOTS,
+             TILE, TILES = COLOURS * ROW, STAGE = TILE + TILES, COUNT };
+enum : int { C_COLOURS, C_OUTFIT, C_MOVES };
+const tr::text CAT_NAME[CATS] = { tr::CU_COLOURS, tr::CU_OUTFIT, tr::CU_MOVES };
+const tr::text ROW_NAME[COLOURS] = { tr::CU_CLOTHES, tr::CU_SKIN, tr::CU_HAIR };
+constexpr int OUTFITS = 3;   // (own, Type A, Type B)
+
+int at = 0, cat = C_COLOURS;   // (the fighter, as the select's order; the category shown)
+int prof = 0;                  // (the profile whose looks are changed: player 1's as the screen opens)
+std::string test_clip;         // (the clipboard of a hidden test run: the user's left alone)
+void clip_set(const std::string &t) { if (getenv("VF_HIDDEN")) test_clip = t; else SDL_SetClipboardText(t.c_str()); }
+std::string clip_get()
+{
+	if (getenv("VF_HIDDEN")) return test_clip;
+	char *c = SDL_GetClipboardText();
+	std::string t = c ? c : "";
+	SDL_free(c);
+	return t;
+}
+
+int wrap(int i, int n) { return ((i % n) + n) % n; }
+int fighter() { return ORDER[at]; }
+std::string E(const std::string &s) { return menu_escape(s); }
+std::string two(int n) { return (n < 10 ? "0" : "") + std::to_string(n); }
+std::string hex6(uint32_t c) { char b[8]; snprintf(b, sizeof b, "%06X", unsigned(c) & 0xFFFFFF); return b; }
+std::string hint(const char *key, tr::text what) { return "<div class=\"hint\"><div class=\"key\">" + E(key) + "</div><div>" + E(what) + "</div></div>"; }
+std::string possessive(int f) { return tr::fill(tr::CU_MV_ALL_OF, { { "fighter", SHORT[f] } }); }
+
+const std::array<uint32_t, 16> &chips(int row) { return row == 0 ? looks::clothes_chips() : row == 1 ? looks::skin_chips() : looks::hair_chips(); }
+uint32_t &colour_of(looks::Look &l, int row) { return row == 0 ? l.clothes : row == 1 ? l.skin : l.hair; }
+uint32_t colour_of(const looks::Look &l, int row) { return row == 0 ? l.clothes : row == 1 ? l.skin : l.hair; }
+int chip_of(uint32_t c, int row) { for (int i = 0; i < CHIPS; i++) if (chips(row)[size_t(i)] == c) return i; return -1; }
+int list_size(int c) { return c == C_OUTFIT ? OUTFITS : 1; }
+
+// The moves: the fighter's own, then the others' whole movesets (the select's order: the playable cast, the fighter left
+// out; never Dural's)
+std::vector<int> movesets(int f)
+{
+	std::vector<int> v{ -1 };
+	for (int i = 0; i < ORDER_N; i++)
+		if (ORDER[i] != f && looks::GAME.cast[ORDER[i]].moves) v.push_back(ORDER[i]);
+	return v;
+}
+int moves_index(const looks::Look &l, int f)
+{
+	const std::vector<int> v = movesets(f);
+	const auto it = std::find(v.begin(), v.end(), int(l.moves));
+	return it == v.end() ? 0 : int(it - v.begin());
+}
+// (the picture's demonstration of a moveset, the fighter shown doing it from the round's start: a walk in, punches and
+// a kick, a dash punch, a lunge; each fighter's own moves for those inputs)
+using Steps = std::vector<Host::DemoStep>;
+constexpr uint8_t F = 0x40, B = 0x80, D = 0x10, P = 1, K = 2;
+const Steps MOVES_DEMO = { { 0, 20 }, { F, 26 }, { 0, 6 }, { P, 3 }, { 0, 5 }, { P, 3 }, { 0, 5 }, { P, 3 }, { 0, 5 }, { K, 3 }, { 0, 70 },
+                           { F, 3 }, { 0, 3 }, { F, 3 }, { F | P, 3 }, { 0, 60 }, { D | F, 4 }, { D | F | P, 3 }, { 0, 60 },
+                           { B, 3 }, { 0, 2 }, { F, 3 }, { F | P, 3 }, { 0, 80 }, { B, 40 } };
+
+// The picture's camera round the fighter (customise_preview.h's camera()), VF4's: turned with the right stick, J and
+// L or the mouse dragged over the picture, nearer and further with the triggers, I and K or the wheel (past the nearest,
+// enlarged: the face, the hands), that close view moved up and down with the stick, U and M or a drag, back with R3 or Home
+struct Cam
+{
+	float yaw = 135, dist = 2.8f, height = 0;
+	void clamp()
+	{
+		yaw = std::fmod(std::fmod(yaw, 360.0f) + 360.0f, 360.0f);
+		dist = std::clamp(dist, 0.6f, 4.2f);
+		height = std::clamp(height, -1.0f, 1.0f);
+	}
+	bool operator!=(const Cam &o) const { return yaw != o.yaw || dist != o.dist || height != o.height; }
+};
+Cam cam, cam_sent{ -1, -1, -1 };
+SDL_FRect cam_box{};
+bool dragging = false;
+bool held_j = false, held_l = false, held_i = false, held_k = false, held_u = false, held_m = false;
+
+// Trying on: the tile under the cursor is shown on the fighter once the cursor has rested on it a moment (a sweep across
+// the list starts nothing); A keeps it, leaving it goes back to the look kept
+constexpr uint64_t SETTLE_NS = 150'000'000;
+int hover = -1;
+uint64_t hover_since = 0;
+looks::Look sent{};
+int sent_fighter = -1;
+uint64_t cam_last = 0;
+bool demo_on = false;
+
+void steer(float dt)
+{
+	float turn = 0, zoom = 0, rise = 0;
+	if (held_j) turn -= 1;
+	if (held_l) turn += 1;
+	if (held_i) zoom -= 1;
+	if (held_k) zoom += 1;
+	if (held_u) rise += 1;
+	if (held_m) rise -= 1;
+	int n = 0;
+	if (SDL_JoystickID *ids = SDL_GetGamepads(&n)) {
+		for (int i = 0; i < n; i++)
+			if (SDL_Gamepad *g = SDL_GetGamepadFromID(ids[i])) {
+				auto axis = [g](SDL_GamepadAxis a) {
+					const float v = SDL_GetGamepadAxis(g, a) / 32767.0f;
+					return std::fabs(v) < 0.2f ? 0.0f : v;
+				};
+				turn += axis(SDL_GAMEPAD_AXIS_RIGHTX);
+				rise -= axis(SDL_GAMEPAD_AXIS_RIGHTY);
+				zoom += axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER) - axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER);
+			}
+		SDL_free(ids);
+	}
+	cam.yaw -= turn * 120 * dt;
+	cam.dist += zoom * 1.6f * dt;
+	cam.height += rise * 0.9f * dt;
+	cam.clamp();
+}
+
+} // namespace
+
+void test_show(int f, int c)
+{
+	for (int i = 0; i < ORDER_N; i++) if (ORDER[i] == f) at = i;
+	cat = std::clamp(c, 0, CATS - 1);
+}
+
+menu_page page(Host &h)
+{
+	prof = std::clamp(h.book.player[0], 0, looks::PROFILES - 1);
+	auto profile = [&h]() -> looks::Profile & { return h.book.profiles[size_t(prof)]; };
+	auto look = [profile]() -> looks::Look & { return profile().worn(fighter()); };
+	auto slot = [profile]() -> looks::Slot & { looks::Profile &p = profile(); return p.slots[size_t(fighter())][p.active[size_t(fighter())]]; };
+	auto exists = [](int c, int t) {
+		if (c == C_COLOURS) return t >= 0 && t < TILES;
+		return t >= 0 && t < list_size(c);
+	};
+	auto is_on = [look](int c, int t) {
+		const looks::Look &l = look();
+		switch (c) {
+		case C_COLOURS: {
+			const uint32_t v = colour_of(l, t / ROW);
+			const int k = t % ROW;
+			return k == 0 ? v == 0 : k == ROW - 1 ? v != 0 && chip_of(v, t / ROW) < 0 : v != 0 && chip_of(v, t / ROW) == k - 1;
+		}
+		case C_OUTFIT: return int(l.outfit) + 1 == t;
+		default: return false;
+		}
+	};
+	// a look with one tile of a category on (the moves: turned, never tried on by resting; Custom: typed)
+	auto with = [](looks::Look l, int c, int t) {
+		switch (c) {
+		case C_COLOURS: if (t % ROW < ROW - 1) colour_of(l, t / ROW) = t % ROW ? chips(t / ROW)[size_t(t % ROW - 1)] : 0; break;
+		case C_OUTFIT: l.outfit = int8_t(t - 1); break;
+		default: break;
+		}
+		return l;
+	};
+	auto send = [&h](const looks::Look &l) {
+		if (sent_fighter == fighter() && sent == l) return;
+		sent = l, sent_fighter = fighter();
+		if (h.show) h.show(fighter(), l);
+	};
+	auto show = [look, send] { hover = -1; send(look()); };
+	auto put_on = [&h, look, with, send](int c, int t) {
+		look() = looks::normalise(fighter(), with(look(), c, t));
+		h.changed();
+		send(look());
+	};
+	auto random = [&h, look, show, profile] {
+		static std::mt19937 rng{ std::random_device{}() };
+		looks::Look &l = look();
+		const int f = fighter();
+		const int lock = profile().random_lock;   // (Options: everything, the looks only, the moves only)
+		if (lock != 1) {   // (the moves: the fighter's own a third of the time, else any other's)
+			const std::vector<int> v = movesets(f);
+			l.moves = int8_t(rng() % 3 == 0 ? -1 : v[1 + rng() % (v.size() - 1)]);
+		}
+		if (lock != 2) {   // (the looks: each the fighter's own a third of the time, else any of the chips, either outfit)
+			l.outfit = int8_t(rng() % 3 == 0 ? -1 : int(rng() % 2));
+			for (int k = 0; k < COLOURS; k++) colour_of(l, k) = rng() % 3 == 0 ? 0 : chips(k)[rng() % CHIPS];
+		}
+		l = looks::normalise(f, l);
+		h.changed();
+		show();
+	};
+	auto slot_name = [profile](int i) {
+		const std::string &n = profile().slots[size_t(fighter())][size_t(i)].name;
+		return n.empty() ? tr::fill(tr::CU_LOOK_N, { { "n", std::to_string(i + 1) } }) : n;
+	};
+	// the look options: renamed (typed), copied into the next empty look, cleared, its share code copied, one pasted
+	auto rename_look = [&h, slot] {
+		h.menu.push(online_menu::text_page(h.menu, tr::CU_NAME_LOOK, tr::CU_NAME_SUB, slot().name, looks::MAX_NAME,
+		                                   [&h, slot](const std::string &t, std::string &) { slot().name = t; h.changed(); return true; }));
+	};
+	auto rename_profile = [&h, profile] {
+		h.menu.push(online_menu::text_page(h.menu, tr::CU_NAME_PROFILE, tr::CU_NAME_SUB, profile().name, looks::MAX_NAME,
+		                                   [&h, profile](const std::string &t, std::string &problem) {
+			                                   if (t.empty()) { problem = tr::NAME_NEEDS; return false; }
+			                                   profile().name = t;
+			                                   h.changed();
+			                                   return true;
+		                                   }));
+	};
+	auto copy_next = [&h, profile, show] {
+		looks::Profile &p = profile();
+		auto &slots = p.slots[size_t(fighter())];
+		const int from = p.active[size_t(fighter())];
+		for (int k = 1; k < looks::SLOTS; k++) {
+			const int to = (from + k) % looks::SLOTS;
+			if (!(slots[size_t(to)] == looks::Slot{})) continue;
+			slots[size_t(to)] = slots[size_t(from)];
+			p.active[size_t(fighter())] = uint8_t(to);
+			h.changed();
+			show();
+			h.menu.toast(tr::fill(tr::CU_COPIED_TO, { { "n", std::to_string(to + 1) } }), 2);
+			return;
+		}
+		h.menu.toast(tr::CU_LOOKS_FULL, 2);
+	};
+	auto clear_look = [&h, slot, show] { slot() = looks::Slot{}; h.changed(); show(); };
+	auto share = [&h, look] {
+		const std::string code = looks::share_code(fighter(), look());
+		clip_set(code);
+		h.menu.toast(tr::fill(tr::CU_CODE_COPIED, { { "code", code } }), 4);
+	};
+	auto paste = [&h, profile, show] {
+		int f = -1;
+		looks::Look l;
+		if (!looks::read_code(clip_get(), f, l)) { h.menu.toast(tr::CU_CODE_BAD, 3); return; }
+		for (int i = 0; i < ORDER_N; i++) if (ORDER[i] == f) at = i;
+		profile().worn(f) = l;
+		h.changed();
+		show();
+		h.menu.toast(tr::fill(tr::CU_CODE_PASTED, { { "fighter", NAMES[f] } }), 3);
+	};
+	// (online: one look a side, the profile's online fighter's; shown, stepped through those wearing one, Enter this one's)
+	auto online = [&h, profile](int d) {
+		looks::Profile &p = profile();
+		if (d == 0) { if (!p.worn(fighter()).made()) { p.online = fighter(); h.changed(); } return; }
+		int f = p.online_fighter();
+		for (int k = 0; k < looks::FIGHTERS; k++) {
+			f = wrap(f + d, looks::FIGHTERS);
+			if (!p.worn(f).made()) { p.online = f; h.changed(); return; }
+		}
+	};
+	auto options = [&h, rename_look, copy_next, clear_look, share, paste, online, profile] {
+		menu_page o{ tr::CU_OPTIONS, "", {} };
+		auto then = [&h](std::function<void()> f) { return [&h, f] { h.menu.pop(); f(); }; };
+		const tr::text LOCK[3] = { tr::CU_LOCK_ALL, tr::CU_LOCK_LOOKS, tr::CU_LOCK_MOVES };
+		o.items.push_back({ tr::CU_RANDOM_LOCK, tr::CU_RANDOM_LOCK_HELP, [profile, LOCK] { return std::string(LOCK[std::min<int>(profile().random_lock, 2)]); },
+		                    [&h, profile](int d) { profile().random_lock = uint8_t(wrap(profile().random_lock + d, 3)); h.changed(); },
+		                    [&h, profile] { profile().random_lock = uint8_t(wrap(profile().random_lock + 1, 3)); h.changed(); } });
+		o.items.push_back({ tr::CU_ONLINE, tr::CU_ONLINE_HELP,
+		                    [profile] { const int f = profile().online_fighter(); return f < 0 ? std::string(tr::CU_ONLINE_NONE) : std::string(NAMES[f]); },
+		                    [online](int d) { online(d); }, [online] { online(0); } });
+		o.items.push_back({ tr::CU_RENAME, tr::CU_RENAME_HELP, {}, {}, then(rename_look) });
+		o.items.push_back({ tr::CU_COPY_NEXT, tr::CU_COPY_HELP, {}, {}, then(copy_next) });
+		o.items.push_back({ tr::CU_SHARE, tr::CU_SHARE_HELP, {}, {}, then(share) });
+		o.items.push_back({ tr::CU_PASTE, tr::CU_PASTE_HELP, {}, {}, then(paste) });
+		o.items.push_back({ tr::CU_CLEAR, tr::CU_CLEAR_HELP, {}, {}, then(clear_look) });
+		o.items.push_back({ tr::BACK, tr::BACK_HELP, {}, {}, [&h] { h.menu.pop(); } });
+		h.menu.push(o);
+	};
+	// Custom on a colour's row: a colour of the player's own, typed as hex (begun from the one set)
+	auto custom = [&h, look, send](int k) {
+		std::string from;
+		if (const uint32_t c = colour_of(look(), k)) from = hex6(c);
+		h.menu.push(online_menu::hex_page(h.menu, tr::CU_CUSTOM_TITLE, tr::CU_CUSTOM_SUB, from,
+		                                  [&h, look, send, k](const std::string &t, std::string &problem) {
+			                                  if (t.size() != 6) { problem = tr::CU_HEX_SIX; return false; }
+			                                  colour_of(look(), k) = fighter_look::rgb15(uint32_t(strtoul(t.c_str(), nullptr, 16) & 0xFFFFFF));
+			                                  look() = looks::normalise(fighter(), look());
+			                                  h.changed();
+			                                  send(look());
+			                                  return true;
+		                                  }));
+	};
+	auto step_stage = [&h](int d) {
+		if (h.stages.empty()) return;
+		const auto it = std::find(h.stages.begin(), h.stages.end(), h.stage);
+		const int i = it == h.stages.end() ? 0 : int(it - h.stages.begin());
+		h.stage = h.stages[size_t(wrap(i + d, int(h.stages.size())))];
+		if (h.stage_changed) h.stage_changed(h.stage);
+		h.menu.refresh();
+	};
+	auto step_fighter = [&h, show](int d) {
+		at = wrap(at + d, ORDER_N);
+		show();
+		h.menu.refresh();
+	};
+	// X / Delete on a tile: its place back to the fighter's own (the colour's row as made, the outfit, the moves)
+	auto remove = [&h, put_on, look, show](int t) {
+		if (cat == C_COLOURS) put_on(cat, t / ROW * ROW);
+		else if (cat == C_OUTFIT) put_on(cat, 0);
+		else { look().moves = -1; h.changed(); show(); }
+	};
+	// The moves turned (Left / Right; A a step on): the fighter's own, then another's whole moveset
+	auto moves_turn = [&h, look, show](int d) {
+		looks::Look &l = look();
+		const std::vector<int> v = movesets(fighter());
+		l.moves = int8_t(v[size_t(wrap(moves_index(l, fighter()) + (d ? d : 1), int(v.size())))]);
+		l = looks::normalise(fighter(), l);
+		h.changed();
+		show();
+	};
+
+	menu_page p{ tr::G_CUSTOMISE, "", {} };
+	p.items.resize(COUNT);
+	for (int c = 0; c < CATS; c++) p.items[CAT + c].activate = [&h, c] { cat = c; h.menu.refresh(); };
+	p.items[PREV].activate = [step_fighter] { step_fighter(-1); };
+	p.items[NEXT].activate = [step_fighter] { step_fighter(+1); };
+	p.items[PROFILE].change = [&h, show](int d) { prof = wrap(prof + d, looks::PROFILES); show(); h.menu.refresh(); };
+	p.items[PROFILE].activate = rename_profile;
+	for (int k = 0; k < looks::SLOTS; k++)
+		p.items[SLOT + k].activate = [&h, profile, show, k] {
+			profile().active[size_t(fighter())] = uint8_t(k);
+			h.changed();
+			show();
+			h.menu.refresh();
+		};
+	p.items[OPTIONS].activate = options;
+	p.items[STAGE].change = [step_stage](int d) { step_stage(d); };
+	p.items[STAGE].activate = [step_stage] { step_stage(+1); };
+	for (int t = 0; t < TILES; t++) {
+		p.items[TILE + t].activate = [&h, put_on, custom, moves_turn, t] {
+			if (cat == C_MOVES) { moves_turn(+1); h.menu.refresh(); return; }
+			if (cat == C_COLOURS && t % ROW == ROW - 1) { custom(t / ROW); return; }
+			put_on(cat, t);
+			h.menu.refresh();
+		};
+		p.items[TILE + t].clear = [&h, remove, t] { remove(t); h.menu.refresh(); };
+	}
+	p.start = CAT + cat;
+	// the panel follows the category selected; from the list, Left comes back to the category shown (not the nearest)
+	p.on_select = [&h](int i) {
+		static int last = -1;
+		const int was = last;
+		last = i;
+		hover = i >= TILE && i < TILE + TILES ? i - TILE : -1;
+		hover_since = SDL_GetTicksNS();
+		if (i >= CAT && i < CAT + CATS && i - CAT != cat) {
+			if (was >= TILE && was < TILE + TILES) { h.menu.select_row(CAT + cat); return; }
+			cat = i - CAT;
+		}
+		h.menu.refresh();
+	};
+	p.on_event = [&h, random, step_fighter, step_stage, remove, exists, share, paste, profile, moves_turn](const SDL_Event &e) {
+		{
+			const int sel = h.menu.selected();
+			const bool on_cat = sel >= CAT && sel < CAT + CATS;
+			int across = 0;
+			if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_LEFT || e.key.key == SDLK_RIGHT)) across = e.key.key == SDLK_LEFT ? -1 : 1;
+			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
+				across = e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? -1 : 1;
+			// (the moves' row: Left / Right turn it; Left at its own, back to the categories)
+			if (cat == C_MOVES && across && sel == TILE) {
+				moves_turn(across);
+				h.menu.refresh();
+				return true;
+			}
+			// from a category, Right goes into its panel and Left stays
+			if (on_cat && across) {
+				if (across > 0 && exists(cat, 0)) h.menu.select_row(TILE);
+				return true;
+			}
+			int along = 0;
+			if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_UP || e.key.key == SDLK_DOWN)) along = e.key.key == SDLK_UP ? -1 : 1;
+			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_DOWN))
+				along = e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_UP ? -1 : 1;
+			// (Left from the panel's first column: back to the category shown, not the nearest thing that way)
+			if (across < 0 && sel >= TILE && sel < TILE + TILES) {
+				const int t = sel - TILE;
+				const bool first = cat == C_COLOURS ? t % ROW == 0 || t % ROW == 11 : true;
+				if (first) { h.menu.select_row(CAT + cat); return true; }
+			}
+			// (the moves: one row, Up and Down stay)
+			if (cat == C_MOVES && along && sel == TILE) return true;
+			// (the looks' row: Up to the profile above it, and Down from the profile back to the look worn)
+			if (along < 0 && sel >= SLOT && sel <= OPTIONS) { h.menu.select_row(PROFILE); return true; }
+			if (along > 0 && sel == PROFILE) { h.menu.select_row(SLOT + profile().active[size_t(fighter())]); return true; }
+			if (on_cat && along) {
+				const int next = sel - CAT + along;
+				if (next >= 0 && next < CATS) h.menu.select_row(CAT + next);
+				else if (next < 0) h.menu.select_row(SLOT + profile().active[size_t(fighter())]);
+				return true;
+			}
+		}
+		auto in_box = [&h](float x, float y) {
+			SDL_Window *w = h.menu.window();
+			int ww = 0, wh = 0, pw = 0, ph = 0;
+			if (!w || !SDL_GetWindowSize(w, &ww, &wh) || !SDL_GetWindowSizeInPixels(w, &pw, &ph) || ww <= 0) return false;
+			const float sx = x * pw / ww, sy = y * ph / wh;
+			return sx >= cam_box.x && sx < cam_box.x + cam_box.w && sy >= cam_box.y && sy < cam_box.y + cam_box.h;
+		};
+		switch (e.type) {
+		case SDL_EVENT_MOUSE_BUTTON_DOWN:
+			if (e.button.button == SDL_BUTTON_LEFT && in_box(e.button.x, e.button.y)) { dragging = true; return true; }
+			break;
+		case SDL_EVENT_MOUSE_BUTTON_UP:
+			if (dragging) { dragging = false; return true; }
+			break;
+		case SDL_EVENT_MOUSE_MOTION:
+			if (dragging) {
+				cam.yaw -= e.motion.xrel * 0.4f;
+				cam.height += e.motion.yrel * 0.006f;
+				cam.clamp();
+				return true;
+			}
+			break;
+		case SDL_EVENT_MOUSE_WHEEL: {
+			float mx = 0, my = 0;
+			SDL_GetMouseState(&mx, &my);
+			if (in_box(mx, my)) { cam.dist -= e.wheel.y * 0.25f; cam.clamp(); return true; }
+			break;
+		}
+		case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
+			bool *k = e.key.scancode == SDL_SCANCODE_J ? &held_j : e.key.scancode == SDL_SCANCODE_L ? &held_l
+			        : e.key.scancode == SDL_SCANCODE_I ? &held_i : e.key.scancode == SDL_SCANCODE_K ? &held_k
+			        : e.key.scancode == SDL_SCANCODE_U ? &held_u : e.key.scancode == SDL_SCANCODE_M ? &held_m : nullptr;
+			if (k) { *k = e.type == SDL_EVENT_KEY_DOWN; return true; }
+			break;
+		}
+		default: break;
+		}
+		if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+			switch (e.gbutton.button) {
+			case SDL_GAMEPAD_BUTTON_RIGHT_STICK: cam = Cam{}; return true;
+			case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: step_fighter(-1); return true;
+			case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: step_fighter(+1); return true;
+			case SDL_GAMEPAD_BUTTON_BACK: step_stage(+1); return true;
+			case SDL_GAMEPAD_BUTTON_NORTH: random(); h.menu.refresh(); return true;
+			case SDL_GAMEPAD_BUTTON_WEST:
+				if (const int sel = h.menu.selected(); sel >= TILE && sel < TILE + TILES) { remove(sel - TILE); h.menu.refresh(); }
+				return true;
+			default: return false;
+			}
+		}
+		if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+			switch (e.key.key) {
+			case SDLK_Q: case SDLK_PAGEUP: step_fighter(-1); return true;
+			case SDLK_E: case SDLK_PAGEDOWN: step_fighter(+1); return true;
+			case SDLK_R: random(); h.menu.refresh(); return true;
+			case SDLK_C: if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) { share(); return true; } return false;
+			case SDLK_V: if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) { paste(); h.menu.refresh(); return true; } return false;
+			case SDLK_DELETE:
+				if (const int sel = h.menu.selected(); sel >= TILE && sel < TILE + TILES) { remove(sel - TILE); h.menu.refresh(); return true; }
+				return false;
+			case SDLK_HOME: cam = Cam{}; return true;
+			case SDLK_TAB: step_stage(e.key.mod & SDL_KMOD_SHIFT ? -1 : +1); return true;
+			default: return false;
+			}
+		}
+		return false;
+	};
+	p.picture = [&h, look, with, send, exists](SDL_Renderer *r, const SDL_FRect &box) {
+		const uint64_t now = SDL_GetTicksNS();
+		// what's tried on, once the cursor has rested (else the kept look, after the same rest)
+		if (now - hover_since >= SETTLE_NS) {
+			send(hover >= 0 && exists(cat, hover) && cat != C_MOVES ? with(look(), cat, hover) : look());
+			// (the moves' row: the moveset shown by the fighter, over and over)
+			const bool demo = cat == C_MOVES && hover == 0;
+			if (demo != demo_on && h.demo) { h.demo(demo ? MOVES_DEMO : Steps{}); demo_on = demo; }
+		}
+		if (cam_last && now > cam_last) steer(std::min(0.1f, float(now - cam_last) / 1e9f));
+		cam_last = now;
+		cam_box = box;
+		if (cam != cam_sent && h.camera) { h.camera(cam.yaw, cam.dist, cam.height); cam_sent = cam; }
+		if (h.picture) h.picture(r, box);
+	};
+
+	p.screen = [&h, look, exists, is_on, profile, slot_name](int sel, bool pad) {
+		const int f = fighter();
+		std::string r = "<div class=\"cu\">";
+		const int pic = h.status ? h.status() : 3;
+		r += "<div class=\"cu-pic\" id=\"picture\">";
+		if (pic == 0 || pic == 3) r += "<div class=\"cu-wait\">" + E(pic == 3 ? std::string(tr::CU_NO_PREVIEW) : std::string(tr::CU_GETTING_READY)) + "</div>";
+		r += "</div>";
+		r += "<div class=\"cu-fade\"></div>";
+		if (!h.stages.empty()) {
+			const auto it = std::find(h.stages.begin(), h.stages.end(), h.stage);
+			r += "<div class=\"cu-stage\"><div class=\"key\">" + std::string(pad ? "View" : "Tab") + "</div><div class=\"cu-label\">" + E(tr::CU_STAGE) + "</div>";
+			r += "<div " + menu_row(STAGE, sel, "cu-tab stage") + "><span class=\"tri back\"></span>" + E(h.stage_name ? h.stage_name(it == h.stages.end() ? -1 : h.stage) : std::string(tr::CU_STAGE)) + "<span class=\"tri\"></span></div></div>";
+		}
+		r += "<div class=\"cu-shade\"></div><div class=\"cu-shade low\"></div>";
+		r += "<div class=\"cu-camhints\">" + (pad ? hint("RS", tr::HINT_ROTATE) + hint("LT/RT", tr::HINT_ZOOM) + hint("R3", tr::HINT_RESET)
+		                                       : hint("J/L", tr::HINT_ROTATE) + hint("I/K", tr::HINT_ZOOM) + hint("U/M", tr::HINT_PAN) + hint("Home", tr::HINT_RESET)) + "</div>";
+		r += "<div class=\"cu-title\">" + E(tr::G_CUSTOMISE) + "</div>";
+		// the fighter: LB, an arrow, the name, an arrow, RB
+		r += "<div class=\"cu-fighter\">";
+		r += "<div class=\"key\">" + std::string(pad ? "LB" : "Q") + "</div>";
+		r += "<div " + menu_row(PREV, sel, "cu-arrow back") + "></div>";
+		r += "<div class=\"cu-name\">" + E(NAMES[f]) + "</div>";
+		r += "<div " + menu_row(NEXT, sel, "cu-arrow") + "></div>";
+		r += "<div class=\"key\">" + std::string(pad ? "RB" : "E") + "</div>";
+		r += "</div>";
+		r += "<div class=\"cu-prof\"><div class=\"cu-label\">" + E(tr::CU_PROFILE) + "</div>";
+		r += "<div " + menu_row(PROFILE, sel, "cu-tab prof") + "><span class=\"tri back\"></span>" + E(profile().name) + "<span class=\"tri\"></span></div></div>";
+		r += "<div class=\"cu-slots\"><div class=\"cu-label\">" + E(tr::CU_LOOK) + "</div>";
+		const int act = profile().active[size_t(f)];
+		for (int k = 0; k < looks::SLOTS; k++) {
+			const bool used = !(profile().slots[size_t(f)][size_t(k)] == looks::Slot{});
+			r += "<div " + menu_row(SLOT + k, sel, "cu-slot" + std::string(k == act ? " on" : "") + (used ? " used" : "")) + ">" + std::to_string(k + 1) + "</div>";
+		}
+		r += "<div " + menu_row(OPTIONS, sel, "cu-tab opts") + ">" + E(tr::CU_OPTIONS) + "</div>";
+		r += "<div class=\"cu-slotname\">" + E(slot_name(act)) + "</div></div>";
+		// the categories, each with how many it has
+		const looks::Look &l = look();
+		r += "<div class=\"cu-cats\">";
+		for (int c = 0; c < CATS; c++) {
+			const std::string n = c == C_COLOURS ? std::to_string(COLOURS) : c == C_OUTFIT ? "2" : std::to_string(int(movesets(f).size()) - 1);
+			r += "<div " + menu_row(CAT + c, sel, "cu-cat" + std::string(c == cat ? " on" : "")) + "><div class=\"cu-catname\">" + E(CAT_NAME[c]) +
+			     "</div><div class=\"cu-count\">" + n + "</div></div>";
+		}
+		r += "</div>";
+		// the panel: the category's name, then its list, chips or moves
+		r += "<div class=\"cu-panel\"><div class=\"cu-head\"><div class=\"cu-headname\">" + E(CAT_NAME[cat]) + "</div>";
+		if (cat == C_MOVES)   // (the moveset: Left / Right)
+			r += "<div class=\"cu-headtabs\"><div " + menu_row(TILE, sel, "cu-tab mvval preset") + "><span class=\"tri back\"></span>" +
+			     E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) + "<span class=\"tri\"></span></div></div>";
+		else r += "<div class=\"cu-headcount\">" + (cat == C_COLOURS ? std::to_string(COLOURS) : std::string("2")) + "</div>";
+		r += "</div>";
+		if (cat == C_MOVES) {
+			// what the moves bring, and what stays the body's, in words
+			const int mv = l.moves < 0 ? f : l.moves;
+			r += "<div class=\"cu-mv\"><div class=\"cu-mvhead\">" + E(tr::fill(tr::CU_MV_FROM, { { "fighter", SHORT[mv] } })) + "</div>";
+			for (tr::text t : { tr::CU_MV_GIVES_1, tr::CU_MV_GIVES_2, tr::CU_MV_GIVES_3 })
+				r += "<div class=\"cu-mrow" + std::string(l.moves >= 0 ? " set" : "") + "\"><div class=\"cu-mrname wide\">" + E(t) + "</div></div>";
+			r += "<div class=\"cu-mvhead gap\">" + E(tr::fill(tr::CU_MV_STAYS, { { "fighter", SHORT[f] } })) + "</div>";
+			for (tr::text t : { tr::CU_MV_STAYS_1, tr::CU_MV_STAYS_2 })
+				r += "<div class=\"cu-mrow\"><div class=\"cu-mrname wide\">" + E(t) + "</div></div>";
+			r += "</div>";
+		}
+		else if (cat == C_OUTFIT) {
+			const tr::text NAME[OUTFITS] = { tr::CU_OUTFIT_OWN, tr::CU_TYPE_A, tr::CU_TYPE_B };
+			r += "<div class=\"cu-list\">";
+			for (int t = 0; t < OUTFITS; t++) {
+				r += "<div " + menu_row(TILE + t, sel, "cu-item" + std::string(is_on(cat, t) ? " on" : "")) + " style=\"left: 0dp; top: " + std::to_string(t * 36) +
+				     "dp; height: 33dp; line-height: 33dp; width: 372dp;\">";
+				r += "<div class=\"cu-inum\">" + (t == 0 ? std::string("–") : two(t)) + "</div><div class=\"cu-iname\">" + E(NAME[t]) + "</div>";
+				if (is_on(cat, t)) r += "<div class=\"cu-ion\">" + E(tr::CU_ON) + "</div>";
+				r += "</div>";
+			}
+			r += "</div>";
+		}
+		else {
+			// rows of chips: a label, then the dash (as made), the 16 chips in their colours, then Custom ("#"), on its
+			// colour once one's set
+			for (int k = 0; k < COLOURS; k++) {
+				r += "<div class=\"cu-chiprow many\"><div class=\"cu-chiplabel\"><div class=\"cu-chipname\">" + E(ROW_NAME[k]) + "</div></div><div class=\"cu-chips\">";
+				for (int v = 0; v < ROW - 1; v++) {
+					const int t = ROW * k + v;
+					r += "<div " + menu_row(TILE + t, sel, "cu-chip" + std::string(is_on(cat, t) ? " on" : "") + (v ? " sw" : "")) + ">";
+					if (v) r += "<div class=\"cu-swatch\" style=\"background-color: #" + hex6(chips(k)[size_t(v - 1)]) + ";\"></div>";
+					r += "<div class=\"cu-chipnum" + std::string(v == 0 ? " cu-asmade" : "") + "\">" + (v == 0 ? std::string("–") : std::to_string(v)) + "</div></div>";
+				}
+				const int t = ROW * k + ROW - 1;
+				const uint32_t own = is_on(cat, t) ? colour_of(l, k) : 0;
+				r += "<div " + menu_row(TILE + t, sel, "cu-chip cu-custom" + std::string(is_on(cat, t) ? " on" : "") + (own ? " sw" : "")) + ">";
+				if (own) r += "<div class=\"cu-swatch\" style=\"background-color: #" + hex6(own) + ";\"></div>";
+				r += "<div class=\"cu-chipnum\">#</div></div>";
+				r += "</div></div>";
+			}
+		}
+		r += "</div>";
+		// the bar under it: what's selected, and where it is in its row
+		std::string what, where;
+		if (cat == C_MOVES && sel == TILE) {
+			const int mv = l.moves < 0 ? f : l.moves;
+			what = E(tr::CU_MOVES) + " · " + E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) +
+			       " <span class=\"cu-trying\">" + E(tr::fill(tr::CU_MV_SHOWN, { { "fighter", SHORT[mv] } })) + "</span>";
+			where = std::to_string(moves_index(l, f) + 1) + " / " + std::to_string(movesets(f).size());
+		}
+		else if (sel >= TILE && sel < TILE + TILES && exists(cat, sel - TILE)) {
+			const int t = sel - TILE;
+			if (cat == C_OUTFIT) {
+				const tr::text NAME[OUTFITS] = { tr::CU_OUTFIT_OWN, tr::CU_TYPE_A, tr::CU_TYPE_B };
+				what = E(tr::CU_OUTFIT) + " · " + E(NAME[t]);
+				where = std::to_string(t) + " / 2";
+			}
+			else {
+				const bool own = t % ROW == ROW - 1;
+				what = E(ROW_NAME[t / ROW]) + " · " + (own ? E(tr::CU_CUSTOM) : t % ROW ? std::to_string(t % ROW) : E(tr::CU_AS_MADE));
+				const uint32_t c = colour_of(l, t / ROW);
+				where = own ? (c && chip_of(c, t / ROW) < 0 ? "#" + hex6(c) : std::string()) : std::to_string(t % ROW) + " / " + std::to_string(CHIPS);
+			}
+			if (is_on(cat, t)) what += " <span class=\"cu-onword\">" + E(tr::CU_ON) + "</span>";
+			else what += " <span class=\"cu-trying\">" + E(tr::CU_TRYING) + "</span>";
+		}
+		else if (sel == STAGE && !h.stages.empty()) {
+			const auto it = std::find(h.stages.begin(), h.stages.end(), h.stage);
+			what = E(tr::CU_STAGE) + " · " + E(h.stage_name ? h.stage_name(h.stage) : std::string());
+			where = std::to_string(it == h.stages.end() ? 1 : int(it - h.stages.begin()) + 1) + " / " + std::to_string(h.stages.size());
+		}
+		else if (sel == PROFILE)
+			what = E(tr::CU_PROFILE) + " · " + E(profile().name), where = std::to_string(prof + 1) + " / " + std::to_string(looks::PROFILES);
+		else if (sel >= SLOT && sel < OPTIONS)
+			what = E(NAMES[f]) + " · " + E(slot_name(sel - SLOT)), where = std::to_string(sel - SLOT + 1) + " / " + std::to_string(looks::SLOTS);
+		else if (sel == OPTIONS)
+			what = E(NAMES[f]) + " · " + E(slot_name(profile().active[size_t(f)])) + " · " + E(tr::CU_OPTIONS);
+		else {
+			what = E(NAMES[f]);
+			const int set = (l.clothes != 0) + (l.skin != 0) + (l.hair != 0) + (l.outfit >= 0) + (l.moves >= 0);
+			where = std::to_string(set) + " / 5";
+		}
+		r += "<div class=\"cu-info\"><div class=\"cu-what\">" + what + "</div><div class=\"cu-where\">" + where + "</div></div>";
+		const tr::text help = sel == PROFILE ? tr::CU_HELP_PROFILE
+		                      : sel == STAGE ? tr::CU_HELP_STAGE
+		                      : sel >= SLOT && sel < OPTIONS ? tr::CU_HELP_SLOT
+		                      : sel == OPTIONS ? tr::CU_HELP_OPTIONS
+		                      : cat == C_COLOURS ? (sel >= TILE && sel < TILE + TILES && (sel - TILE) % ROW == ROW - 1 ? tr::CU_HELP_CUSTOM : tr::CU_HELP_COLOUR)
+		                      : cat == C_OUTFIT ? tr::CU_HELP_OUTFIT
+		                      : tr::CU_HELP_MOVES;
+		r += "<div class=\"cu-foot\"><div class=\"cu-help\">" + E(help) + "</div><div class=\"cu-hints\">";
+		if (pad) r += hint("Y", tr::HINT_RANDOM) + hint("X", tr::HINT_REMOVE) + hint("B", tr::HINT_BACK) + hint("A", tr::HINT_PUT_ON);
+		else r += hint("R", tr::HINT_RANDOM) + hint("Del", tr::HINT_REMOVE) + hint("Esc", tr::HINT_BACK) + hint("Enter", tr::HINT_PUT_ON);
+		r += "</div></div></div>";
+		return r;
+	};
+	sent_fighter = -1;
+	show();
+	if (h.demo) h.demo({});
+	demo_on = false;
+	cam_sent = Cam{ -1, -1, -1 };
+	cam_last = 0;
+	dragging = false;
+	held_j = held_l = held_i = held_k = held_u = held_m = false;
+	return p;
+}
+
+const char *fighter_name(int number) { return number >= 0 && number < looks::FIGHTERS ? NAMES[number] : ""; }
+
+} // namespace customise

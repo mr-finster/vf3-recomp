@@ -45,6 +45,9 @@ constexpr uint32_t REFS = RAM_AT + 0x80;     // [side 2] x 16: the colours' refe
 // reference: the first tile of the costume with enough of it, kept in RAM so a rollback and both sides agree)
 struct TexLevel { unsigned x, y, w, h; int shift; };   // a level stored: its place (the sheet's rows) and its scale
 void recolour_upload(Model3 &board, unsigned page, unsigned x, unsigned y, const TexLevel *levels, int n);
+// A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no
+// colours), its look's colours as the table has them
+void recolour_side(Model3 &board, int side);
 
 // The looks a player's side wears, by fighter number (0-12); a look as made is no entry. Written into the board's RAM
 // (game state); sides 0 and 1 (player 1's and player 2's)
