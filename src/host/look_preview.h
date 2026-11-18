@@ -66,6 +66,7 @@ private:
 	std::unique_ptr<m3::Model3> m_board;
 	ppcrec::Rec m_rec;
 	video::TileGen m_tiles;
+	video::TileGen::Panorama m_pano;
 	video::SceneBuilder m_builder;
 	video::Raster m_raster;
 	bool m_ok = false, m_booted = false;
