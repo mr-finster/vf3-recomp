@@ -226,6 +226,7 @@ void SceneBuilder::viewport(uint32_t addr, Scene &scene, int guard)
 		attr = Attribs();
 		depth = 0;
 		stack.clear();
+		nstack.clear();
 		// The Real3D's axes to GL's, then the base matrix
 		cur = {};
 		cur.m[4] = 1;      // x' = y
@@ -314,6 +315,7 @@ void SceneBuilder::node_one(uint32_t addr)
 	uint32_t saved_path = path;
 	path = path * 31 + addr;
 	depth++;
+	nstack.push_back(addr);
 	if (w0 & 0x10) {
 		Mat4 t = Mat4::identity();
 		t.m[12] = as_float(n[2]);
@@ -380,6 +382,7 @@ void SceneBuilder::node_one(uint32_t addr)
 		}
 	}
 	depth--;
+	nstack.pop_back();
 	cur = saved_m;
 	attr = saved;
 	path = saved_path;
@@ -396,6 +399,8 @@ void SceneBuilder::draw_model(uint32_t addr)
 	m.scale = attr.scale;
 	m.page = attr.page;
 	m.node_path = path;
+	m.ndepth = int(nstack.size());
+	for (size_t i = 0; i < nstack.size() && i < 8; i++) m.nodes[i] = nstack[i];
 	// ROM models without colour table indexes are the same every frame
 	bool dynamic = addr < 0x100000;
 	if (!dynamic) {

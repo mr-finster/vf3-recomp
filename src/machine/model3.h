@@ -278,6 +278,9 @@ public:
 	// The real-time clock: the host's local time, or (rtc_time >= 0: netplay, tests) this time, seconds since 1970,
 	// as UTC, the same on every machine
 	int64_t rtc_time = -1;
+	uint32_t study_cull_watch = 0;
+	bool study_tex_log = false;      // (study hook: each texture upload's place and the last DMA's source)
+	uint32_t study_dma_src = 0;   // (study hook: report the CPU's stores to this low culling RAM word)
 
 	uint64_t ram_hash() const;
 	// RAM or CROM as the CPU reads it, without its side effects (0 elsewhere)

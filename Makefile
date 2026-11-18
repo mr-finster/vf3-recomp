@@ -175,3 +175,8 @@ test: $(BIN)/langtest $(BIN)/menutest $(BIN)/updatetest
 $(BIN)/vf3watchsound: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp tools/vf3watchsound.cpp) $(SLJIT_OBJ)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+
+# (study hook, throwaway: the Customize study's tool)
+$(BIN)/vf3study: $(call objs,$(CORE) tools/vf3study.cpp) $(SLJIT_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)

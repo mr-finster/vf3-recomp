@@ -72,6 +72,8 @@ struct Model
 	float alpha = 1, scale = 1;
 	int page = 0;          // the texture sheet flip from the nodes
 	uint32_t node_path = 0;   // a hash of the culling nodes above it (for matching between frames)
+	uint32_t nodes[8] = {};   // (study hook: the culling nodes above it, outermost first; 0 past the depth)
+	int ndepth = 0;
 };
 
 struct Viewport
@@ -145,6 +147,7 @@ private:
 	std::vector<Mat4> stack;
 	Mat4 cur;
 	uint32_t path = 0;
+	std::vector<uint32_t> nstack;   // (study hook: the culling nodes being walked)
 	Viewport *vp = nullptr;
 	struct Planes { float lu, lv, tu, tw, ru, rv, bu, bw; } planes = {};
 	std::unordered_map<uint32_t, Meshes> rom_cache;

@@ -1,0 +1,550 @@
+// vf3study: a throwaway headless tool for the Customize study (docs/VF3-CUSTOMIZE-STUDY.md in the private repo).
+// Not for a release. Commands, one a line, from the file given (or stdin); '#' starts a comment:
+//   boot [N]              reset, FREE PLAY as the PC way, run to frame N (default 1290)
+//   run N                 N frames (held and pressed inputs applied)
+//   press IN [N]          hold IN (p1.punch, p2.left, ...) for N frames (6) from now; hold IN / release IN
+//   random p1|p2 SEED|off random play for that player (stick and buttons, as input_script's)
+//   save NAME / load NAME a save state in memory (savefile NAME PATH / loadfile NAME PATH: on disk)
+//   poke8|poke16|poke32 A V, pokef A F, peek8|peek16|peek32|peekf A   RAM (the game's addresses; the program too)
+//   copy DST SRC LEN      RAM bytes
+//   dump A LEN PATH       RAM bytes as the PowerPC sees them
+//   hash                  the state's hash (FNV-1a over the save state past its header: what netplay compares)
+//   hashlog PATH|off      each frame's state hash to PATH
+//   log A,A,...|off       those RAM bytes each frame
+//   watch A | trace A     the interpreter's store watch on that word / r3-r8 at that PC (rec off first)
+//   rec on|off            the recompiled code (on by default)
+//   models PATH           the scene's models now: viewport, address, place in the view, culling nodes above
+//   hide NODE,...|none    leave out models under these culling nodes in pictures; show NODE,...: only those (none: all)
+//   focus ADDR [dx dy dz] the camera's orbit centre: the first model at ADDR (+ an offset in the view's units)
+//   orbit YAW PITCH DIST  pictures from a camera round the focus (degrees, view units); orbit off
+//   shot NAME             run one frame with the 2D drawn, then the picture (2D, 3D, 2D): NAME.png
+//   pic NAME [SCALE]      the 3D alone now (no frame run), over grey: NAME.png
+//   tint NODE RGB         (look only) the models under NODE drawn with their colour times RGB (hex); tint off
+//   time                  the time since the last time
+#include "../src/machine/model3.h"
+#include "../src/machine/romset.h"
+#include "../src/rec/ppc_rec.h"
+#include "../src/host/png.h"
+#include "../src/video/tilegen.h"
+#include "../src/video/r3d_scene.h"
+#include "../src/video/r3d_raster.h"
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+static m3::Model3 board;
+static ppcrec::Rec recompiler;
+static video::TileGen tiles;
+static video::SceneBuilder builder;
+static video::Raster raster;
+static bool rec_on = true, rec_built = false;
+static std::map<std::string, std::vector<uint8_t>> states;
+static FILE *hashlog = nullptr;
+static std::vector<uint32_t> log_bytes;
+static std::set<uint32_t> hide_nodes, show_nodes;
+static std::map<uint32_t, uint32_t> tints;
+static uint32_t focus_addr = 0;
+static bool focus_vp = false;   // (focus vp NODE: the first model in that viewport)
+static float focus_off[3] = {};
+static bool orbit_on = false;
+static bool midi_log = false;
+static std::map<std::string, std::vector<uint16_t>> saved_tex;
+// (look only) texel rectangles recoloured in a copy of the texture RAM the pictures are drawn from: hue turned by deg,
+// texels that look like skin (hue 5-50, saturation 0.15-0.75) or grey (saturation under 0.12) left alone
+struct Recolour { int page, x, y, w, h; float deg; };
+static std::vector<Recolour> recolours;
+static std::vector<uint16_t> tex_copy;
+static const uint16_t *texels_for_pictures()
+{
+	if (recolours.empty()) return board.tex_ram.data();
+	tex_copy = board.tex_ram;
+	for (const Recolour &r : recolours)
+		for (int y = r.y; y < r.y + r.h && y < 1024; y++)
+			for (int x = r.x; x < r.x + r.w && x < 2048; x++) {
+				uint16_t &t = tex_copy[size_t(r.page * 1024 + y) * 2048 + size_t(x)];
+				float R = ((t >> 10) & 31) / 31.0f, G = ((t >> 5) & 31) / 31.0f, B = (t & 31) / 31.0f;
+				const float mx = std::max(R, std::max(G, B)), mn = std::min(R, std::min(G, B)), d = mx - mn;
+				const float sat = mx > 0 ? d / mx : 0;
+				float hue = 0;
+				if (d > 0) hue = mx == R ? 60 * std::fmod((G - B) / d + 6, 6.0f) : mx == G ? 60 * ((B - R) / d + 2) : 60 * ((R - G) / d + 4);
+				if (sat < 0.12f || (hue >= 5 && hue <= 50 && sat >= 0.15f && sat <= 0.75f)) continue;
+				hue = std::fmod(hue + r.deg + 360, 360.0f);
+				const float c = mx * sat, X = c * (1 - std::fabs(std::fmod(hue / 60, 2.0f) - 1)), m = mx - c;
+				float rr = 0, gg = 0, bb = 0;
+				const int k = int(hue / 60) % 6;
+				if (k == 0) rr = c, gg = X; else if (k == 1) rr = X, gg = c; else if (k == 2) gg = c, bb = X;
+				else if (k == 3) gg = X, bb = c; else if (k == 4) rr = X, bb = c; else rr = c, bb = X;
+				t = uint16_t((t & 0x8000) | uint16_t(std::lround((rr + m) * 31)) << 10 | uint16_t(std::lround((gg + m) * 31)) << 5 | uint16_t(std::lround((bb + m) * 31)));
+			}
+	return tex_copy.data();
+}
+static float orbit_yaw = 0, orbit_pitch = 0, orbit_dist = 0;
+
+struct HeldIn { bool *flag; uint64_t until; };   // until 0: held till released
+static std::vector<HeldIn> held;
+struct Rand { bool on = false; uint64_t state = 1, until = 0; bool dir[4] = {}, btn[4] = {}; };
+static Rand rnd[2];
+
+static bool *input_flag(const std::string &n)
+{
+	m3::Controls &c = board.controls;
+	if (n.size() < 4 || n[0] != 'p' || (n[1] != '1' && n[1] != '2') || n[2] != '.') return nullptr;
+	const int p = n[1] - '1';
+	const std::string k = n.substr(3);
+	if (k == "coin") return &c.coin[p];
+	if (k == "start") return &c.start[p];
+	if (k == "up") return &c.up[p];
+	if (k == "down") return &c.down[p];
+	if (k == "left") return &c.left[p];
+	if (k == "right") return &c.right[p];
+	if (k == "punch") return &c.punch[p];
+	if (k == "kick") return &c.kick[p];
+	if (k == "guard") return &c.guard[p];
+	if (k == "escape") return &c.escape[p];
+	return nullptr;
+}
+
+static uint64_t state_hash()
+{
+	static std::vector<uint8_t> s;
+	board.save_state(s);
+	uint64_t h = 1469598103934665603ull;
+	for (size_t i = m3::Model3::STATE_HEADER; i < s.size(); i++) h = (h ^ s[i]) * 1099511628211ull;
+	return h;
+}
+
+static void ensure_rec()
+{
+	if (!rec_on) { board.cpu.rec = nullptr; return; }
+	if (!rec_built) {
+		std::vector<uint32_t> seeds(board.profile->map, board.profile->map + board.profile->map_count);
+		ppcrec::Stats st;
+		if (!recompiler.build(board.cpu, board.program_image(), seeds.data(), seeds.size(), &st)) {
+			fprintf(stderr, "vf3study: the recompile failed\n");
+			exit(1);
+		}
+		rec_built = true;
+	}
+	board.cpu.rec = &recompiler;
+	recompiler.recount();
+}
+
+static void one_frame(bool draw_tiles)
+{
+	// inputs: the random players, then the held and pressed ones
+	for (int p = 0; p < 2; p++) {
+		Rand &r = rnd[p];
+		if (!r.on) continue;
+		if (board.frame >= r.until) {
+			r.state = r.state * 6364136223846793005ull + 1442695040888963407ull;
+			const uint32_t x = uint32_t(r.state >> 33);
+			for (int i = 0; i < 4; i++) r.dir[i] = false, r.btn[i] = false;
+			const int d = x % 9;   // none, or one of 8 directions
+			if (d == 1 || d == 2 || d == 8) r.dir[0] = true;
+			if (d >= 4 && d <= 6) r.dir[1] = true;
+			if (d >= 6 && d <= 8) r.dir[2] = true;
+			if (d >= 2 && d <= 4) r.dir[3] = true;
+			for (int i = 0; i < 4; i++) r.btn[i] = ((x >> (8 + i * 3)) & 7) == 0;
+			r.until = board.frame + 3 + ((x >> 24) % 12);
+		}
+		m3::Controls &c = board.controls;
+		c.up[p] = r.dir[0]; c.down[p] = r.dir[1]; c.left[p] = r.dir[2]; c.right[p] = r.dir[3];
+		c.punch[p] = r.btn[0]; c.kick[p] = r.btn[1]; c.guard[p] = r.btn[2]; c.escape[p] = r.btn[3];
+	}
+	for (size_t i = 0; i < held.size();) {
+		if (held[i].until && board.frame >= held[i].until) { *held[i].flag = false; held.erase(held.begin() + long(i)); continue; }
+		*held[i].flag = true;
+		i++;
+	}
+	if (!log_bytes.empty()) {
+		printf("bytes %llu", (unsigned long long)board.frame);
+		for (uint32_t a : log_bytes) printf(" %u", board.ram[a ^ 3]);
+		printf("\n");
+	}
+	if (draw_tiles) board.on_line = [](unsigned y) { if (y == 0) tiles.clear(); tiles.line(board, y); };
+	else board.on_line = nullptr;
+	board.run_frame();
+	board.on_line = nullptr;
+	if (midi_log && !board.midi.empty()) {
+		printf("midi %llu", (unsigned long long)board.frame);
+		for (uint8_t m : board.midi) printf(" %02X", m);
+		printf("\n");
+	}
+	board.midi.clear();
+	if (hashlog) fprintf(hashlog, "%llu %016llx\n", (unsigned long long)board.frame, (unsigned long long)state_hash());
+	if (board.cpu.s.fatal) {
+		fprintf(stderr, "vf3study: frame %llu: CPU stopped: %s\n", (unsigned long long)board.frame, board.cpu.fatal_message);
+		exit(1);
+	}
+}
+
+static uint32_t peek(uint32_t a, int bytes)
+{
+	uint32_t v = 0;
+	for (int i = 0; i < bytes; i++) v = v << 8 | board.ram[(a + i) ^ 3];
+	return v;
+}
+static void poke(uint32_t a, uint32_t v, int bytes)
+{
+	for (int i = bytes; i-- > 0; v >>= 8) board.ram[(a + i) ^ 3] = uint8_t(v);
+	if (a < board.profile->program_size && board.cpu.rec) recompiler.recount();   // (the program's words: native code rechecks)
+}
+
+// the culling nodes' filters and the camera, on a scene built now
+static void filter_scene(video::Scene &sc)
+{
+	for (auto &vp : sc.viewports) {
+		std::vector<video::Model> keep;
+		for (auto &m : vp.models) {
+			bool under_hide = false, under_show = show_nodes.empty();
+			for (int i = 0; i < m.ndepth && i < 8; i++) {
+				if (hide_nodes.count(m.nodes[i])) under_hide = true;
+				if (show_nodes.count(m.nodes[i])) under_show = true;
+			}
+			if (show_nodes.count(m.addr)) under_show = true;
+			if (hide_nodes.count(m.addr)) under_hide = true;
+			if (!under_hide && under_show) keep.push_back(m);
+		}
+		vp.models.swap(keep);
+		if (!tints.empty())
+			for (auto &m : vp.models)
+				for (int i = 0; i < m.ndepth && i < 8; i++) {
+					auto it = tints.find(m.nodes[i]);
+					if (it == tints.end()) continue;
+					auto copy = std::make_shared<std::vector<video::Mesh>>(*m.meshes);
+					const uint32_t t = it->second;
+					for (auto &me : *copy)
+						for (auto &v : me.verts) {
+							v.colour[0] = uint8_t(v.colour[0] * ((t >> 16) & 255) / 255);
+							v.colour[1] = uint8_t(v.colour[1] * ((t >> 8) & 255) / 255);
+							v.colour[2] = uint8_t(v.colour[2] * (t & 255) / 255);
+						}
+					m.meshes = copy;
+					break;
+				}
+	}
+	if (!orbit_on) return;
+	// the focus: the first model at focus_addr in any viewport (every fighter part is a viewport of its own, all in the
+	// same view space); the same camera then for every viewport
+	const video::Model *f = nullptr;
+	for (auto &vp : sc.viewports) { for (auto &m : vp.models) if (focus_vp ? (m.ndepth > 0 && m.nodes[0] == focus_addr) : m.addr == focus_addr) { f = &m; break; } if (f) break; }
+	if (!f) { fprintf(stderr, "focus %06X not in the scene\n", focus_addr); return; }
+	float c[3] = { f->matrix.m[12], f->matrix.m[13], f->matrix.m[14] };
+	for (int k = 0; k < 3; k++) c[k] += focus_off[k];
+	const float y = orbit_yaw * 3.14159265f / 180, p = orbit_pitch * 3.14159265f / 180;
+	video::Mat4 t = video::Mat4::identity(), ry = video::Mat4::identity(), rx = video::Mat4::identity(), back = video::Mat4::identity();
+	t.m[12] = -c[0]; t.m[13] = -c[1]; t.m[14] = -c[2];
+	ry.m[0] = std::cos(y); ry.m[8] = std::sin(y); ry.m[2] = -std::sin(y); ry.m[10] = std::cos(y);
+	rx.m[5] = std::cos(p); rx.m[9] = -std::sin(p); rx.m[6] = std::sin(p); rx.m[10] = std::cos(p);
+	back.m[14] = -orbit_dist;
+	const video::Mat4 cam = back * rx * ry * t;
+	for (auto &vp : sc.viewports)
+		for (auto &m : vp.models) m.matrix = cam * m.matrix;
+}
+
+static void write_rgba(const std::string &path, std::vector<uint32_t> &px, int w, int h)
+{
+	write_png(path.c_str(), px.data(), w, h);
+}
+
+static int retex(uint32_t at, int x0, int y0, int x1, int y1)
+{
+	static const int shared[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	int moved = 0;
+	for (int guard = 0; guard < 100000 && at + 7 <= board.poly_ram.size(); guard++) {
+		uint32_t *h = &board.poly_ram[at];
+		if (h[6] == 0) break;
+		if (h[6] & 0x400) {
+			int x = 32 * (((h[4] & 0x1F) << 1) | ((h[5] >> 7) & 1)), y = 32 * (h[5] & 0x1F);
+			if (x >= x0 && x < x0 + 256 && y >= y0 && y < y0 + 256) {
+				x += x1 - x0; y += y1 - y0;
+				const uint32_t xi = uint32_t(x / 32), yi = uint32_t(y / 32);
+				h[4] = (h[4] & ~0x1Fu) | (xi >> 1);
+				h[5] = (h[5] & ~0x9Fu) | ((xi & 1) << 7) | (yi & 0x1F);
+				moved++;
+			}
+		}
+		const int cnt = (h[0] & 0x40) ? 4 : 3;
+		const bool last = h[1] & 4;
+		at += uint32_t(7 + (cnt - shared[h[0] & 0xF]) * 4);
+		if (last) break;
+	}
+	return moved;
+}
+
+// the polygon RAM models under a low culling RAM node (its child and the child's siblings)
+static void model_addrs(uint32_t node, std::vector<uint32_t> &out, int depth)
+{
+	if (depth > 6 || node >= board.cull_lo.size() - 8) return;
+	const uint32_t w5 = board.cull_lo[node + 5];
+	if ((w5 >> 24) & 1) { if ((w5 & 0xFFFFFF) < 0x100000) out.push_back(w5 & 0xFFFFFF); }
+	else if (w5 & 0xFFFFFF) {
+		for (uint32_t n = w5 & 0xFFFFFF, k = 0; n && k < 32; k++) {
+			model_addrs(n, out, depth + 1);
+			const uint32_t sib = board.cull_lo[n + 6];
+			if (!sib || (sib & 0x1000000) || (sib & 0xFFFFFF) == n) break;
+			n = sib & 0xFFFFFF;
+		}
+	}
+}
+
+static std::vector<std::string> split(const std::string &s)
+{
+	std::vector<std::string> v;
+	std::istringstream is(s);
+	std::string w;
+	while (is >> w) v.push_back(w);
+	return v;
+}
+
+static std::set<uint32_t> hex_list(const std::string &s)
+{
+	std::set<uint32_t> r;
+	if (s == "none") return r;
+	for (size_t i = 0; i < s.size();) {
+		size_t j = s.find(',', i);
+		if (j == std::string::npos) j = s.size();
+		r.insert(uint32_t(strtoul(s.substr(i, j - i).c_str(), nullptr, 16)));
+		i = j + 1;
+	}
+	return r;
+}
+
+int main(int argc, char **argv)
+{
+	if (argc < 2) { fprintf(stderr, "usage: vf3study <vf3.zip> [commands]\n"); return 2; }
+	if (const char *set = getenv("VF3_SET"))
+		if (!(board.profile = m3::find_profile(set))) { fprintf(stderr, "no such set %s\n", set); return 2; }
+	std::string error;
+	if (!board.load(argv[1], error)) { fprintf(stderr, "vf3study: %s\n", error.c_str()); return 1; }
+	if (getenv("VF3_DURAL") && atoi(getenv("VF3_DURAL"))) board.set_dural(true, true);
+	FILE *in = argc > 2 ? fopen(argv[2], "r") : stdin;
+	if (!in) { fprintf(stderr, "can't read %s\n", argv[2]); return 1; }
+	raster.resize(video::W, video::H);
+	auto tlast = std::chrono::steady_clock::now();
+	char line[4096];
+	while (fgets(line, sizeof line, in)) {
+		std::string l = line;
+		if (size_t h = l.find('#'); h != std::string::npos) l.resize(h);
+		auto a = split(l);
+		if (a.empty()) continue;
+		const std::string &c = a[0];
+		auto num = [&](size_t i, unsigned long d = 0) { return i < a.size() ? strtoul(a[i].c_str(), nullptr, 0) : d; };
+		auto hex = [&](size_t i) { return i < a.size() ? uint32_t(strtoul(a[i].c_str(), nullptr, 16)) : 0u; };
+		if (c == "boot") {
+			board.reset();
+			if (board.hide_free_play_text() != 2) fprintf(stderr, "FREE PLAY notices stay\n");
+			for (int i = 0; i < 300 && board.coin_setting() < 0; i++) board.run_frame();
+			if (!board.set_coin_setting(m3::Model3::COIN_FREE_PLAY) && !board.free_play()) fprintf(stderr, "couldn't set FREE PLAY\n");
+			board.reset();
+			ensure_rec();
+			const uint64_t to = num(1, 1290);
+			while (board.frame < to) one_frame(false);
+		} else if (c == "run") {
+			ensure_rec();
+			for (unsigned long i = 0, n = num(1); i < n; i++) one_frame(false);
+		} else if (c == "press" || c == "hold") {
+			bool *f = input_flag(a.size() > 1 ? a[1] : "");
+			if (!f) { fprintf(stderr, "no input %s\n", l.c_str()); continue; }
+			held.push_back({ f, c == "hold" ? 0 : board.frame + num(2, 6) });
+		} else if (c == "release") {
+			bool *f = input_flag(a.size() > 1 ? a[1] : "");
+			for (size_t i = 0; i < held.size();) if (held[i].flag == f) held.erase(held.begin() + long(i)); else i++;
+			if (f) *f = false;
+		} else if (c == "random") {
+			const int p = a.size() > 1 && a[1] == "p2";
+			if (a.size() > 2 && a[2] == "off") {
+				rnd[p] = Rand();
+				m3::Controls &k = board.controls;
+				k.up[p] = k.down[p] = k.left[p] = k.right[p] = k.punch[p] = k.kick[p] = k.guard[p] = k.escape[p] = false;
+			} else { rnd[p].on = true; rnd[p].state = num(2, 1); rnd[p].until = 0; }
+		} else if (c == "save" || c == "savefile") {
+			board.save_state(states[a[1]]);
+			if (c == "savefile") { FILE *f = fopen(a[2].c_str(), "wb"); fwrite(states[a[1]].data(), 1, states[a[1]].size(), f); fclose(f); }
+		} else if (c == "load" || c == "loadfile") {
+			if (c == "loadfile") {
+				std::ifstream f(a[2], std::ios::binary);
+				states[a[1]].assign(std::istreambuf_iterator<char>(f), {});
+			}
+			auto it = states.find(a[1]);
+			if (it == states.end() || !board.load_state(it->second.data(), it->second.size())) { fprintf(stderr, "can't load %s\n", a[1].c_str()); return 1; }
+			held.clear();
+			ensure_rec();
+		} else if (c == "poke8" || c == "poke16" || c == "poke32") {
+			poke(hex(1), uint32_t(strtoul(a[2].c_str(), nullptr, 16)), c == "poke8" ? 1 : c == "poke16" ? 2 : 4);
+		} else if (c == "pokef") {
+			float f = float(atof(a[2].c_str()));
+			uint32_t v;
+			memcpy(&v, &f, 4);
+			poke(hex(1), v, 4);
+		} else if (c == "peek8" || c == "peek16" || c == "peek32") {
+			const int n = c == "peek8" ? 1 : c == "peek16" ? 2 : 4;
+			printf("%s %06X = %0*X\n", c.c_str(), hex(1), n * 2, peek(hex(1), n));
+		} else if (c == "peekf") {
+			uint32_t v = peek(hex(1), 4);
+			float f;
+			memcpy(&f, &v, 4);
+			printf("peekf %06X = %g\n", hex(1), f);
+		} else if (c == "copy") {
+			std::vector<uint8_t> b(num(3));
+			for (size_t i = 0; i < b.size(); i++) b[i] = uint8_t(peek(hex(2) + uint32_t(i), 1));
+			for (size_t i = 0; i < b.size(); i++) board.ram[(hex(1) + i) ^ 3] = b[i];
+			if (board.cpu.rec) recompiler.recount();
+		} else if (c == "dump") {
+			FILE *f = fopen(a[3].c_str(), "wb");
+			for (uint32_t i = 0, n = uint32_t(num(2)); i < n; i++) fputc(int(peek(hex(1) + i, 1)), f);
+			fclose(f);
+		} else if (c == "crom" || c == "banked") {   // ROM bytes as the PowerPC reads them (offsets into the fixed CROM or the banked CROM)
+			const std::vector<uint8_t> &r = c == "crom" ? board.crom : board.banked;
+			FILE *f = fopen(a[3].c_str(), "wb");
+			for (uint32_t i = 0, n = uint32_t(num(2)); i < n && hex(1) + i < r.size(); i++) fputc(r[(hex(1) + i) ^ 3], f);
+			fclose(f);
+		} else if (c == "cpoke32" || c == "cpoke16" || c == "cpoke8") {   // the fixed CROM (offset or 0xFF800000 on): ROM, so not in a save state
+			const int n = c == "cpoke32" ? 4 : c == "cpoke16" ? 2 : 1;
+			uint32_t at = hex(1) & 0x7FFFFF, v = hex(2);
+			for (int i = n; i-- > 0; v >>= 8) board.crom[(at + uint32_t(i)) ^ 3] = uint8_t(v);
+		} else if (c == "cpeek32") {
+			uint32_t at = hex(1) & 0x7FFFFF, v = 0;
+			for (int i = 0; i < 4; i++) v = v << 8 | board.crom[(at + uint32_t(i)) ^ 3];
+			printf("cpeek32 %06X = %08X\n", at, v);
+		} else if (c == "cull" || c == "poly") {   // culling RAM (word address; 0x800000 on the high) / polygon RAM words
+			const uint32_t at = hex(1);
+			const unsigned n = unsigned(num(2, 8));
+			printf("%s %06X:", c.c_str(), at);
+			for (unsigned i = 0; i < n; i++) {
+				uint32_t v = 0;
+				if (c == "poly") v = at + i < board.poly_ram.size() ? board.poly_ram[at + i] : 0;
+				else if (at >= 0x800000) v = at - 0x800000 + i < board.cull_hi.size() ? board.cull_hi[at - 0x800000 + i] : 0;
+				else v = at + i < board.cull_lo.size() ? board.cull_lo[at + i] : 0;
+				printf(" %08X", v);
+			}
+			printf("\n");
+		} else if (c == "hash") {
+			printf("hash %llu %016llx\n", (unsigned long long)board.frame, (unsigned long long)state_hash());
+		} else if (c == "hashlog") {
+			if (hashlog) fclose(hashlog), hashlog = nullptr;
+			if (a[1] != "off") hashlog = fopen(a[1].c_str(), "w");
+		} else if (c == "log") {
+			log_bytes.clear();
+			if (a[1] != "off") for (uint32_t v : hex_list(a[1])) log_bytes.push_back(v);
+		} else if (c == "watch" || c == "trace") {
+			if (c == "watch") board.cpu.watch = hex(1) & ~3u; else board.cpu.trace_pc = hex(1);
+		} else if (c == "recolour") {   // recolour PAGE,X,Y,W,H DEG (look only) | recolour off
+			if (a[1] == "off") recolours.clear();
+			else { Recolour r{}; sscanf(a[1].c_str(), "%d,%d,%d,%d,%d", &r.page, &r.x, &r.y, &r.w, &r.h); r.deg = float(atof(a[2].c_str())); recolours.push_back(r); }
+		} else if (c == "savetex") {   // savetex NAME: a copy of the texture RAM now
+			saved_tex[a[1]] = board.tex_ram;
+		} else if (c == "copytex") {   // copytex NAME PAGE SX SY DX DY W H: a rect of a saved texture RAM into the board's (game state: the texture RAM)
+			const std::vector<uint16_t> &src = saved_tex[a[1]];
+			int pg = int(num(2)), sx = int(num(3)), sy = int(num(4)), dx = int(num(5)), dy = int(num(6)), w = int(num(7)), h = int(num(8));
+			for (int y = 0; y < h; y++)
+				for (int x = 0; x < w; x++)
+					board.tex_ram[size_t(pg * 1024 + dy + y) * 2048 + size_t(dx + x)] = src[size_t(pg * 1024 + sy + y) * 2048 + size_t(sx + x)];
+			board.tex_uploads.push_back({ unsigned(dx), unsigned(pg * 1024 + dy), unsigned(w), unsigned(h) });
+			board.tex_serial++;
+		} else if (c == "retex") {   // retex POLYADDR X0 Y0 X1 Y1: the model's textured polygons placed in the 256x256 tile at X0,Y0 moved to X1,Y1
+			printf("retex: %d polygons moved\n", retex(hex(1), int(num(2)), int(num(3)), int(num(4)), int(num(5))));
+		} else if (c == "retexid") {   // retexid MODELID X0 Y0 X1 Y1: the same for each model under the model id's culling node (the RAM directory 0x1E0A54)
+			std::vector<uint32_t> models;
+			model_addrs(peek(0x1E0A54 + 4 * hex(1), 4), models, 0);
+			int moved = 0;
+			for (uint32_t m : models) moved += retex(m, int(num(2)), int(num(3)), int(num(4)), int(num(5)));
+			printf("retexid %X: %zu models, %d polygons moved\n", hex(1), models.size(), moved);
+		} else if (c == "texdump") {   // texdump PAGE X Y W H PATH: texels, 16-bit little-endian, row by row
+			int pg = int(num(1)), x0 = int(num(2)), y0 = int(num(3)), w = int(num(4)), h = int(num(5));
+			FILE *f = fopen(a[6].c_str(), "wb");
+			for (int y = y0; y < y0 + h; y++) fwrite(&board.tex_ram[size_t(pg * 1024 + y) * 2048 + size_t(x0)], 2, size_t(w), f);
+			fclose(f);
+		} else if (c == "bpoke8") {   // the backup RAM (Model3::backup's index, as vf3run's "b" pokes)
+			if (hex(1) < board.backup.size()) board.backup[hex(1)] = uint8_t(hex(2));
+		} else if (c == "texlog") {
+			board.study_tex_log = a[1] == "on";
+		} else if (c == "midilog") {
+			midi_log = a[1] == "on";
+		} else if (c == "cullwatch") {
+			board.study_cull_watch = hex(1);
+		} else if (c == "rec") {
+			rec_on = a[1] == "on";
+			ensure_rec();
+		} else if (c == "models") {
+			video::Scene sc;
+			builder.build(board, sc);
+			FILE *f = fopen(a[1].c_str(), "w");
+			for (size_t v = 0; v < sc.viewports.size(); v++)
+				for (auto &m : sc.viewports[v].models) {
+					size_t nv = 0;
+					for (auto &me : *m.meshes) nv += me.verts.size();
+					fprintf(f, "%zu %06X %8.0f %8.0f %8.0f v%zu d%d", v, m.addr, m.matrix.m[12], m.matrix.m[13], m.matrix.m[14], nv / 3, m.ndepth);
+					for (int i = 0; i < m.ndepth && i < 8; i++) fprintf(f, " %06X", m.nodes[i]);
+					fprintf(f, " |");
+					for (auto &me : *m.meshes)
+						if (me.textured) fprintf(f, " t%d,%d,%dx%d,p%d", me.x, me.y, me.width, me.height, me.page ^ m.page);
+						else fprintf(f, " c%02X%02X%02X", me.verts[0].colour[0], me.verts[0].colour[1], me.verts[0].colour[2]);
+					fprintf(f, "\n");
+				}
+			fclose(f);
+		} else if (c == "hide") {
+			hide_nodes = hex_list(a[1]);
+		} else if (c == "show") {
+			show_nodes = hex_list(a[1]);
+		} else if (c == "tint") {
+			if (a[1] == "off") tints.clear(); else tints[hex(1)] = hex(2);
+		} else if (c == "focus") {
+			focus_vp = a[1] == "vp";
+			if (focus_vp) a.erase(a.begin() + 1);
+			focus_addr = hex(1);
+			for (int k = 0; k < 3; k++) focus_off[k] = a.size() > 2 + size_t(k) ? float(atof(a[2 + k].c_str())) : 0;
+		} else if (c == "orbit") {
+			if (a[1] == "off") orbit_on = false;
+			else orbit_on = true, orbit_yaw = float(atof(a[1].c_str())), orbit_pitch = float(atof(a[2].c_str())), orbit_dist = float(atof(a[3].c_str()));
+		} else if (c == "shot") {
+			ensure_rec();
+			one_frame(true);
+			video::Scene sc;
+			builder.build(board, sc);
+			filter_scene(sc);
+			raster.resize(video::W, video::H);
+			raster.render(sc, texels_for_pictures());
+			std::vector<uint32_t> below, above, pic(size_t(video::W) * video::H);
+			tiles.aligned(below, above);
+			for (size_t i = 0; i < pic.size(); i++) pic[i] = (below[i] >> 24) ? below[i] : 0xFF000000u;
+			raster.compose(pic.data(), pic.data());
+			if (!orbit_on) for (size_t i = 0; i < pic.size(); i++) if (above[i] >> 24) pic[i] = above[i];
+			write_rgba(a[1] + ".png", pic, video::W, video::H);
+		} else if (c == "pic") {
+			const auto t0 = std::chrono::steady_clock::now();
+			video::Scene sc;
+			builder.build(board, sc);
+			filter_scene(sc);
+			const int k = int(num(2, 1));
+			static video::Raster big;
+			big.resize(video::W * k, video::H * k);
+			big.render(sc, texels_for_pictures());
+			std::vector<uint32_t> o(size_t(big.width()) * big.height(), 0xFF707070u);
+			big.compose(o.data(), o.data());
+			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+			write_rgba(a[1] + ".png", o, big.width(), big.height());
+			printf("pic %s: scene and render %.1f ms\n", a[1].c_str(), ms);
+		} else if (c == "time") {
+			const auto t = std::chrono::steady_clock::now();
+			printf("time %.1f ms (frame %llu)\n", std::chrono::duration<double, std::milli>(t - tlast).count(), (unsigned long long)board.frame);
+			tlast = t;
+		} else if (c == "echo") {
+			printf("%s\n", l.c_str() + 5);
+		} else if (c == "quit") {
+			break;
+		} else {
+			fprintf(stderr, "vf3study: unknown command %s\n", c.c_str());
+		}
+		fflush(stdout);
+	}
+	return 0;
+}

@@ -1043,6 +1043,7 @@ void Model3::r3d_upload(uint32_t header, const uint16_t *data, size_t avail)
 	unsigned page = (header >> 20) & 1;
 	unsigned w = 32u << ((header >> 14) & 7), h = 32u << ((header >> 17) & 7);
 	unsigned type = header >> 24;
+	if (study_tex_log) fprintf(stderr, "tex frame %llu page %u x %u y %u w %u h %u type %u dma %08X\n", (unsigned long long)frame, page, x, y, w, h, type, study_dma_src);   // (study hook)
 	bool sixteen = (header >> 23) & 1, msb = (header >> 22) & 1, lsb = (header >> 21) & 1;
 	if (type > 2)
 		return;
@@ -1080,6 +1081,7 @@ void Model3::r3d_dma_write32(unsigned reg, uint32_t data)
 		// billions ran for minutes: a program in a snapshot can ask either. The game's: short, never into the DMA's
 		// own registers; done as ever)
 		if (dma_running) break;
+		study_dma_src = dma_src;   // (study hook)
 		dma_len = data;
 		dma_running = true;
 		for (uint32_t guard = 0; dma_len && guard < 0x400000; guard++) {
@@ -1341,7 +1343,9 @@ void Model3::write32(uint32_t a, uint32_t d)
 	}
 	switch (a >> 24) {
 	case 0x88: r3d_flush(); break;
-	case 0x8C: cull_lo[(a & 0x3FFFFF) / 4] = bswap32(d); touch(1, a & 0x3FFFFC); break;
+	case 0x8C:
+		if (study_cull_watch && (a & 0x3FFFFF) / 4 == study_cull_watch) fprintf(stderr, "cull store %06X = %08X at PC %08X LR %08X frame %llu\n", (a & 0x3FFFFF) / 4, bswap32(d), cpu.s.pc, cpu.s.lr, (unsigned long long)frame);   // (study hook)
+		cull_lo[(a & 0x3FFFFF) / 4] = bswap32(d); touch(1, a & 0x3FFFFC); break;
 	case 0x8E:
 		if (ping_pong != ping_pong_copy) pending_hi.push_back({ (a & 0xFFFFF) / 4, bswap32(d) });
 		else { cull_hi[(a & 0xFFFFF) / 4] = bswap32(d); touch(2, a & 0xFFFFC); }
