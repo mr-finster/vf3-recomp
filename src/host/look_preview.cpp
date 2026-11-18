@@ -236,12 +236,30 @@ void look_preview::draw()
 		}
 	// (each fighter's parts: their own polygon RAM's models only, the ROM's pieces in their viewports aside; their
 	// heights' 5th and 95th of a hundred, not the extremes)
-	std::vector<float> ys[2];
+	// (the joints, rebuilt each frame in view space, sit at one matrix far from the body: left out by their distance
+	// from the parts' median place)
+	std::vector<float> ys[2], med[2][3];
+	for (size_t v = 0; v < sc.viewports.size(); v++) {
+		if (who[v] == STAGE) continue;
+		const int p = who[v] == P1 ? 0 : 1;
+		for (const video::Model &m : sc.viewports[v].models)
+			if (m.addr < 0x40000) for (int k = 0; k < 3; k++) med[p][k].push_back(m.matrix.m[12 + k]);
+	}
+	float mid[2][3] = {};
+	for (int p = 0; p < 2; p++)
+		for (int k = 0; k < 3; k++)
+			if (!med[p][k].empty()) {
+				std::nth_element(med[p][k].begin(), med[p][k].begin() + long(med[p][k].size() / 2), med[p][k].end());
+				mid[p][k] = med[p][k][med[p][k].size() / 2];
+			}
 	for (size_t v = 0; v < sc.viewports.size(); v++) {
 		if (who[v] == STAGE) continue;
 		const int p = who[v] == P1 ? 0 : 1;
 		for (const video::Model &m : sc.viewports[v].models) {
-			if (m.addr >= 0x40000 || std::fabs(m.matrix.m[12]) < 1) continue;   // (the joints: rebuilt each frame in view space, at a fixed matrix)
+			if (m.addr >= 0x40000) continue;
+			bool far = false;
+			for (int k = 0; k < 3; k++) far = far || std::fabs(m.matrix.m[12 + k] - mid[p][k]) > 4000;
+			if (far) continue;
 			for (int k = 0; k < 3; k++) sum[p][k] += m.matrix.m[12 + k];
 			ys[p].push_back(m.matrix.m[13]);
 			n[p]++;

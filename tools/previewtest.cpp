@@ -38,6 +38,14 @@ int main(int argc, char **argv)
 		shot("yaw" + std::to_string(int(yaw)));
 	}
 	pv.camera(135, 2.8f, 0);
+	if (getenv("DEMO")) {   // (the moves' demonstration: a picture every 15 frames)
+		pv.demo({ { 0, 20 }, { 0x40, 26 }, { 0, 6 }, { 1, 3 }, { 0, 5 }, { 1, 3 }, { 0, 5 }, { 1, 3 }, { 0, 5 }, { 2, 3 }, { 0, 70 } });
+		for (int i = 0; i < 12; i++) {
+			for (int k = 0; k < 15; k++) pv.step();
+			shot("demo" + std::to_string(i));
+		}
+		pv.demo({});
+	}
 	fighter_look::Look c = l;
 	c.clothes = fighter_look::rgb15(0x2040d0);
 	auto t = pv.show(f, c);
