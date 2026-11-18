@@ -316,19 +316,19 @@ menu_page page(Host &h)
 		h.menu.refresh();
 	};
 	// X / Delete on a tile: its place back to the fighter's own (the colour's row as made, the outfit, the moves)
-	auto remove = [&h, put_on, look, show](int t) {
+	auto remove = [&h, put_on, look, send](int t) {
 		if (cat == C_COLOURS) put_on(cat, t / ROW * ROW);
 		else if (cat == C_OUTFIT) put_on(cat, 0);
-		else { look().moves = -1; h.changed(); show(); }
+		else { look().moves = -1; h.changed(); send(look()); }
 	};
 	// The moves turned (Left / Right; A a step on): the fighter's own, then another's whole moveset
-	auto moves_turn = [&h, look, show](int d) {
+	auto moves_turn = [&h, look, send](int d) {
 		looks::Look &l = look();
 		const std::vector<int> v = movesets(fighter());
 		l.moves = int8_t(v[size_t(wrap(moves_index(l, fighter()) + (d ? d : 1), int(v.size())))]);
 		l = looks::normalise(fighter(), l);
 		h.changed();
-		show();
+		send(l);   // (not show(): the cursor stays on the row, so its demonstration goes on, from the start, with these moves)
 	};
 
 	menu_page p{ tr::G_CUSTOMISE, "", {} };

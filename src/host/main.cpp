@@ -6246,31 +6246,33 @@ int main(int argc, char **argv)
 		const bool ff = !stopped && !online.playing() && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
 		int due = 0;
 		int pass_burst = 2;   // (the frames a pass may run, this pass: more when pictures take over a frame's time, below)
+		// the recording's start (VF3_RECORD_REAL: a menu's footage, so from the first pass, the game stopped or not)
+		static const bool rec_real = getenv("VF3_RECORD_REAL") != nullptr;
+		if (!rec.dir.empty() && !rec.on && game_frame >= rec.from && (!stopped || rec_real)) {
+			rec.on = true;
+			rec.from = game_frame;
+			rec.base = frames_run;
+			int ww = 0, wh = 0;
+			SDL_GetCurrentRenderOutputSize(ren, &ww, &wh);
+			rec.w = ww & ~1; rec.h = wh & ~1;
+			// (VF3_RECORD_REAL=1, a menu's footage: each picture timed by the real clock as it comes, 30 a second out)
+			const bool real = rec_real;
+			const std::string cmd = "ffmpeg -loglevel error -y " + std::string(real ? "-use_wallclock_as_timestamps 1 " : "") +
+			                        "-f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
+			                        (real ? std::string(" -i - -fps_mode cfr -r 30 -c:v libx264 -preset veryfast -crf 20")
+			                              : " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset slow -crf 12") +
+			                        " -pix_fmt yuv420p '" + rec.dir + "/video.mp4'";
+			rec.video = popen(cmd.c_str(), "w");
+			rec.wav = fopen((rec.dir + "/sound.wav").c_str(), "wb");
+			if (rec.wav) wav_header();
+			fprintf(stderr, "record: from frame %llu, %dx%d\n", (unsigned long long)rec.from, rec.w, rec.h);
+		}
 		if (stopped) {
 			pace.stopped_s += double(SDL_GetTicksNS() - clock_t) / 1e9;   // (the menu's time isn't the game's)
 			restart_clock_real();
 		}
 		else if (!rec.dir.empty()) {
 			// the recording: before it starts, frames as fast as they go; then 60 pictures a second by the game's clock
-			if (!rec.on && game_frame >= rec.from) {
-				rec.on = true;
-				rec.from = game_frame;
-				rec.base = frames_run;
-				int ww = 0, wh = 0;
-				SDL_GetCurrentRenderOutputSize(ren, &ww, &wh);
-				rec.w = ww & ~1; rec.h = wh & ~1;
-				// (VF3_RECORD_REAL=1, a menu's footage: each picture timed by the real clock as it comes, 30 a second out)
-				const bool real = getenv("VF3_RECORD_REAL") != nullptr;
-				const std::string cmd = "ffmpeg -loglevel error -y " + std::string(real ? "-use_wallclock_as_timestamps 1 " : "") +
-				                        "-f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
-				                        (real ? std::string(" -i - -fps_mode cfr -r 30 -c:v libx264 -preset veryfast -crf 20")
-				                              : " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset slow -crf 12") +
-				                        " -pix_fmt yuv420p '" + rec.dir + "/video.mp4'";
-				rec.video = popen(cmd.c_str(), "w");
-				rec.wav = fopen((rec.dir + "/sound.wav").c_str(), "wb");
-				if (rec.wav) wav_header();
-				fprintf(stderr, "record: from frame %llu, %dx%d\n", (unsigned long long)rec.from, rec.w, rec.h);
-			}
 			if (!rec.on) { due = 8; frame_clock = double(frames_run + due); }
 			else {
 				frame_clock = double(rec.base) + double(rec.n - rec.stopped_n + 1) * FRAME_HZ / double(rec.hz);
