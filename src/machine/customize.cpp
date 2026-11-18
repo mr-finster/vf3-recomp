@@ -130,6 +130,7 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	a.push_back(bc(true, LT, at(), at() + 8));
 	a.push_back(addi(4, 4, -13));                          // r4 = the fighter (the costume less the outfit)
 	a.push_back(mr(8, 4));                                 // r8 = the body's fighter (the spheres')
+	a.push_back(mr(9, 4));                                 // r9 = the voice's
 	a.push_back(lbz(5, 4, 14));                            // r5 = side
 	a.push_back(addis(6, 0, ha(s.playing)));
 	a.push_back(lbz(6, lo(s.playing), 6));                 // the players' bits
@@ -143,6 +144,10 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	a.push_back(lbz(6, lo(custom::ENTRIES) + custom::E_FLAGS, 7));
 	a.push_back(andi_(6, 6, 1));
 	const size_t skip2 = a.size(); a.push_back(0);         // beq skip (no look)
+	a.push_back(lbz(6, lo(custom::ENTRIES) + custom::E_VOICE, 7));
+	a.push_back(cmplwi(6, 13));
+	a.push_back(bc(false, LT, at(), at() + 8));            // (own: the body's)
+	a.push_back(mr(9, 6));
 	a.push_back(lbz(6, lo(custom::ENTRIES) + custom::E_MOVES, 7));
 	a.push_back(cmplwi(6, 13));
 	const size_t skip3 = a.size(); a.push_back(0);         // bge skip (own)
@@ -154,7 +159,7 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	a.push_back(lbz(10, 0x70, 14));
 	a.push_back(addis(10, 10, ha(custom::BODY)));
 	a.push_back(stb(8, lo(custom::BODY), 10));
-	a.push_back(stb(8, lo(custom::VOICE), 10));
+	a.push_back(stb(9, lo(custom::VOICE), 10));
 	// the hit spheres' table, by costume: the body's own fighter's
 	a.push_back(slwi(9, 8, 2));
 	a.push_back(addis(10, 0, ha(s.sphere_table)));
@@ -321,7 +326,7 @@ void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGH
 		put8(board, e + E_FLAGS, uint8_t(1 | (colours ? 2 : 0)));
 		put8(board, e + E_MOVES, l.moves >= 0 && l.moves < fighter_look::FIGHTERS && fighter_look::VF3_CAST[l.moves].moves ? uint8_t(l.moves) : 0xFF);
 		put8(board, e + E_OUTFIT, l.outfit == 0 || l.outfit == 1 ? uint8_t(l.outfit) : 0xFF);
-		put8(board, e + E_VOICE, 0xFF);
+		put8(board, e + E_VOICE, l.voice >= 0 && l.voice < fighter_look::FIGHTERS ? uint8_t(l.voice) : 0xFF);
 		put16(board, e + E_CLOTHES, l.clothes ? uint16_t(0x8000 | fighter_look::to555(l.clothes)) : 0);
 		put16(board, e + E_SKIN, l.skin ? uint16_t(0x8000 | fighter_look::to555(l.skin)) : 0);
 		put16(board, e + E_HAIR, l.hair ? uint16_t(0x8000 | fighter_look::to555(l.hair)) : 0);

@@ -583,8 +583,9 @@ int main(int argc, char **argv)
 					const size_t eq = a[i].find('=');
 					if (eq == std::string::npos) continue;
 					const std::string k = a[i].substr(0, eq);
-					const unsigned long v = strtoul(a[i].c_str() + eq + 1, nullptr, k == "moves" || k == "outfit" ? 10 : 16);
+					const unsigned long v = strtoul(a[i].c_str() + eq + 1, nullptr, k == "moves" || k == "outfit" || k == "voice" ? 10 : 16);
 					if (k == "moves") l.moves = int8_t(v);
+					else if (k == "voice") l.voice = int8_t(v);
 					else if (k == "outfit") l.outfit = int8_t(v);
 					else if (k == "clothes") l.clothes = fighter_look::rgb15(uint32_t(v));
 					else if (k == "skin") l.skin = fighter_look::rgb15(uint32_t(v));
