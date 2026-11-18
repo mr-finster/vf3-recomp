@@ -329,8 +329,12 @@ void look_preview::draw()
 			if (who[v] == (SIDE ? P1 : P2) && !getenv("VF3_PREVIEW_KEEP_P2")) sc.viewports[v].models.clear();
 		// the camera: round player 1's middle (the parts' places: 0.55 of the way up from their lowest), yaw from
 		// their own facing (forward toward player 2), at the distance asked (2.8 their whole height in view)
-		float c[3] = { c1[0], lo[0] + (hi[0] - lo[0]) * 0.46f + m_height * (hi[0] - lo[0]) * 0.5f, c1[2] };
-		float fwd[3] = { c2[0] - c1[0], 0, c2[2] - c1[2] };
+		// (the height and the floor as they were at the round's start, standing: kept through the demonstration, so a kick,
+		// a crouch or a lunge doesn't take the camera nearer and back; across, the camera follows)
+		// (and the facing, toward player 2: a hit opponent knocked away or round doesn't swing the camera round)
+		if (m_since_ready <= 1 || m_span <= 0) m_span = hi[0] - lo[0], m_floor = lo[0], m_fwd[0] = c2[0] - c1[0], m_fwd[1] = c2[2] - c1[2];
+		float c[3] = { c1[0], m_floor + m_span * 0.46f + m_height * m_span * 0.5f, c1[2] };
+		float fwd[3] = { m_fwd[0], 0, m_fwd[1] };
 		const float fl = std::sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
 		if (fl > 1e-3f) fwd[0] /= fl, fwd[2] /= fl;
 		else fwd[0] = 1, fwd[2] = 0;
@@ -343,7 +347,7 @@ void look_preview::draw()
 		// (how far the camera looks right of the game's own, about the view's up: the stage's sky turned with it)
 		turn = std::atan2(-dir[0], dir[2]);
 		have_turn = true;
-		const float height = std::max(500.0f, (hi[0] - lo[0]) * 1.1f);   // (the parts' places' span: about the body's height)
+		const float height = std::max(500.0f, m_span * 1.1f);   // (the parts' places' span: about the body's height)
 		// (a narrower view than the game's, the camera nearer for the same framing: inside a stage's walls, its cage)
 		// (a wider view than the game's, the camera nearer for the same framing: inside a stage's walls, its cage; the
 		// fighter's whole height, about 1.45 times their parts' places' span, 0.8 of the picture's at 2.8)

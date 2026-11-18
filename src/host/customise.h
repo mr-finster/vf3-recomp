@@ -32,6 +32,7 @@ struct Host
 	// frames); none: standing)
 	struct DemoStep { uint8_t in; int frames; };
 	std::function<void(const std::vector<DemoStep> &steps)> demo;
+	std::function<uint64_t()> now;   // (the screen's clock in ns, a recording's own (VF3_RECORD_MENU); none: SDL's)
 };
 
 // The screen (a page to push: menu.push(customise::page(host)))

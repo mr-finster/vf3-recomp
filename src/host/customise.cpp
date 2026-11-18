@@ -364,7 +364,7 @@ menu_page page(Host &h)
 		const int was = last;
 		last = i;
 		hover = i >= TILE && i < TILE + TILES ? i - TILE : -1;
-		hover_since = SDL_GetTicksNS();
+		hover_since = h.now ? h.now() : SDL_GetTicksNS();
 		if (i >= CAT && i < CAT + CATS && i - CAT != cat) {
 			if (was >= TILE && was < TILE + TILES) { h.menu.select_row(CAT + cat); return; }
 			cat = i - CAT;
@@ -480,7 +480,7 @@ menu_page page(Host &h)
 		return false;
 	};
 	p.picture = [&h, look, with, send, exists](SDL_Renderer *r, const SDL_FRect &box) {
-		const uint64_t now = SDL_GetTicksNS();
+		const uint64_t now = h.now ? h.now() : SDL_GetTicksNS();
 		// what's tried on, once the cursor has rested (else the kept look, after the same rest)
 		if (now - hover_since >= SETTLE_NS) {
 			send(hover >= 0 && exists(cat, hover) && cat != C_MOVES ? with(look(), cat, hover) : look());

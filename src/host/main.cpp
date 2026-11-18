@@ -139,7 +139,9 @@
 //                        real one (smooth motion's in-betweens), the window's whole picture to dir/video.mp4 (by
 //                        ffmpeg) and the sound to dir/sound.wav, in step. Use with VF3_HIDDEN and VF3_WINDOW.
 //                        VF3_RECORD_HZ=n: n pictures a second instead (120: a 120 Hz screen's in-betweens);
-//                        VF3_RECORD_REAL=1: each picture timed by the real clock as it comes, 30 a second (a menu's)
+//                        VF3_RECORD_MENU=1: a menu's footage (Game > Customize): from the first pass, a picture each
+//                        pass, the screen's clock, VF3_TEST_STORY_AT's and Customize's preview (one frame a picture)
+//                        the recording's
 //   VF3_GOVERN=1         the governor on (off for players and tests: the settings as set)
 //   VF3_THREADS=N        threads drawing the 3D (default: the cores less 1, 12 at most)
 //   VF3_TEST_LOAD=ms:s   each picture ms longer (by the scale's square, from 1x) for the first s seconds after the
@@ -4112,6 +4114,10 @@ int main(int argc, char **argv)
 	uint64_t preview_seq = 0;
 	std::vector<uint32_t> preview_px;
 	float preview_zoom = 1, preview_pan = 0, preview_side = 0, preview_down = 0;
+	// (VF3_RECORD_MENU with VF3_RECORD, a menu's footage: the screen's clock, the story's and the preview's frames the
+	// recording's own, a picture each pass; set below, where the recording is)
+	const bool rec_menu = getenv("VF3_RECORD") && getenv("VF3_RECORD_MENU");
+	std::function<uint64_t()> rec_menu_ns;
 	auto start_preview = [&] {
 		if (preview || getenv("VF3_TEST_NO_PREVIEW")) return;   // (tests: the screen without its picture)
 		preview = std::make_unique<customise_preview::Preview>();
@@ -4120,6 +4126,7 @@ int main(int argc, char **argv)
 		preview->hold(true);
 	};
 	cu.show = [&](int f, const looks::Look &l) { if (preview) preview->want(f, l); };
+	if (rec_menu) cu.now = [&] { return rec_menu_ns ? rec_menu_ns() : SDL_GetTicksNS(); };
 	cu.demo = [&](const std::vector<customise::Host::DemoStep> &steps) {
 		if (!preview) return;
 		std::vector<customise_preview::Preview::Step> st;
@@ -4165,6 +4172,18 @@ int main(int argc, char **argv)
 		if (const int st = cu.status(); st != preview_said) { preview_said = st; menu.refresh(); }   // (its words: made again)
 		if (!preview) return;
 		preview->hold(false);
+		if (rec_menu) {   // (a recording: the preview in step with its pictures; its boot not in it, a change's wait a
+			// short one, as a quick machine's, then the picture once it's there)
+			static int loading_for = 0;
+			preview->lockstep(true);
+			preview->tick();
+			using PS = customise_preview::Preview::State;
+			for (int i = 0; i < 12000 && !preview_seq && preview->state() != PS::showing && preview->state() != PS::failed; i++) SDL_Delay(10);
+			if (cu.status() == 1 && ++loading_for > 24)
+				for (int i = 0; i < 6000 && cu.status() == 1; i++) SDL_Delay(10);
+			if (cu.status() != 1) loading_for = 0;
+			for (int i = 0; i < 3000 && cu.status() == 2 && preview->latest_seq() == preview_seq; i++) SDL_Delay(1);   // (this tick's picture)
+		}
 		int w = 0, h = 0;
 		if (preview->picture(preview_px, w, h, preview_seq)) {
 			if (!preview_tex || w != preview_w || h != preview_h) {
@@ -5078,6 +5097,7 @@ int main(int argc, char **argv)
 		if (const char *f = getenv("VF3_RECORD_FROM")) rec.from = strtoull(f, nullptr, 10);
 		if (const char *f = getenv("VF3_RECORD_TO")) rec.to = strtoull(f, nullptr, 10);
 		if (const char *f = getenv("VF3_RECORD_HZ")) rec.hz = std::clamp(atoi(f), 1, 240);
+		if (rec_menu) rec_menu_ns = [&] { return rec.n * 1'000'000'000ull / uint64_t(rec.hz); };
 	}
 	auto wav_header = [&] {
 		const uint32_t rate = SOUND_RATE, br = rate * 4, sz = 36 + rec.wav_bytes;
@@ -5969,7 +5989,7 @@ int main(int argc, char **argv)
 				return v;
 			}();
 			for (auto it = acts.begin(); it != acts.end();) {
-				if (SDL_GetTicks() < it->ms) { ++it; continue; }
+				if ((rec_menu_ns ? rec_menu_ns() / 1'000'000 : SDL_GetTicks()) < it->ms) { ++it; continue; }
 				const std::string &w = it->what;
 				if (w == "open") { if (menu.is_open()) menu.close(); menu.open(main_page()); menu.select_row(online_row()); menu.push(online_page()); }
 				else if (w == "close") { if (menu.is_open()) menu.close(); }
@@ -6246,21 +6266,16 @@ int main(int argc, char **argv)
 		const bool ff = !stopped && !online.playing() && SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB];
 		int due = 0;
 		int pass_burst = 2;   // (the frames a pass may run, this pass: more when pictures take over a frame's time, below)
-		// the recording's start (VF3_RECORD_REAL: a menu's footage, so from the first pass, the game stopped or not)
-		static const bool rec_real = getenv("VF3_RECORD_REAL") != nullptr;
-		if (!rec.dir.empty() && !rec.on && game_frame >= rec.from && (!stopped || rec_real)) {
+		// the recording's start (VF3_RECORD_MENU: a menu's footage, so from the first pass, the game stopped or not)
+		if (!rec.dir.empty() && !rec.on && game_frame >= rec.from && (!stopped || rec_menu)) {
 			rec.on = true;
 			rec.from = game_frame;
 			rec.base = frames_run;
 			int ww = 0, wh = 0;
 			SDL_GetCurrentRenderOutputSize(ren, &ww, &wh);
 			rec.w = ww & ~1; rec.h = wh & ~1;
-			// (VF3_RECORD_REAL=1, a menu's footage: each picture timed by the real clock as it comes, 30 a second out)
-			const bool real = rec_real;
-			const std::string cmd = "ffmpeg -loglevel error -y " + std::string(real ? "-use_wallclock_as_timestamps 1 " : "") +
-			                        "-f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
-			                        (real ? std::string(" -i - -fps_mode cfr -r 30 -c:v libx264 -preset veryfast -crf 20")
-			                              : " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset slow -crf 12") +
+			const std::string cmd = "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
+			                        " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset " + (rec_menu ? "veryfast -crf 18" : "slow -crf 12") +
 			                        " -pix_fmt yuv420p '" + rec.dir + "/video.mp4'";
 			rec.video = popen(cmd.c_str(), "w");
 			rec.wav = fopen((rec.dir + "/sound.wav").c_str(), "wb");

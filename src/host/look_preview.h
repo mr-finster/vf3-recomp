@@ -78,6 +78,7 @@ private:
 	std::vector<Step> m_demo;
 	size_t m_demo_at = 0;
 	int m_demo_left = 0, m_since_ready = 0;
+	float m_span = 0, m_floor = 0, m_fwd[2] = { 1, 0 };   // (at the round's start: the fighter's parts' height, lowest place, facing)
 	bool m_showroom = false;   // (the round's start loaded: the demo's inputs given, the rest let go)
 	void frame(bool draw);
 	bool boot();

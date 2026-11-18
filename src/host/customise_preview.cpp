@@ -28,6 +28,8 @@ struct Preview::Impl
 	int w = 0, h = 0;
 	uint64_t seq = 0;
 	double change_ms = 0;
+	bool lock_on = false;   // (a recording: in step with the host's pictures, ticks under mx)
+	uint64_t ticks_given = 0, ticks_used = 0;
 };
 
 Preview::Preview() : d(std::make_unique<Impl>()) {}
@@ -172,14 +174,51 @@ void Preview::run()
 			next = clock_::now();
 			continue;
 		}
-		// the showroom's next frame, at the arcade's pace (57.5 a second)
-		next += std::chrono::microseconds(17391);
-		const auto now = clock_::now();
-		if (next > now) std::this_thread::sleep_until(next);
-		else if (now - next > std::chrono::milliseconds(100)) next = now;
+		// the showroom's next frame, at the arcade's pace (57.5 a second); a recording's: one a tick of the host's
+		bool locked = false;
+		{
+			std::unique_lock<std::mutex> lk(d->mx);
+			if (d->lock_on) {
+				locked = true;
+				d->cv.wait(lk, [&] { return d->quit || d->gen != g || d->demo_gen != dg || d->ticks_given > d->ticks_used; });
+				if (d->quit) return;
+				if (d->gen != g || d->demo_gen != dg) continue;
+				d->ticks_used++;
+			}
+		}
+		if (!locked) {
+			next += std::chrono::microseconds(17391);
+			const auto now = clock_::now();
+			if (next > now) std::this_thread::sleep_until(next);
+			else if (now - next > std::chrono::milliseconds(100)) next = now;
+		}
 		pv->step();
 		publish();
 	}
+}
+
+void Preview::lockstep(bool on)
+{
+	{
+		std::lock_guard<std::mutex> lk(d->mx);
+		d->lock_on = on;
+	}
+	d->cv.notify_all();
+}
+
+void Preview::tick()
+{
+	{
+		std::lock_guard<std::mutex> lk(d->mx);
+		d->ticks_given = std::max(d->ticks_given, d->ticks_used) + 1;
+	}
+	d->cv.notify_all();
+}
+
+uint64_t Preview::latest_seq() const
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	return d->seq;
 }
 
 } // namespace customise_preview

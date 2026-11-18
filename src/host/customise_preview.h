@@ -38,6 +38,11 @@ public:
 	bool picture(std::vector<uint32_t> &px, int &w, int &h, uint64_t &seq);
 	// Held, it stops between pictures (the screen not shown)
 	void hold(bool on);
+	// A recording's (VF3_RECORD_MENU): a picture each tick() of the host's, the showroom's frames in step with the
+	// host's pictures (the recording's own time), not the clock's; the newest picture's number (picture()'s seq)
+	void lockstep(bool on);
+	void tick();
+	uint64_t latest_seq() const;
 	enum class State { off, booting, loading, showing, failed };
 	State state() const { return state_.load(); }
 	double last_change_ms() const;   // (tests)
