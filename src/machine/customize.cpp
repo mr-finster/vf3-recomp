@@ -1121,6 +1121,7 @@ struct Head
 	bool assembly_in_b = false;
 	std::vector<uint16_t> extra;   // (list B's pieces under its assembly's nodes: HEAD_EXTRA)
 	std::vector<uint16_t> eyes_a, eyes_b;   // (the eyes' tables' models not in seg, from list A or B: Taka-Arashi's before his mesh)
+	std::vector<uint16_t> faces;            // (the record's other faces, the expressions: list B's or none's, drawn as the face changes)
 	uint32_t rec = 0;
 };
 Head head_of(const Model3 &b, const Sites &s, int c)
@@ -1147,6 +1148,11 @@ Head head_of(const Model3 &b, const Sites &s, int c)
 		if (std::find(A.begin(), A.end(), id) != A.end()) { if (std::find(h.eyes_a.begin(), h.eyes_a.end(), id) == h.eyes_a.end()) h.eyes_a.push_back(id); }
 		else if (std::find(B.begin(), B.end(), id) != B.end()) { if (std::find(h.eyes_b.begin(), h.eyes_b.end(), id) == h.eyes_b.end()) h.eyes_b.push_back(id); }
 	}
+	for (uint32_t o = 0x2C; o < 0x36; o += 2) {
+		const uint16_t id = rom16(b, h.rec + o);
+		if (!id || id == 0xFFFF || std::find(h.seg.begin(), h.seg.end(), id) != h.seg.end()) continue;
+		if (std::find(h.faces.begin(), h.faces.end(), id) == h.faces.end()) h.faces.push_back(id);
+	}
 	if (!h.assembly_in_b && std::find(h.seg.begin(), h.seg.end(), h.assembly) == h.seg.end()) return h;
 	h.ok = true;
 	return h;
@@ -1158,7 +1164,78 @@ std::vector<uint16_t> head_models(const Head &h)
 	v.insert(v.end(), h.extra.begin(), h.extra.end());
 	v.insert(v.end(), h.eyes_a.begin(), h.eyes_a.end());
 	v.insert(v.end(), h.eyes_b.begin(), h.eyes_b.end());
+	v.insert(v.end(), h.faces.begin(), h.faces.end());
 	return v;
+}
+
+unsigned logical_y(unsigned y) { return (y & 255) | ((y >> 9) & 1) << 8; }
+
+// A costume's pieces its own code draws by its head (list A's, outside the head's run: Kage's hood band and tails, Lau's
+// queue, Jeffry's headband tails; and the joints' list's four extra pieces): those whose textures are all in the places
+// the head's are in. Under another's head they're emptied (the body's code draws them still); a head can't take them
+// along (another body's code doesn't draw them)
+std::vector<uint16_t> head_pieces(const Model3 &b, const Sites &s, int c)
+{
+	std::vector<uint16_t> v;
+	const Head h = head_of(b, s, c);
+	if (!h.ok) return v;
+	auto places = [&](uint16_t id) {
+		std::vector<uint32_t> w;
+		uint32_t m = 0;
+		if (!rom_model(b, id, w)) return m;
+		each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+			const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+			for (unsigned yy = y >> 8; yy <= (y + th - 1) >> 8 && yy < 2; yy++)
+				for (unsigned xx = x >> 8; xx <= (x + tw - 1) >> 8 && xx < 8; xx++) m |= 1u << (yy * 8 + xx);
+		});
+		return m;
+	};
+	uint32_t head = 0;
+	for (uint16_t id : h.seg) head |= places(id);
+	const uint32_t rec = b.peek32(s.costume_table + 4 * uint32_t(c)), parts = b.peek32(rec), joints = b.peek32(rec + 0x24);
+	std::vector<uint16_t> skip(h.seg);
+	for (uint32_t k = 0; k < 19; k++) skip.push_back(uint16_t(b.peek32(parts + 4 * k)));
+	for (uint32_t k = 0; k < 20 && joints; k++) skip.push_back(uint16_t(b.peek32(joints + 4 * k)));
+	for (uint16_t id : h.eyes_a) skip.push_back(id);
+	for (uint16_t id : rom_list(b, s.list_a, c)) {
+		if (std::find(skip.begin(), skip.end(), id) != skip.end()) continue;
+		const uint32_t m = places(id);
+		if (m && !(m & ~head)) v.push_back(id);
+	}
+	return v;
+}
+
+// A model's polygons textured from the given places (bit p: logical place p) emptied, the rest kept; false (nothing
+// done) when none is, or when a kept polygon shares a vertex with an emptied one
+bool empty_polys(std::vector<uint32_t> &w, uint32_t places)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	std::vector<std::pair<size_t, int>> cut;   // (a polygon's first fresh vertex, how many)
+	bool prev = false, any = false;
+	for (size_t i = 0; i + 7 <= w.size();) {
+		const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h3 = __builtin_bswap32(w[i + 3]);
+		const uint32_t h4 = __builtin_bswap32(w[i + 4]), h5 = __builtin_bswap32(w[i + 5]), h6 = __builtin_bswap32(w[i + 6]);
+		if (h6 == 0) break;
+		const int count = (h0 & 0x40) ? 4 : 3, shared = SHARED[h0 & 0xF], fresh = count - shared;
+		bool mine = false;
+		if ((h6 & 0x400) && (h4 >> 6 & 1)) {
+			const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+			mine = true;
+			for (unsigned yy = y >> 8; yy <= (y + th - 1) >> 8; yy++)
+				for (unsigned xx = x >> 8; xx <= (x + tw - 1) >> 8; xx++)
+					if (yy > 1 || xx > 7 || !(places >> (yy * 8 + xx) & 1)) mine = false;
+		}
+		if (shared && prev != mine) return false;   // (a strip across the two: left whole)
+		if (mine) { cut.push_back({ i + 7, fresh }); any = true; }
+		prev = mine;
+		if (h1 & 4) break;
+		i += 7 + size_t(fresh) * 4;
+	}
+	if (!any) return false;
+	for (const auto &[at, n] : cut)
+		for (int v = 0; v < n; v++)
+			for (int k = 0; k < 3; k++) if (at + size_t(v) * 4 + size_t(k) < w.size()) w[at + size_t(v) * 4 + size_t(k)] = 0;
+	return true;
 }
 
 // Where a costume's textures are: its "places" (256 x 256 tiles, a side's 12: 0-7 the first band's x 0-7, 8-11 the
@@ -1176,7 +1253,6 @@ Places places_of(const Model3 &b, const Sites &s, int c)
 	while (p.body_n < 12 && b.peek32(0xFF900800 + 4 * (idx + uint32_t(p.body_n))) != 0xFFFFFFFF) p.body_n++;
 	return p;
 }
-unsigned logical_y(unsigned y) { return (y & 255) | ((y >> 9) & 1) << 8; }
 int place_at(unsigned lx, unsigned ly) { return ly < 256 ? int(lx >> 8) : (lx < 1024 ? 8 + int(lx >> 8) : -1); }
 
 // A look's parts from other costumes on a body: its head (head_of), its upper body (the chest, the arms and hands: the
@@ -1290,11 +1366,40 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 				for (unsigned cx = x / 32; cx < (x + tw + 31) / 32 && cx < CW; cx++) grid[cy * CW + cx] = 1;
 		});
 	};
+	// (under another head: the body's head pieces its code draws are emptied, and its chest's polygons from its head set,
+	// so their texels are free)
+	std::vector<uint16_t> emptied;
+	uint32_t chest = 0xFFFFFFFF, head_set = 0;
+	if (d.head >= 0) {
+		emptied = HEAD_CHAINS[body];
+		for (uint16_t id : head_pieces(b, s, body)) emptied.push_back(id);
+		if (d.upper < 0) {
+			chest = b.peek32(b.peek32(b.peek32(s.costume_table + 4 * uint32_t(body))) + 8);
+			for (int p = 1; p <= pb.head_n && p < 12; p++) head_set |= 1u << p;
+			std::vector<uint32_t> w;
+			if (chest == 0xFFFFFFFF || !rom_model(b, uint16_t(chest), w) || !empty_polys(w, head_set)) chest = 0xFFFFFFFF;
+		}
+	}
 	for (uint32_t list : { s.list_a, s.list_b })
-		for (uint16_t id : rom_list(b, list, body))
-			if (std::find(gone.begin(), gone.end(), id) == gone.end()) {
-			mark(id, used);
+		for (uint16_t id : rom_list(b, list, body)) {
+			if (std::find(gone.begin(), gone.end(), id) != gone.end() || std::find(emptied.begin(), emptied.end(), id) != emptied.end()) continue;
+			if (chest != 0xFFFFFFFF && id == uint16_t(chest)) {
+				std::vector<uint32_t> w;
+				if (!rom_model(b, id, w)) continue;
+				each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+					const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+					bool head = true;
+					for (unsigned yy = y >> 8; yy <= (y + th - 1) >> 8; yy++)
+						for (unsigned xx = x >> 8; xx <= (x + tw - 1) >> 8; xx++)
+							if (yy > 1 || xx > 7 || !(head_set >> (yy * 8 + xx) & 1)) head = false;
+					if (head) return;
+					for (unsigned cy = y / 32; cy < (y + th + 31) / 32 && cy < CH; cy++)
+						for (unsigned cx = x / 32; cx < (x + tw + 31) / 32 && cx < CW; cx++) used[cy * CW + cx] = 1;
+				});
+				continue;
 			}
+			mark(id, used);
+		}
 	// each donor's islands: its textures' places, those that overlap joined (each moved whole, so a texture's place stays
 	// in one)
 	for (const auto &[donor, models] : donor_models(b, s, body, d)) {
@@ -1368,6 +1473,24 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			}
 			pl.why = "no room for its textures on this body";
 			return pl;
+		}
+	}
+	// a head's faces (its face and its expressions') must keep their places: the game copies an expression over the face
+	// from the ROM itself, as it is
+	if (d.head >= 0) {
+		const Head hd = head_of(b, s, d.head);
+		std::vector<uint16_t> faces = hd.faces;
+		faces.push_back(rom16(b, hd.rec + 0x2C));
+		for (uint16_t id : faces) {
+			std::vector<uint32_t> w;
+			if (!rom_model(b, id, w)) continue;
+			bool moved = false;
+			each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t) {
+				const unsigned cx = tex_x(h4, h5) / 32, cy = logical_y(tex_y(h5)) / 32;
+				for (const Island &is : pl.islands)
+					if (is.donor == d.head && cx >= is.x && cx < is.x + is.w && cy >= is.y && cy < is.y + is.h && is.cells[(cy - is.y) * is.w + cx - is.x] && (is.nx != is.x || is.ny != is.y)) moved = true;
+			});
+			if (moved) { pl.why = "its face can't keep its place on this body"; return pl; }
 		}
 	}
 	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
@@ -1563,6 +1686,15 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 			if (std::find(hb.extra.begin(), hb.extra.end(), id) != hb.extra.end()) continue;   // (under its own assembly: gone with it)
 			b2.push_back(id);
 		}
+		// (the expressions' faces: the body's out, the head's in, as its lists had them)
+		auto has = [](const std::vector<uint16_t> &l, uint16_t id) { return std::find(l.begin(), l.end(), id) != l.end(); };
+		b2.erase(std::remove_if(b2.begin(), b2.end(), [&](uint16_t id) { return has(hb.faces, id); }), b2.end());
+		a2.erase(std::remove_if(a2.begin(), a2.end(), [&](uint16_t id) { return has(hb.faces, id) && !has(hd.seg, id); }), a2.end());
+		const std::vector<uint16_t> DA = rom_list(b, s.list_a, d.head), DB = rom_list(b, s.list_b, d.head);
+		for (uint16_t id : hd.faces) {
+			if (has(DB, id) && !has(b2, id)) b2.push_back(id);
+			else if (has(DA, id) && !has(a2, id)) a2.push_back(id);
+		}
 		if (!hb.assembly_in_b && hd.assembly_in_b) b2.push_back(hd.assembly);
 		for (uint16_t id : hd.extra) b2.push_back(id);
 		for (uint16_t id : hd.eyes_b) if (std::find(b2.begin(), b2.end(), id) == b2.end()) b2.push_back(id);
@@ -1666,10 +1798,31 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 				for (uint16_t id : part_models(board, s, D, upper)) copy(id, id, D, false);
 				for (const auto &[bi, di] : joint_swaps(board, s, B, D, upper)) copy(bi, di, D, true);
 			}
-			// the body's own pieces on its head bone (its code draws them) under another head: emptied
-			if (d.head >= 0)
-				for (uint16_t id : HEAD_CHAINS[B]) {
-					if (std::find(cm.bl.begin(), cm.bl.end(), id) == cm.bl.end()) continue;
+			// the body's own pieces on its head bone (its code draws them: list B's chains, list A's hood and queue pieces)
+			// under another head: emptied
+			std::vector<uint16_t> pieces;
+			if (d.head >= 0) {
+				pieces = HEAD_CHAINS[B];
+				for (uint16_t id : head_pieces(board, s, B)) pieces.push_back(id);
+			}
+			// and the body's chest's polygons textured from its head set (Kage's hood over the mouth, a neck): under another
+			// head they'd reach over it
+			if (d.head >= 0 && d.upper < 0) {
+				const uint32_t chest = cm.parts[2];
+				const Places pb = places_of(board, s, B);
+				uint32_t head_set = 0;
+				for (int p = 1; p <= pb.head_n && p < 12; p++) head_set |= 1u << (p < 8 ? p : 8 + (p - 8));
+				std::vector<uint32_t> w;
+				if (chest != 0xFFFFFFFF && uint16_t(chest) != 0xFFFF && head_set && rom_model(board, uint16_t(chest), w) && empty_polys(w, head_set) &&
+				    mod + 4 * uint32_t(w.size()) <= mod_end && std::none_of(all.begin(), all.end(), [&](const Copy &cp) { return cp.id == uint16_t(chest); })) {
+					for (size_t k = 0; k < w.size(); k++) ram_put32(board, mod + 4 * uint32_t(k), w[k]);
+					all.push_back({ uint16_t(chest), uint32_t(w.size()), mod });
+					mod += 4 * uint32_t(w.size());
+				}
+			}
+			for (uint16_t id : pieces) {
+					if (std::find(cm.bl.begin(), cm.bl.end(), id) == cm.bl.end() && std::find(cm.a.begin(), cm.a.end(), id) == cm.a.end()) continue;
+					if (std::any_of(all.begin(), all.end(), [&](const Copy &cp) { return cp.id == id; })) continue;
 					std::vector<uint32_t> w;
 					if (!rom_model(board, id, w) || mod + 4 * uint32_t(w.size()) > mod_end) continue;
 					empty_model(w);
@@ -1677,6 +1830,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 					all.push_back({ id, uint32_t(w.size()), mod });
 					mod += 4 * uint32_t(w.size());
 				}
+			if (getenv("VF3_PLAN_DEBUG")) { fprintf(stderr, "block %d:", B); for (const Copy &cp : all) fprintf(stderr, " %X", cp.id); fprintf(stderr, "\n"); }
 			if (!fits) continue;
 			// the block (8 words), the record (0x40), its part list (19 words), skeleton (51), +0x38 list (26), hands'
 			// poses (62 halfwords), lists A and B, the models
