@@ -1823,6 +1823,92 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 			for (unsigned y = is.y; y < is.y + is.h; y += 32)
 				for (unsigned x = is.x; x < is.x + is.w; x += 32) if (is.has(x, y)) source(is.donor, place_at(x, y));
 		for (unsigned y = 0; y < 256; y++) memcpy(&b.tex_ram[size_t(sy + y) * 2048 + sx], &keep[y * 256], 512);
+		// the look's colours on the borrowed parts too, as on the fighter's own (recolour_upload's rule): each texel by its
+		// group in the donor's own places (its skin, its hair; its clothes by its own main colour; the rest, eyes, lips,
+		// paint, as they are), shaded against the side's reference shades
+		const uint32_t e = ENTRIES + uint32_t(sd * 16 + c % 13) * ENTRY, st = REFS + 16 * uint32_t(sd);
+		bool want[3] = {};
+		Rgb to[3] = {};
+		float refs[3] = { 1, 1, 1 };
+		const bool colours = (ram8(b, s->playing) >> sd & 1) && (ram8(b, e + E_FLAGS) & 3) == 3 && ram8(b, st + 12) && ram8(b, st) == c + 1;
+		for (int k = 0; k < 3 && colours; k++) {
+			const uint32_t a = e + E_CLOTHES + 2 * uint32_t(k);
+			const uint16_t v = uint16_t(ram8(b, a) << 8 | ram8(b, a + 1));
+			want[k] = v & 0x8000;
+			to[k] = texel_rgb(v);
+			refs[k] = std::max(0.05f, float(ram8(b, st + 2 + 2 * uint32_t(k)) << 8 | ram8(b, st + 3 + 2 * uint32_t(k))) / 65535);
+		}
+		std::map<int, std::vector<uint8_t>> groups;   // (a donor's groups over the logical places, 2048 x 512)
+		std::map<int, int> doms;                      // (and its clothes' main colour)
+		auto group_at = [&](int donor, unsigned lx, unsigned ly) -> uint8_t {
+			std::vector<uint8_t> &g = groups[donor];
+			if (g.empty()) {
+				g.assign(2048 * 512, G_NONE);
+				for (const Rect &r : costume_rects(b, *s, donor)) {
+					const unsigned y0 = logical_y(r.y);
+					for (unsigned y = y0; y < y0 + r.h && y < 512; y++)
+						for (unsigned x = r.x; x < unsigned(r.x + r.w) && x < 2048; x++) g[size_t(y) * 2048 + x] = r.group;
+				}
+			}
+			return g[size_t(ly) * 2048 + lx];
+		};
+		auto texel_at = [&](int donor, unsigned lx, unsigned ly) -> uint16_t {
+			const int sp = place_at(lx, ly);
+			if (sp < 0) return 0;
+			const std::vector<uint16_t> &t = src[donor * 16 + sp];
+			return t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
+		};
+		auto dom_of = [&](int donor) {
+			auto it = doms.find(donor);
+			if (it != doms.end()) return it->second;
+			int bins[12] = {}, grey = 0, total = 0;
+			float hsum[12] = {};
+			for (const Island &is : pl.islands) {
+				if (is.donor != donor) continue;
+				for (unsigned y = 0; y < is.h; y++)
+					for (unsigned x = 0; x < is.w; x++) {
+						if (!is.cells[y / 32 * (is.w / 32) + x / 32] || group_at(donor, is.x + x, is.y + y) != G_BODY) continue;
+						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
+						if (skin_like(col)) continue;
+						const Hsv k = hsv(col);
+						if (k.v < 0.12f) continue;
+						total++;
+						if (k.s < 0.2f) { grey++; continue; }
+						const int bin = int(k.h / 30) % 12;
+						bins[bin]++, hsum[bin] += k.h;
+					}
+			}
+			int best = 0;
+			for (int i = 1; i < 12; i++) if (bins[i] > bins[best]) best = i;
+			return doms[donor] = !total || grey >= bins[best] ? ACHROMATIC : int(std::lround(hsum[best] / float(bins[best])));
+		};
+		// (and its own reference shades, as the body's are its own: a borrowed head's average skin turns to the look's skin
+		// colour as the body's average skin does, whatever their own tones)
+		std::map<int, std::array<float, 3>> drefs;
+		auto refs_of = [&](int donor) -> const std::array<float, 3> & {
+			auto it = drefs.find(donor);
+			if (it != drefs.end()) return it->second;
+			float sum[3] = {};
+			int count[3] = {};
+			const int dom = dom_of(donor);
+			for (const Island &is : pl.islands) {
+				if (is.donor != donor) continue;
+				for (unsigned y = 0; y < is.h; y++)
+					for (unsigned x = 0; x < is.w; x++) {
+						if (!is.cells[y / 32 * (is.w / 32) + x / 32]) continue;
+						const uint8_t g = group_at(donor, is.x + x, is.y + y);
+						if (g == G_NONE) continue;
+						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
+						Class k = class_of(g, col);
+						if (k == K_CLOTHES && !main_colour(col, dom)) k = K_NONE;
+						if (k == K_NONE) continue;
+						sum[k] += luma(col), count[k]++;
+					}
+			}
+			std::array<float, 3> r;
+			for (int k = 0; k < 3; k++) r[size_t(k)] = count[k] >= 64 ? std::max(0.05f, sum[k] / float(count[k])) : refs[k];
+			return drefs[donor] = r;
+		};
 		// the islands into their places (the side's row), then each tile touched its levels below made again
 		bool touched[12] = {};
 		for (const Island &is : pl.islands)
@@ -1833,7 +1919,16 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 					const int sp = place_at(lx, ly), dp = place_at(nx, ny);
 					if (sp < 0 || dp < 0) continue;
 					const std::vector<uint16_t> &t = src[is.donor * 16 + sp];
-					const uint16_t texel = t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
+					uint16_t texel = t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
+					if (want[0] || want[1] || want[2]) {
+						const uint8_t g = group_at(is.donor, lx, ly);
+						if (g != G_NONE) {
+							const Rgb col = texel_rgb(texel);
+							Class k = class_of(g, col);
+							if (k == K_CLOTHES && !main_colour(col, dom_of(is.donor))) k = K_NONE;
+							if (k != K_NONE && want[k]) texel = tint(texel, to[k], luma(col) / refs_of(is.donor)[size_t(k)]);
+						}
+					}
 					const unsigned ry = 1024 + (ny & 255) + (ny >> 8) * 512 + row * 256;
 					b.tex_ram[size_t(ry) * 2048 + nx] = texel;
 					touched[dp] = true;
