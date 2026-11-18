@@ -1,5 +1,6 @@
 // The Model 3 Step 1.0 board. See model3.h.
 #include "model3.h"
+#include "customize.h"
 #include "romset.h"
 #include <cstring>
 #include <ctime>
@@ -404,6 +405,8 @@ bool Model3::load(const std::string &zip, std::string &error)
 void Model3::reset()
 {
 	std::fill(ram.begin(), ram.end(), 0);
+	if (!custom_ram.empty() && ram.size() >= custom::RAM_AT + custom_ram.size())   // (Customize's looks: customize.h's table)
+		memcpy(&ram[custom::RAM_AT], custom_ram.data(), custom_ram.size());
 	set_crom_bank(0xFF);
 	input_bank = serial1 = serial2 = adc_channel = 0;
 	midi_ctrl = 0;

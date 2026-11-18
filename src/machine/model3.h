@@ -200,6 +200,15 @@ public:
 	// state; off, nothing (the game as ever). (Switch 3 too, 0x04, would add the CPU's time per task: a screenful.)
 	bool debug_mode = false;
 	static constexpr uint8_t DEBUG_DIPS = 0x40;
+	// Game > Customize (src/machine/customize.cpp): the patches that put players' looks on their fighters (the record
+	// fill takes the moves' fighter from the looks' table in RAM, the hit spheres follow the body), in the fixed CROM the
+	// boot copies from and, `live`, in the program running in RAM too (then the recompiled code must be made again:
+	// the host's program_changed). Each word checked first; on: how many changed (0: not the program known, nothing
+	// changed). Off: put back (and the looks' RAM cleared). The looks themselves: custom::write_looks
+	int set_customize(bool on, bool live = false);
+	bool customize_on() const { return !custom_words.empty(); }
+	std::vector<std::pair<size_t, uint32_t>> custom_words;   // what set_customize replaced (the program's word addresses)
+	std::vector<uint8_t> custom_ram;   // the looks' table (custom::RAM_AT on) as written: a reset puts it back (empty: off)
 	bool dural_on() const { return !dural_words.empty(); }
 	bool dural_offline = false;   // the offline patches are among dural_words
 	bool dural_legacy = false;    // v0.1.16-alpha's set

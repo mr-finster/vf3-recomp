@@ -23,6 +23,7 @@
 //   time                  the time since the last time
 #include "../src/machine/model3.h"
 #include "../src/machine/romset.h"
+#include "../src/machine/customize.h"
 #include "../src/rec/ppc_rec.h"
 #include "../src/host/png.h"
 #include "../src/video/tilegen.h"
@@ -377,6 +378,7 @@ int main(int argc, char **argv)
 			auto it = states.find(a[1]);
 			if (it == states.end() || !board.load_state(it->second.data(), it->second.size())) { fprintf(stderr, "can't load %s\n", a[1].c_str()); return 1; }
 			held.clear();
+			if (board.customize_on()) board.set_customize(true, true);   // (a state from before the patches: its program patched again)
 			ensure_rec();
 		} else if (c == "poke8" || c == "poke16" || c == "poke32") {
 			poke(hex(1), uint32_t(strtoul(a[2].c_str(), nullptr, 16)), c == "poke8" ? 1 : c == "poke16" ? 2 : 4);
@@ -539,6 +541,32 @@ int main(int argc, char **argv)
 			tlast = t;
 		} else if (c == "echo") {
 			printf("%s\n", l.c_str() + 5);
+		} else if (c == "custom") {   // custom on|off: Customize's patches, live (the program in RAM and the CROM); the recompiled code made again
+			const int n = board.set_customize(a.size() > 1 && a[1] == "on", true);
+			printf("custom %s: %d words\n", a.size() > 1 ? a[1].c_str() : "?", n);
+			rec_built = false;
+			if (rec_on) ensure_rec();
+		} else if (c == "look") {   // look SIDE FIGHTER [moves=N] [outfit=N] [clothes=RRGGBB] [skin=RRGGBB] [hair=RRGGBB]: that side's look for the fighter (others kept)
+			static fighter_look::Look L[2][fighter_look::FIGHTERS];
+			const int side = int(num(1)) & 1, f = int(num(2));
+			if (f >= 0 && f < fighter_look::FIGHTERS) {
+				fighter_look::Look l;
+				for (size_t i = 3; i < a.size(); i++) {
+					const size_t eq = a[i].find('=');
+					if (eq == std::string::npos) continue;
+					const std::string k = a[i].substr(0, eq);
+					const unsigned long v = strtoul(a[i].c_str() + eq + 1, nullptr, k == "moves" || k == "outfit" ? 10 : 16);
+					if (k == "moves") l.moves = int8_t(v);
+					else if (k == "outfit") l.outfit = int8_t(v);
+					else if (k == "clothes") l.clothes = fighter_look::rgb15(uint32_t(v));
+					else if (k == "skin") l.skin = fighter_look::rgb15(uint32_t(v));
+					else if (k == "hair") l.hair = fighter_look::rgb15(uint32_t(v));
+				}
+				L[side][f] = l;
+			}
+			m3::custom::write_looks(board, side, L[side]);
+		} else if (c == "noloks" || c == "nolooks") {
+			m3::custom::clear_looks(board);
 		} else if (c == "quit") {
 			break;
 		} else {
