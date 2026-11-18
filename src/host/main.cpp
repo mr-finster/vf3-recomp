@@ -2292,6 +2292,11 @@ int main(int argc, char **argv)
 	// a GPU drawing wrongly kept)
 	static const tr::text RETRY = tr::CPU_TODO_RETRY;
 	bool gpu_crashed = false;   // (the last start closed while starting the GPU: the menu's row says so until a choice there)
+	// No SDL_GPU here at all (SDL_GPU has Vulkan, Direct3D 12 and Metal, no OpenGL): an older board or a computer without a
+	// Vulkan driver (a Raspberry Pi 3, Mali-400, Mali Midgard; Linux on an old card). SDL's usual renderer (OpenGL or
+	// OpenGL ES there) shows the picture and the CPU draws the 3D, as before; said as it is, not "update the driver", the
+	// 3D renderer's row says so, and the render scale the game picks itself is 1x (the CPU's 3D at 2x is 4 times the work).
+	bool no_gpu_here = false;
 	bool gpu_rearmed = false;   // (a choice there since: the GPU tried from the next start)
 	auto on_cpu_because = [&](tr::text why, tr::text what_to_do) {
 		if (cpu_why.empty() && !getenv("SDL_RENDER_DRIVER")) { cpu_why_line = why; cpu_todo = what_to_do; cpu_why = cpu_why_line.en(); cpu_why_new = true; }
@@ -2449,7 +2454,17 @@ int main(int argc, char **argv)
 				}
 			}
 			marker_live = marker; marker_until = SDL_GetTicks() + 15000;
-			if (!ren) { fprintf(stderr, "SDL's gpu renderer: %s (SDL's usual renderer, the CPU's 3D)\n", SDL_GetError()); on_cpu_because(tr::CPU_WHY_RENDERER, UPDATE); }
+			if (!ren) {
+				fprintf(stderr, "SDL's gpu renderer: %s (SDL's usual renderer, the CPU's 3D)\n", SDL_GetError());
+				// (any SDL_GPU backend here at all? None: no Vulkan driver (Direct3D 12 and Metal aside), so nothing to update or retry)
+				no_gpu_here = !SDL_GPUSupportsShaderFormats(SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_MSL, nullptr);
+				if (no_gpu_here) fprintf(stderr, "SDL_GPU: no backend here (no Vulkan driver): SDL's usual renderer shows the picture, the CPU draws the 3D\n");
+#if !defined(_WIN32) && !defined(__APPLE__)
+				if (no_gpu_here) on_cpu_because(tr::CPU_WHY_NO_VULKAN, tr::CPU_TODO_CHOOSE_CPU);
+				else
+#endif
+				on_cpu_because(tr::CPU_WHY_RENDERER, UPDATE);
+			}
 		}
 	}
 	if (!ren) ren = SDL_CreateRenderer(win, nullptr);
@@ -2458,6 +2473,11 @@ int main(int argc, char **argv)
 	// swapchain, or Direct3D 11, OpenGL, Metal, the software one; a renderer without it says so)
 	if (!SDL_SetRenderVSync(ren, cfg.vsync ? 1 : 0)) fprintf(stderr, "vsync %s: not taken (%s)\n", cfg.vsync ? "on" : "off", SDL_GetError());
 	fprintf(stderr, "renderer: %s\n", SDL_GetRendererName(ren));
+	// (SDL's OpenGL renderers: which OpenGL, and whose: a board's driver, or Mesa's llvmpipe drawing it on the CPU)
+	if (const char *rn = SDL_GetRendererName(ren); rn && (!strcmp(rn, "opengl") || !strcmp(rn, "opengles2")))
+		if (auto get = reinterpret_cast<const unsigned char *(*)(unsigned)>(SDL_GL_GetProcAddress("glGetString")))
+			if (const unsigned char *v = get(0x1F02), *r = get(0x1F01); v && r)   // (GL_VERSION, GL_RENDERER)
+				fprintf(stderr, "OpenGL: %s, %s\n", reinterpret_cast<const char *>(v), reinterpret_cast<const char *>(r));
 
 	// ---- the picture ----
 	// Display > Window size (issue #20): while the window is the size it set (in a window, not resized since), a wider
@@ -2485,6 +2505,11 @@ int main(int argc, char **argv)
 		const int cores = int(std::thread::hardware_concurrency());
 		const int most = cores >= 8 ? 4 : cores >= 6 ? 3 : 2;   // (the first start's: 5x and 6x only when chosen)
 		scale = std::clamp(int(std::ceil(ph / 384.0 - 0.1)), 2, most);   // (at least 2x, as VF1's and VF2's)
+		// (no SDL_GPU here: the CPU draws every picture's 3D, ~4 times the work at 2x: 1x until the player chooses a scale)
+		if (no_gpu_here && r3d_mode != R3D_CPU) {
+			scale = 1;
+			fprintf(stderr, "render scale: 1x (no GPU for the 3D here; Display > Quality > Render scale chooses another)\n");
+		}
 	}
 	const int auto_scale = scale;   // the player's scale while settings.ini has none (0: worked out above)
 	auto chosen_scale = [&] { return cfg.scale ? cfg.scale : auto_scale; };
@@ -3829,6 +3854,7 @@ int main(int argc, char **argv)
 				const tr::text names[] = { tr::R3D_CPU, tr::R3D_GPU, tr::AUTO };
 				if (gpu_crashed) return std::string(tr::D_R3D_CRASHED);
 				if (cfg.renderer3d != r3d_mode || (gpu_rearmed && cfg.renderer3d != R3D_CPU)) return tr::fill(tr::D_R3D_NEXT_START, { { "what", names[cfg.renderer3d] } });
+				if (no_gpu_here) return std::string(tr::D_R3D_NO_GPU);   // (Auto or GPU: CPU all the same, no SDL_GPU here)
 				if (r3d_mode == R3D_AUTO) return tr::fill(tr::AUTO_IS, { { "what", g3.on ? tr::R3D_GPU : tr::R3D_CPU } });
 				if (r3d_mode == R3D_GPU && g3.failed) return std::string(tr::D_R3D_FAILED);
 				return std::string(names[r3d_mode]);
