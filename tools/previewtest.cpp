@@ -61,6 +61,36 @@ int main(int argc, char **argv)
 		for (uint32_t &p : px) p = 0xFF000000u | (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
 		write_png((out + "/" + name + ".png").c_str(), px.data(), pv.width(), pv.height());
 	};
+	if (getenv("LIGHTCMP")) {   // (the light, preview against match: the round's first frame, shown again for each picture
+		// so the pose is the same; the game's own picture of that frame (both fighters, the game's camera) as match.png;
+		// the preview's from the game camera's direction (VF3_PREVIEW_NOTURN) as same.png, and at 135 degrees as
+		// yaw135.png; each with the light as before (VF3_PREVIEW_OLD_LIGHT) too, _old)
+		float dist = 1.4f, rise = 0.4f;
+		sscanf(getenv("LIGHTCMP"), "%f,%f", &dist, &rise);
+		for (int old = 0; old < 2; old++) {
+			if (old) setenv("VF3_PREVIEW_OLD_LIGHT", "1", 1);
+			else unsetenv("VF3_PREVIEW_OLD_LIGHT");
+			const std::string sfx = old ? "_old" : "";
+			setenv("VF3_PREVIEW_NOTURN", "1", 1);
+			pv.camera(135, dist, rise);
+			pv.show(f, l);
+			shot("same" + sfx);
+			unsetenv("VF3_PREVIEW_NOTURN");
+			pv.show(f, l);
+			shot("yaw135" + sfx);
+		}
+		video::SceneBuilder bld;
+		video::Raster ras;
+		ras.resize(video::W * 4, video::H * 4);
+		video::Scene sc;
+		bld.build(pv.board(), sc);
+		ras.render(sc, pv.board().tex_ram.data());
+		std::vector<uint32_t> under(size_t(ras.width()) * size_t(ras.height()), 0xFF404040u), px(under.size());
+		ras.compose(under.data(), px.data());
+		for (uint32_t &p : px) p |= 0xFF000000u;
+		write_png((out + "/match.png").c_str(), px.data(), ras.width(), ras.height());
+		return 0;
+	}
 	if (getenv("CLOSE")) {   // (close on the head and neck: CLOSE=dist,height; a picture at four angles, then done)
 		float dist = 1.3f, rise = 0.6f;
 		sscanf(getenv("CLOSE"), "%f,%f", &dist, &rise);

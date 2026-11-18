@@ -330,7 +330,10 @@ void look_preview::draw()
 			for (size_t v = 0; v < sc.viewports.size(); v++) {
 				uint32_t lo_a = 0xFFFFFFFF, hi_a = 0;
 				for (const video::Model &m : sc.viewports[v].models) lo_a = std::min(lo_a, m.addr), hi_a = std::max(hi_a, m.addr);
-				fprintf(stderr, "  vp %zu who %d models %zu addr %06X-%06X full %d\n", v, who[v], sc.viewports[v].models.size(), lo_a, hi_a, int(sc.viewports[v].full_screen));
+				const video::Viewport &q = sc.viewports[v];
+				fprintf(stderr, "  vp %zu who %d models %zu addr %06X-%06X full %d sun %.3f %.3f %.3f i %.3f amb %.3f spot %.0f %.0f %.0f %.0f r %.0f %.0f c %.2f %.2f %.2f fog %.2f %.2f %.2f d %.6f s %.3f att %.3f famb %.3f\n", v, who[v], q.models.size(), lo_a, hi_a, int(q.full_screen),
+				        q.sun[0], q.sun[1], q.sun[2], q.sun_intensity, q.ambient, q.spot_ellipse[0], q.spot_ellipse[1], q.spot_ellipse[2], q.spot_ellipse[3], q.spot_range[0], q.spot_range[1],
+				        q.spot_colour[0], q.spot_colour[1], q.spot_colour[2], q.fog_colour[0], q.fog_colour[1], q.fog_colour[2], q.fog_density, q.fog_start, q.fog_attenuation, q.fog_ambient);
 			}
 		for (size_t v = 0; v < sc.viewports.size(); v++)
 			if (who[v] == (SIDE ? P1 : P2) && !getenv("VF3_PREVIEW_KEEP_P2")) sc.viewports[v].models.clear();
@@ -379,8 +382,30 @@ void look_preview::draw()
 		back.m[12] = sx, back.m[13] = sy, back.m[14] = -D;
 		if (getenv("VF3_PREVIEW_NOTURN")) r = video::Mat4::identity();
 		const video::Mat4 cam = back * r * t;
-		for (auto &vp : sc.viewports)
+		// the light as the match's (the owner, picture 28: the preview's fighter lit redder than in a match): the sun, a
+		// direction in the view, turned with the camera (as the free camera turns it), so it falls on the fighter from
+		// where it does in the match; and what the game lights by depth and by place on the screen kept as at the
+		// fighter's place in the game's view: the spotlight's range (the lava cave's red light reaches only 2,305 units
+		// from the camera: the match's fighters stand about 8,800 away, the preview's camera much nearer, so it lit
+		// them full red), the fog by depth, and the spotlight's ellipse (moved and scaled as the fighter is)
+		const float d_match = std::max(1.0f, -c[2]), delta = D - d_match;
+		const float lt0 = lt / LENS, rt0 = rt / LENS, bt0 = bt / LENS, tp0 = tp / LENS;
+		const float vx = fv ? fv->vp_x : 0, vy = fv ? fv->vp_y : 0, vw = fv ? fv->vp_w : float(video::W), vh = fv ? fv->vp_h : float(video::H);
+		const float mx = vx + (c[0] / d_match - lt0) / (rt0 - lt0) * vw, my = vy + (tp0 - c[1] / d_match) / (tp0 - bt0) * vh;
+		const float px = vx + (sx / D - lt) / (rt - lt) * vw, py = vy + (tp - sy / D) / (tp - bt) * vh;
+		const float k = d_match / D / LENS;
+		const bool same_light = !getenv("VF3_PREVIEW_OLD_LIGHT");   // (tests: the light as before, for a picture of the difference)
+		for (auto &vp : sc.viewports) {
 			for (auto &m : vp.models) m.matrix = cam * m.matrix;
+			if (!same_light) continue;
+			float sun[3];
+			for (int i = 0; i < 3; i++) sun[i] = cam.m[i] * vp.sun[0] + cam.m[4 + i] * vp.sun[1] + cam.m[8 + i] * vp.sun[2];
+			for (int i = 0; i < 3; i++) vp.sun[i] = sun[i];
+			vp.spot_range[0] += delta;
+			vp.fog_start -= vp.fog_density * delta;
+			vp.spot_ellipse[0] = px + (vp.spot_ellipse[0] - mx) * k, vp.spot_ellipse[1] = py + (vp.spot_ellipse[1] - my) * k;
+			vp.spot_ellipse[2] *= k, vp.spot_ellipse[3] *= k;
+		}
 		m_raster.render(sc, b.tex_ram.data());
 	}
 	// over the stage's sky: its whole backdrop (the game's map of it, TileGen::panorama, as the free camera draws it)
