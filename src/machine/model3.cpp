@@ -1050,16 +1050,30 @@ void Model3::r3d_upload(uint32_t header, const uint16_t *data, size_t avail)
 	bool sixteen = (header >> 23) & 1, msb = (header >> 22) & 1, lsb = (header >> 21) & 1;
 	if (type > 2)
 		return;
-	if (type != 2)
+	// (Customize's colours: the levels stored, recoloured once all are in)
+	custom::TexLevel levels[16];
+	int nlevels = 0;
+	const unsigned x0 = x, y0 = y;
+	if (type != 2) {
 		r3d_store(x, y + page * 1024, w, h, data, end, sixteen, lsb, msb);
-	if (type == 1)
-		return;
-	for (int i = 1; w >= 4 && h >= 4 && i < int(std::size(mip_y)); i++) {   // (a 4096 x 4096 header, a snapshot's texture FIFO's, ran past the levels' table)
-		unsigned mx = mip_x[i] + (x >> i), my = mip_y[i] + (y >> i);
-		w /= 2;
-		h /= 2;
-		r3d_store(mx, my + page * 1024, w, h, data, end, sixteen, lsb, msb);
+		levels[nlevels++] = { x, y + page * 1024, w, h, 0 };
 	}
+	if (type != 1)
+		for (int i = 1; w >= 4 && h >= 4 && i < int(std::size(mip_y)); i++) {   // (a 4096 x 4096 header, a snapshot's texture FIFO's, ran past the levels' table)
+			unsigned mx = mip_x[i] + (x >> i), my = mip_y[i] + (y >> i);
+			w /= 2;
+			h /= 2;
+			r3d_store(mx, my + page * 1024, w, h, data, end, sixteen, lsb, msb);
+			if (nlevels < 16) levels[nlevels++] = { mx, my + page * 1024, w, h, i };
+		}
+	if (customize_on() && sixteen) custom::recolour_upload(*this, page, x0, y0, levels, nlevels);
+}
+
+void Model3::tex_changed(unsigned x, unsigned y, unsigned w, unsigned h)
+{
+	for (unsigned yy = y; yy < y + h; yy++) touch(4, size_t(yy & 2047) * 4096);
+	tex_uploads.push_back({ x, y, w, h });
+	tex_serial++;
 }
 
 void Model3::r3d_texture_port(unsigned, uint32_t data)

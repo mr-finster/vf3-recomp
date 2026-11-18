@@ -4,6 +4,7 @@
 #include "model3.h"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <cstring>
 #include <vector>
@@ -55,6 +56,9 @@ struct Sites
 	// The select's pick: rlwnm. r2,r4,r5,0,0, "Start held" (the second outfit, the side's other), with r3 the side and
 	// r7 the fighter (Revision D a test a side, Team Battle one for both; 0 none)
 	uint32_t pick_start[2];
+	// The costumes' records (the costume table), their load lists (A: the models changed each frame, B: the static ones)
+	uint32_t costume_table, list_a, list_b;
+	bool tb;                   // (Team Battle: a fighter's texture row by its Start bit alone, not only in a versus)
 	// The fighter's number (+0x71) read for what's the body's, not the moves': each an lbz rX,0x71(rY) that reads the
 	// body's table instead (by costume), and the voice's (the sound words by fighter)
 	const uint32_t *body;
@@ -95,8 +99,10 @@ const uint32_t TB_VOICE[] = { 0x2F34 };
 
 const Sites SITES[] = {
 	{ "vf3", 0x9D24, { 0x126BC, 0x126C4 }, { 0x126CC, 0x126D4 }, { 0x126D0, 0x126D8 }, 0xFFFDC268, true, 0x106029, { 0x2C9FC, 0x2CA6C },
+	  0xFFFC2A34, 0xFFFD4FD2, 0xFFFD5042, false,
 	  REV_D_BODY, sizeof REV_D_BODY / sizeof REV_D_BODY[0], REV_D_VOICE, sizeof REV_D_VOICE / sizeof REV_D_VOICE[0] },
 	{ "vf3tb", 0xBF38, { 0x149E4, 0x149E8 }, { 0x149F4, 0x149FC }, { 0x149F8, 0x14A00 }, 0x0007ABA4, false, 0x106029, { 0x30874, 0 },
+	  0xFFFC0F94, 0xFFFD3A92, 0xFFFD3B02, true,
 	  TB_BODY, sizeof TB_BODY / sizeof TB_BODY[0], TB_VOICE, sizeof TB_VOICE / sizeof TB_VOICE[0] },
 };
 
@@ -326,6 +332,295 @@ void clear_looks(Model3 &board)
 {
 	if (board.ram.size() < RAM_END) return;
 	for (uint32_t a = ENTRIES; a < ENTRIES + 2 * 16 * ENTRY; a++) put8(board, a, 0);
+}
+
+// ---- the colours ----
+
+namespace {
+
+enum Group : uint8_t { G_NONE, G_BODY, G_HEAD, G_HAIR };
+struct Rect { uint16_t x, y, w, h; uint8_t group; };
+
+uint8_t ram8(const Model3 &b, uint32_t a) { return b.ram[a ^ 3]; }
+uint32_t ram32(const Model3 &b, uint32_t a) { return *reinterpret_cast<const uint32_t *>(&b.ram[a]); }
+
+// A model's polygons' texture places (the study's reader: 7-word headers, the textured ones' place and size)
+void model_rects(const Model3 &b, uint32_t id, uint8_t group, std::vector<Rect> &out)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	if (id == 0xFFFF || id == 0) return;
+	const uint32_t n = b.peek32(0xFFA10000 + 8 * id), off = b.peek32(0xFFA10004 + 8 * id);
+	const size_t at = 0x1000000 + size_t(off) * 4;
+	if (!n || n > 0x40000 || at + size_t(n) * 4 > b.banked.size()) return;
+	auto word = [&](uint32_t i) { const uint32_t v = *reinterpret_cast<const uint32_t *>(&b.banked[at + 4 * size_t(i)]); return __builtin_bswap32(v); };
+	for (uint32_t i = 0; i + 7 <= n;) {
+		uint32_t h[7];
+		for (int k = 0; k < 7; k++) h[k] = word(i + uint32_t(k));
+		if (h[6] == 0) break;
+		if (h[6] & 0x400) {
+			const unsigned sx = h[3] >> 3 & 7, sy = h[3] & 7;
+			Rect r;
+			r.x = uint16_t((32 * (((h[4] & 0x1F) << 1) | ((h[5] >> 7) & 1))) & 2047);
+			r.y = uint16_t((32 * (h[5] & 0x1F)) & 1023);
+			r.w = uint16_t(32 << (sx < 6 ? sx : 0));
+			r.h = uint16_t(32 << (sy < 6 ? sy : 0));
+			r.group = group;
+			if ((h[4] >> 6 & 1) == 1) out.push_back(r);   // (sheet 1: the fighters')
+		}
+		const int count = (h[0] & 0x40) ? 4 : 3;
+		if (h[1] & 4) break;
+		i += 7 + uint32_t(count - SHARED[h[0] & 0xF]) * 4;
+	}
+}
+
+// A costume's texture places by group (from its record and load lists in the ROM), the hair's first, the body's last
+// (where they share a place the body's wins)
+const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
+{
+	static std::vector<Rect> cache[2][fighter_look::COSTUMES];
+	static bool done[2][fighter_look::COSTUMES];
+	const int pi = s.tb ? 1 : 0;
+	if (done[pi][c]) return cache[pi][c];
+	std::vector<Rect> &out = cache[pi][c];
+	const uint32_t rec = b.peek32(s.costume_table + 4 * uint32_t(c));
+	std::vector<uint32_t> body, head, all;
+	const uint32_t parts = b.peek32(rec);
+	for (int k = 1; k <= 18; k++) {
+		const uint32_t v = b.peek32(parts + 4 * uint32_t(k));
+		if (v != 0xFFFFFFFF) (k == 3 ? head : body).push_back(v & 0xFFFF);
+	}
+	head.push_back(b.peek32(rec + 0x20) & 0xFFFF);
+	for (uint32_t o = 0x2C; o < 0x36; o += 2) head.push_back(o & 2 ? b.peek32(rec + o - 2) & 0xFFFF : b.peek32(rec + o) >> 16);
+	if (const uint32_t j = b.peek32(rec + 0x24))
+		for (int k = 0; k < 20; k++) { const uint32_t v = b.peek32(j + 4 * uint32_t(k)); if (v != 0xFFFFFFFF) body.push_back(v & 0xFFFF); }
+	if (const uint32_t x = b.peek32(rec + 0x38))
+		for (int k = 1; k <= 26; k++) { const uint32_t v = b.peek32(x + 4 * uint32_t(k)); if (v != 0xFFFFFFFF) body.push_back(v & 0xFFFF); }
+	for (uint32_t list : { s.list_a, s.list_b })
+		if (const uint32_t p = b.peek32(list + 4 * uint32_t(c)))
+			for (uint32_t k = 0; k < 400; k++) {
+				const uint32_t v = b.peek32((p + 2 * k) & ~3u) >> ((p + 2 * k) & 2 ? 0 : 16) & 0xFFFF;
+				if (v == 0xFFFF) break;
+				all.push_back(v);
+			}
+	auto has = [](const std::vector<uint32_t> &v, uint32_t id) { for (uint32_t x : v) if (x == id) return true; return false; };
+	// the hands' poses (+0x28: lists of halfwords; those the load lists have)
+	if (const uint32_t hp = b.peek32(rec + 0x28))
+		for (uint32_t k = 0; k < 160; k++) {
+			const uint32_t a = hp + 2 * k;
+			const uint32_t v = b.peek32(a & ~3u) >> (a & 2 ? 0 : 16) & 0xFFFF;
+			if (v != 0xFFFF && has(all, v) && !has(body, v)) body.push_back(v);
+		}
+	for (uint32_t id : all) if (!has(body, id) && !has(head, id)) model_rects(b, id, G_HAIR, out);
+	for (uint32_t id : head) model_rects(b, id, G_HEAD, out);
+	for (uint32_t id : body) model_rects(b, id, G_BODY, out);
+	done[pi][c] = true;
+	return out;
+}
+
+struct Rgb { float r, g, b; };
+Rgb texel_rgb(uint16_t t) { return { float(t >> 10 & 31) / 31, float(t >> 5 & 31) / 31, float(t & 31) / 31 }; }
+float luma(const Rgb &c) { return 0.299f * c.r + 0.587f * c.g + 0.114f * c.b; }
+struct Hsv { float h, s, v; };
+Hsv hsv(const Rgb &c)
+{
+	const float mx = std::max(c.r, std::max(c.g, c.b)), mn = std::min(c.r, std::min(c.g, c.b)), d = mx - mn;
+	Hsv o{ 0, mx > 0 ? d / mx : 0, mx };
+	if (d > 0) o.h = mx == c.r ? 60 * std::fmod((c.g - c.b) / d + 6, 6.0f) : mx == c.g ? 60 * ((c.b - c.r) / d + 2) : 60 * ((c.r - c.g) / d + 4);
+	return o;
+}
+bool skin_like(const Rgb &c)
+{
+	const Hsv k = hsv(c);
+	return k.v >= 0.15f && k.s >= 0.15f && k.s <= 0.72f && k.h >= 6 && k.h <= 45;
+}
+// the clothes' main colour (the most of them: a hue, or none for black, grey and white) and whether a texel is of it
+// (the rest, trims and prints of other colours, kept)
+constexpr int ACHROMATIC = 0xFFFF;
+bool main_colour(const Rgb &c, int dominant)
+{
+	const Hsv k = hsv(c);
+	if (dominant == ACHROMATIC) return k.s < 0.25f || k.v < 0.12f;
+	if (k.v < 0.12f) return true;
+	if (k.s < 0.12f) return false;
+	const float d = std::fabs(std::fmod(k.h - float(dominant) + 540, 360.0f) - 180);
+	return d <= 55;
+}
+// a class's colour on a texel: the colour at the texel's shading against the class's reference
+uint16_t tint(uint16_t t, const Rgb &to, float k)
+{
+	Rgb o;
+	if (k <= 1) o = { to.r * k, to.g * k, to.b * k };
+	else { const float w = std::min(1.0f, k - 1) * 0.6f; o = { to.r + (1 - to.r) * w, to.g + (1 - to.g) * w, to.b + (1 - to.b) * w }; }
+	auto q = [](float v) { return uint16_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 31)); };
+	return uint16_t((t & 0x8000) | q(o.r) << 10 | q(o.g) << 5 | q(o.b));
+}
+
+enum Class { K_NONE = -1, K_CLOTHES = 0, K_SKIN = 1, K_HAIR = 2 };
+Class class_of(uint8_t group, const Rgb &c)
+{
+	switch (group) {
+	case G_BODY: return skin_like(c) ? K_SKIN : K_CLOTHES;
+	case G_HEAD: return skin_like(c) ? K_SKIN : hsv(c).v < 0.35f ? K_HAIR : K_NONE;   // (the face's skin; the hairline's dark)
+	case G_HAIR: return K_HAIR;
+	default: return K_NONE;
+	}
+}
+
+} // namespace
+
+namespace {
+
+const int MIP_X[] = { 0, 1024, 1536, 1792, 1920, 1984, 2016, 2032, 2040, 2044, 2046, 2047 };   // (model3.cpp's levels)
+const int MIP_Y[] = { 0, 512, 768, 896, 960, 992, 1008, 1016, 1020, 1022, 1023 };
+
+// a tile's groups (its 256 x 256 texels): the costume's places, moved to the row its side's in
+std::vector<uint8_t> tile_map(const std::vector<Rect> &rects, unsigned row, unsigned x0, unsigned y0)
+{
+	std::vector<uint8_t> map(256 * 256, G_NONE);
+	for (const Rect &r : rects) {
+		const unsigned ry = (r.y & ~256u) | (row << 8);
+		const unsigned ax = std::max<unsigned>(r.x, x0), ay = std::max<unsigned>(ry, y0);
+		const unsigned bx = std::min<unsigned>(r.x + r.w, x0 + 256), by = std::min<unsigned>(ry + r.h, y0 + 256);
+		for (unsigned yy = ay; yy < by; yy++)
+			for (unsigned xx = ax; xx < bx; xx++) map[size_t(yy - y0) * 256 + (xx - x0)] = r.group;
+	}
+	return map;
+}
+
+} // namespace
+
+void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const TexLevel *levels, int n)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || page != 1 || n < 1 || levels[0].shift != 0 || levels[0].w != 256 || levels[0].h != 256 || (x0 & 255) || (y0 & 255) ||
+	    b.ram.size() < RAM_END)
+		return;
+	// whose tile: the side whose fighter's texture row is this one (the game's rule: the costume's own row, the other
+	// when its fighter's Start bit is set, in a versus or always in Team Battle)
+	const unsigned row = (y0 >> 8) & 1;
+	const bool versus = ram8(b, s->playing) == 3;
+	const uint32_t bits = ram32(b, 0x102088);
+	int side = -1, costume = 0;
+	for (int sd = 0; sd < 2; sd++) {
+		const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(sd));
+		if (obj < 0x100000 || obj >= 0x200000) continue;
+		const int c = ram8(b, obj + 0x70);
+		if (c >= fighter_look::COSTUMES) continue;
+		const bool bit = bits >> (31 - c % 13) & 1;
+		const unsigned r = ((s->tb || versus) && bit) ? (c < 13) : (c >= 13);
+		if (r == row) { side = sd; costume = c; }
+	}
+	if (side < 0 || !(ram8(b, s->playing) >> side & 1)) return;
+	const uint32_t e = ENTRIES + uint32_t(side * 16 + costume % 13) * ENTRY;
+	if ((ram8(b, e + E_FLAGS) & 3) != 3) return;
+	Rgb to[3];
+	bool want[3];
+	for (int k = 0; k < 3; k++) {
+		const uint32_t a = e + E_CLOTHES + 2 * uint32_t(k);
+		const uint16_t v = uint16_t(ram8(b, a) << 8 | ram8(b, a + 1));
+		want[k] = v & 0x8000;
+		to[k] = texel_rgb(v);
+	}
+	if (!want[0] && !want[1] && !want[2]) return;
+	// The side's state in RAM (game state): the costume, the tiles of it uploaded, then once all are in the clothes' main
+	// colour and each class's reference shade, taken over all its tiles (so every tile the same), then every tile
+	// recoloured; a tile uploaded again after, recoloured with them
+	const std::vector<Rect> &rects = costume_rects(b, *s, costume);
+	uint16_t expected = 0;
+	for (const Rect &r : rects) {
+		const unsigned ry = (r.y & ~256u) | (row << 8);
+		for (unsigned ty = ry >> 8; ty <= (ry + r.h - 1) >> 8; ty++)
+			for (unsigned tx = r.x >> 8; tx <= (r.x + r.w - 1u) >> 8 && tx < 8; tx++)
+				if ((ty & 1) == row) expected |= uint16_t(1u << ((ty >> 1 & 1) * 8 + tx));
+	}
+	const uint32_t st = REFS + 16 * uint32_t(side);
+	if (ram8(b, st) != costume + 1) {
+		put8(b, st, uint8_t(costume + 1));
+		for (uint32_t k = 1; k < 16; k++) put8(b, st + k, 0);
+	}
+	const uint16_t tile_bit = uint16_t(1u << ((y0 >> 9 & 1) * 8 + (x0 >> 8)));
+	uint16_t seen = uint16_t(ram8(b, st + 10) << 8 | ram8(b, st + 11));
+	seen |= tile_bit;
+	put16(b, st + 10, seen);
+	const bool done = ram8(b, st + 12);
+	if (!done && (seen & expected) != expected) return;   // (the rest still to come)
+	auto tile_y0 = [&](int t) { return unsigned((t >> 3) * 512 + int(row) * 256); };
+	if (!done) {
+		// the clothes' main colour (hues in 12 bins, the achromatic ones apart) and each class's mean brightness
+		int bins[12] = {}, grey = 0, total = 0;
+		float hsum[12] = {};
+		std::vector<std::vector<uint8_t>> maps(16);
+		for (int t = 0; t < 16; t++) {
+			if (!(expected >> t & 1)) continue;
+			maps[size_t(t)] = tile_map(rects, row, unsigned(t & 7) * 256, tile_y0(t));
+			for (unsigned i = 0; i < 256 * 256; i++) {
+				if (maps[size_t(t)][i] != G_BODY) continue;
+				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
+				if (skin_like(c)) continue;
+				const Hsv k = hsv(c);
+				if (k.v < 0.12f) continue;   // (too dark to say)
+				total++;
+				if (k.s < 0.2f) { grey++; continue; }
+				const int bin = int(k.h / 30) % 12;
+				bins[bin]++;
+				hsum[bin] += k.h;
+			}
+		}
+		int best = 0;
+		for (int i = 1; i < 12; i++) if (bins[i] > bins[best]) best = i;
+		const int dominant = !total || grey >= bins[best] ? ACHROMATIC : 1 + int(std::lround(hsum[best] / float(bins[best])));
+		put16(b, st + 8, uint16_t(dominant));
+		const int dom = dominant == ACHROMATIC ? ACHROMATIC : dominant - 1;
+		float sum[3] = {};
+		int count[3] = {};
+		for (int t = 0; t < 16; t++) {
+			if (!(expected >> t & 1)) continue;
+			for (unsigned i = 0; i < 256 * 256; i++) {
+				const uint8_t g = maps[size_t(t)][i];
+				if (g == G_NONE) continue;
+				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
+				Class k = class_of(g, c);
+				if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
+				if (k == K_NONE) continue;
+				sum[k] += luma(c);
+				count[k]++;
+			}
+		}
+		for (int k = 0; k < 3; k++)
+			put16(b, st + 2 + 2 * uint32_t(k), uint16_t(std::clamp(count[k] ? std::lround(sum[k] / float(count[k]) * 65535) : 32768L, 1L, 65535L)));
+		put8(b, st + 12, 1);
+	}
+	const int dominant = ram8(b, st + 8) << 8 | ram8(b, st + 9);
+	const int dom = dominant == ACHROMATIC ? ACHROMATIC : dominant - 1;
+	float refs[3];
+	for (int k = 0; k < 3; k++) refs[k] = std::max(0.05f, float(ram8(b, st + 2 + 2 * uint32_t(k)) << 8 | ram8(b, st + 3 + 2 * uint32_t(k))) / 65535);
+	// recolour: this tile (once the set's done), or every tile of the set (as it's completed), each level by its base
+	// texel's group
+	auto recolour_tile = [&](unsigned tx0, unsigned ty0) {
+		const std::vector<uint8_t> map = tile_map(rects, row, tx0, ty0);
+		unsigned w = 256, h = 256;
+		for (int i = 0; i < int(std::size(MIP_Y)) && w >= 2 && h >= 2; i++) {
+			const unsigned lx = i ? unsigned(MIP_X[i]) + (tx0 >> i) : tx0, ly = 1024 + (i ? unsigned(MIP_Y[i]) + (ty0 >> i) : ty0);
+			for (unsigned yy = 0; yy < h; yy++)
+				for (unsigned xx = 0; xx < w; xx++) {
+					const uint8_t g = map[size_t(yy << i) * 256 + (xx << i)];
+					if (g == G_NONE) continue;
+					uint16_t &t = b.tex_ram[size_t((ly + yy) & 2047) * 2048 + ((lx + xx) & 2047)];
+					const Rgb c = texel_rgb(t);
+					Class k = class_of(g, c);
+					if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
+					if (k == K_NONE || !want[k]) continue;
+					t = tint(t, to[k], luma(c) / refs[k]);
+				}
+			b.tex_changed(lx, ly, w, h);
+			if (i + 1 < int(std::size(MIP_Y)) && (w < 4 || h < 4)) break;
+			if (i > 0 || true) { w /= 2; h /= 2; }
+		}
+	};
+	if (done) recolour_tile(x0, y0);
+	else
+		for (int t = 0; t < 16; t++)
+			if (expected >> t & 1) recolour_tile(unsigned(t & 7) * 256, tile_y0(t));
 }
 
 void reset_spheres(Model3 &board)

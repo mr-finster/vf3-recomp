@@ -291,6 +291,9 @@ public:
 	bool study_tex_log = false;      // (study hook: each texture upload's place and the last DMA's source)
 	uint32_t study_dma_src = 0;   // (study hook: report the CPU's stores to this low culling RAM word)
 
+	// Texels changed outside an upload (Customize's colours, src/machine/customize.cpp): a save state's pages and the
+	// renderers' copies told, as an upload does
+	void tex_changed(unsigned x, unsigned y, unsigned w, unsigned h);
 	uint64_t ram_hash() const;
 	// RAM or CROM as the CPU reads it, without its side effects (0 elsewhere)
 	uint16_t peek16(uint32_t addr) const;

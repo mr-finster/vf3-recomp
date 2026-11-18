@@ -35,6 +35,17 @@ constexpr uint32_t STUBS = 0x9E000;          // program words for the stubs (era
 // voice's fighter (0xFF own), then the colours as 15-bit words (bit 15 set: given)
 enum : uint32_t { E_FLAGS = 0, E_MOVES = 1, E_OUTFIT = 2, E_VOICE = 3, E_CLOTHES = 8, E_SKIN = 10, E_HAIR = 12 };
 
+constexpr uint32_t REFS = RAM_AT + 0x80;     // [side 2] x 16: the colours' reference shades (below)
+
+// The colours: a fighter's texture tiles recoloured as the game uploads them (Model3::r3d_upload, every level), for a
+// side a player plays whose look has colours. The costume's parts' texture places are read from its models in the ROM
+// (the head's: its mesh, face and eyes; the hair's: the head's other pieces; the body's: the 17 parts, joints and
+// hands): in the body's, the skin's texels (by their colour) and the clothes' (the rest); in the head's, the skin's; in
+// the hair's, all. Each class turned to its colour at its own shading (a texel's brightness against the class's
+// reference: the first tile of the costume with enough of it, kept in RAM so a rollback and both sides agree)
+struct TexLevel { unsigned x, y, w, h; int shift; };   // a level stored: its place (the sheet's rows) and its scale
+void recolour_upload(Model3 &board, unsigned page, unsigned x, unsigned y, const TexLevel *levels, int n);
+
 // The looks a player's side wears, by fighter number (0-12); a look as made is no entry. Written into the board's RAM
 // (game state); sides 0 and 1 (player 1's and player 2's)
 void write_looks(Model3 &board, int side, const fighter_look::Look (&looks)[fighter_look::FIGHTERS]);
