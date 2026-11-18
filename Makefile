@@ -162,9 +162,10 @@ clean:
 # The tests, always from this tree's sources: langtest (the strings' tables and fonts), menutest (every page drawn and
 # checked, English; tools/langcheck.py for every language) and updatetest (the update check's versions and answers).
 # The default make builds none, and a menutest built before a change passes for a tree it isn't: run them through here
-test: $(BIN)/langtest $(BIN)/menutest $(BIN)/updatetest
+test: $(BIN)/langtest $(BIN)/menutest $(BIN)/updatetest $(BIN)/lookstest
 	$(BIN)/langtest
 	$(BIN)/updatetest
+	$(BIN)/lookstest
 	mkdir -p build/menutest
 	SDL_VIDEO_DRIVER=offscreen SDL_RENDER_DRIVER=software SDL_AUDIO_DRIVER=dummy $(BIN)/menutest build/menutest
 
@@ -178,5 +179,10 @@ $(BIN)/vf3watchsound: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp tools/
 
 # (study hook, throwaway: the Customize study's tool)
 $(BIN)/vf3study: $(call objs,$(CORE) tools/vf3study.cpp) $(SLJIT_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+
+# lookstest: Game > Customize's share codes and looks.ini (src/host/looks.h): round trips, typos, other games' codes; no ROM
+$(BIN)/lookstest: $(call objs,tools/lookstest.cpp src/host/looks.cpp)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)

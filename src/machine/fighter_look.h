@@ -43,9 +43,15 @@ constexpr int FIGHTERS = 13;   // (fighter numbers 0-12)
 // ---- the look ----
 constexpr int8_t OWN = -1;
 
+constexpr int COSTUMES = 26;   // (a costume: a fighter number + 13 x its outfit)
+
 struct Look {
 	int8_t outfit = OWN;   // 0 the first outfit (Type A), 1 the second (Type B); OWN as the select gives it
 	int8_t moves = OWN;    // a fighter number (0-12, not Dural): whose whole moveset; OWN the base's
+	int8_t voice = OWN;    // a fighter number: whose voice; OWN the body's
+	// Parts from another costume (0-25), OWN the base's own: the head (its mesh, face, eyes and hair), the upper body
+	// (chest, arms, hands), the lower body (hips, legs, feet)
+	int8_t head = OWN, upper = OWN, lower = OWN;
 	// Colours (drawn into the fighter's textures as the game uploads them: game state, so both sides of a match and a
 	// save state agree): 0 as made, else 0x01RRGGBB on the 15-bit grid (rgb15). The clothes (every textured part's
 	// colours but the skin's and the hair's, turned to the colour at their own shading), the skin, the hair
@@ -53,7 +59,8 @@ struct Look {
 
 	bool operator==(const Look &o) const
 	{
-		return outfit == o.outfit && moves == o.moves && clothes == o.clothes && skin == o.skin && hair == o.hair;
+		return outfit == o.outfit && moves == o.moves && voice == o.voice && head == o.head && upper == o.upper && lower == o.lower &&
+		       clothes == o.clothes && skin == o.skin && hair == o.hair;
 	}
 	bool operator!=(const Look &o) const { return !(*this == o); }
 	bool made() const { return *this == Look{}; }   // the fighter as made: nothing changed
