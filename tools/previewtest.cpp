@@ -38,6 +38,17 @@ int main(int argc, char **argv)
 		shot("yaw" + std::to_string(int(yaw)));
 	}
 	pv.camera(135, 2.8f, 0);
+	if (getenv("AROUND")) {   // (the camera turned all the way round, zoomed out: a picture every 45 degrees; ALL: on every stage)
+		for (int place : getenv("ALL") ? std::vector<int>{ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0 } : std::vector<int>{ -1 }) {
+			if (place >= 0) { pv.set_stage(place); pv.show(f, l); }
+			for (int yaw = 0; yaw < 360; yaw += 45) {
+				pv.camera(float(yaw), 4.2f, 0);
+				for (int k = 0; k < 3; k++) pv.step();
+				shot("around" + (place >= 0 ? std::to_string(place) + "_" : std::string()) + std::to_string(yaw));
+			}
+		}
+		return 0;
+	}
 	if (getenv("STAGES")) {   // (every stage of the versus's list, the look worn: a picture each)
 		for (int place : { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0 }) {
 			pv.set_stage(place);

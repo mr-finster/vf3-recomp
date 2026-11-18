@@ -4,6 +4,7 @@
 #include "../machine/customize.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -234,18 +235,20 @@ void look_preview::draw()
 	bool have_turn = false;
 	// whose each viewport is: a fighter's parts are in their own polygon RAM (player 1's from 0x800, player 2's from
 	// 0x1A800); a viewport of ROM models only (the shadows) the nearer fighter's
-	// (each side's polygon RAM: its load list's places, RAM 0x13F000 player 1's, 0x13F500 player 2's (8 bytes an entry:
-	// id, size in words, place): the stage's models come after them, in RAM the snow stage's ground among them)
+	// (each side's polygon RAM: from its load list's first place to the next one's, player 1's from RAM 0x13F000's,
+	// player 2's from 0x13F500's, the stage's from 0x13FA00's (8 bytes an entry: id, size in words, place; those
+	// lists hold the models changed each frame, the static ones after them in the same area): the stage's models come
+	// after the fighters', in RAM the snow stage's ground among them)
 	enum { STAGE, P1, P2 };
-	uint32_t from[2] = { 0xFFFFFFFF, 0xFFFFFFFF }, to[2] = { 0, 0 };
-	for (int p = 0; p < 2; p++)
+	uint32_t first[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+	for (int p = 0; p < 3; p++)
 		for (uint32_t e = 0x13F000 + 0x500 * uint32_t(p), k = 0; k < 0xA0; k++, e += 8) {
 			auto w = [&](uint32_t a) { return uint32_t(b.ram[a ^ 3]) << 24 | uint32_t(b.ram[(a + 1) ^ 3]) << 16 | uint32_t(b.ram[(a + 2) ^ 3]) << 8 | b.ram[(a + 3) ^ 3]; };
 			const uint32_t head = w(e), place = w(e + 4);
 			if (head >> 16 == 0xFFFF || !place || place >= 0x100000) break;
-			from[p] = std::min(from[p], place);
-			to[p] = std::max(to[p], place + (head & 0xFFFF));
+			first[p] = std::min(first[p], place);
 		}
+	const uint32_t from[2] = { first[0], first[1] }, to[2] = { first[1], first[2] == 0xFFFFFFFF ? 0x100000u : first[2] };
 	std::vector<int> who(sc.viewports.size(), STAGE);
 	float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f }, sum[2][3] = {};
 	int n[2] = {};
@@ -259,6 +262,7 @@ void look_preview::draw()
 	// (the joints, rebuilt each frame in view space, sit at one matrix far from the body: left out by their distance
 	// from the parts' median place)
 	std::vector<float> ys[2], med[2][3];
+	std::vector<std::array<float, 2>> pts[2];   // (each fighter's parts' places across the floor: x, z)
 	for (size_t v = 0; v < sc.viewports.size(); v++) {
 		if (who[v] == STAGE) continue;
 		const int p = (who[v] == P1 ? 0 : 1) ^ SIDE;   // (0 the fighter shown, 1 the other)
@@ -282,6 +286,7 @@ void look_preview::draw()
 			if (far) continue;
 			for (int k = 0; k < 3; k++) sum[p][k] += m.matrix.m[12 + k];
 			ys[p].push_back(m.matrix.m[13]);
+			pts[p].push_back({ m.matrix.m[12], m.matrix.m[14] });
 			n[p]++;
 		}
 	}
@@ -295,15 +300,24 @@ void look_preview::draw()
 	} else {
 		float c1[3], c2[3];
 		for (int k = 0; k < 3; k++) c1[k] = sum[0][k] / float(n[0]), c2[k] = sum[1][k] / float(n[1]);
-		// the shadows (ROM models only, below the fighters' middles): the nearer fighter's
+		// the shadows (a viewport of ROM models only, a piece under each of a fighter's parts): the fighter whose parts
+		// its pieces lie under, piece by piece (so two fighters close together are told apart), when clearly that one's
 		for (size_t v = 0; v < sc.viewports.size(); v++) {
-			if (who[v] != STAGE || sc.viewports[v].models.empty() || sc.viewports[v].full_screen) continue;
-			float s[3] = {};
-			for (const video::Model &m : sc.viewports[v].models) for (int k = 0; k < 3; k++) s[k] += m.matrix.m[12 + k];
-			const float cnt = float(sc.viewports[v].models.size());
-			auto d2 = [&](const float *c) { float d = 0; for (int k : { 0, 2 }) d += (s[k] / cnt - c[k]) * (s[k] / cnt - c[k]); return d; };
-			const float a = d2(c1), bb = d2(c2), far = std::max(1.0f, (c1[0] - c2[0]) * (c1[0] - c2[0]) + (c1[2] - c2[2]) * (c1[2] - c2[2]));
-			if (std::min(a, bb) < far * 0.2f) who[v] = (a < bb) == (SIDE == 0) ? P1 : P2;
+			const auto &ms = sc.viewports[v].models;
+			if (who[v] != STAGE || ms.empty() || ms.size() > 48) continue;
+			bool rom = true;
+			for (const video::Model &m : ms) rom = rom && m.addr >= 0x100000;
+			if (!rom) continue;
+			float d[2] = {};
+			for (const video::Model &m : ms)
+				for (int p = 0; p < 2; p++) {
+					float best = 1e30f;
+					for (const auto &q : pts[p]) best = std::min(best, (m.matrix.m[12] - q[0]) * (m.matrix.m[12] - q[0]) + (m.matrix.m[14] - q[1]) * (m.matrix.m[14] - q[1]));
+					d[p] += std::sqrt(best);
+				}
+			const float near_enough = (hi[0] - lo[0]) * 0.35f * float(ms.size());
+			if (d[1] < d[0] * 0.5f && d[1] < near_enough) who[v] = SIDE ? P1 : P2;   // (the other fighter's)
+			else if (d[0] < d[1] * 0.5f && d[0] < near_enough) who[v] = SIDE ? P2 : P1;
 		}
 		if (getenv("VF3_PREVIEW_LOG"))
 			for (size_t v = 0; v < sc.viewports.size(); v++) {
