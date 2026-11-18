@@ -592,9 +592,8 @@ menu_page page(Host &h)
 		// the bar under it: what's selected, and where it is in its row
 		std::string what, where;
 		if (cat == C_MOVES && sel == TILE) {
-			const int mv = l.moves < 0 ? f : l.moves;
 			what = E(tr::CU_MOVES) + " · " + E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) +
-			       " <span class=\"cu-trying\">" + E(tr::fill(tr::CU_MV_SHOWN, { { "fighter", SHORT[mv] } })) + "</span>";
+			       " <span class=\"cu-trying\">" + E(tr::CU_MV_SHOWN) + "</span>";
 			where = std::to_string(moves_index(l, f) + 1) + " / " + std::to_string(movesets(f).size());
 		}
 		else if (sel >= TILE && sel < TILE + TILES && exists(cat, sel - TILE)) {

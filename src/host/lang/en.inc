@@ -971,7 +971,7 @@ T(CU_MV_GIVES_3, "How the computer plays them")
 T(CU_MV_STAYS, "Stays {fighter}'s")   // ... and what stays the body's
 T(CU_MV_STAYS_1, "The body, its reach and where it's hit")
 T(CU_MV_STAYS_2, "The name, the outfit and the colors")
-T(CU_MV_SHOWN, "{fighter}'s moves shown")   // the info bar while the picture demonstrates them
+T(CU_MV_SHOWN, "shown in the picture")   // the info bar while the picture demonstrates them
 T(CU_RANDOM_LOCK, "Random changes")
 T(CU_RANDOM_LOCK_HELP, "What R (Y on a pad) changes: everything, the looks only, or the moves only.")
 T(CU_LOCK_ALL, "Everything")

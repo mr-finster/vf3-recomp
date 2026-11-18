@@ -8,9 +8,9 @@
 
 .cu { position: absolute; left: 0; top: 0; right: 0; bottom: 0; }
 /* the panel's dark: even under the words (to 400dp), then fading out over 700dp on a smoothstep curve (its slope nil
-   at both ends, so there's no line where it starts or stops): all one image (fade.png, a texel a dp, made by
-   tools/ui/make_fade.py), so no seam at any window size */
-.cu-fade { position: absolute; left: 0; top: 0; bottom: 0; width: 1100dp; decorator: image(fade.png); }
+   at both ends, so there's no line where it starts or stops). VF3 Recomp: drawn by the host over the picture, in
+   vertex colours (VF1's image, fade.png, didn't show on SDL's software renderer): this box only holds its place */
+.cu-fade { position: absolute; left: 0; top: 0; bottom: 0; width: 1100dp; }
 
 /* the fighter's place, and the camera's keys over the picture */
 .cu-pic { position: absolute; left: 640dp; top: 0; right: 0; bottom: 92dp; }

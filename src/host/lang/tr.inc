@@ -966,7 +966,7 @@ T(CU_MV_GIVES_3, "How the computer plays them")   // TODO translate
 T(CU_MV_STAYS, "Stays {fighter}'s")   // TODO translate
 T(CU_MV_STAYS_1, "The body, its reach and where it's hit")   // TODO translate
 T(CU_MV_STAYS_2, "The name, the outfit and the colors")   // TODO translate
-T(CU_MV_SHOWN, "{fighter}'s moves shown")   // TODO translate
+T(CU_MV_SHOWN, "shown in the picture")   // TODO translate
 T(CU_RANDOM_LOCK, "Random changes")   // TODO translate
 T(CU_RANDOM_LOCK_HELP, "What R (Y on a pad) changes: everything, the looks only, or the moves only.")   // TODO translate
 T(CU_LOCK_ALL, "Everything")   // TODO translate

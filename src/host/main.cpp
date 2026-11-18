@@ -96,7 +96,8 @@
 //   VF3_TEST_STORY=1     the window shot as a Rooms 2 room's story moves on (each change: the game, then the Online page
 //                        over it), to build/story_*.png; VF3_TEST_STORY_AT=s:open,s:key:K,s:shot:NAME,s:close,s:text:T,
 //                        s:leave,s:leaveline,s:joinline,s:closeroom,s:readyon,s:readyoff,s:customize (Game > Customize),
-//                        s:cu:FIGHTER:CATEGORY (its fighter, by number, and category), ... by time
+//                        s:cu:FIGHTER:CATEGORY (its fighter, by number, and category), s:down:K, s:up:K (a key held
+//                        from s, let go at s: SDL's name), ... by time
 //   VF3_TEST_VS_ROUNDS=n online matches first to n rounds (the host's, which both play), not 3: shorter matches
 //   VF3_TEST_NET_DROP=S,D[,N] every packet of a room's session dropped from S s after it's made for D s, each way, the
 //                        first N sessions (1): the connection lost with both games still up
@@ -137,7 +138,8 @@
 //                        fast as it goes) to VF3_RECORD_TO, 60 pictures a second by the game's clock, not the
 //                        real one (smooth motion's in-betweens), the window's whole picture to dir/video.mp4 (by
 //                        ffmpeg) and the sound to dir/sound.wav, in step. Use with VF3_HIDDEN and VF3_WINDOW.
-//                        VF3_RECORD_HZ=n: n pictures a second instead (120: a 120 Hz screen's in-betweens)
+//                        VF3_RECORD_HZ=n: n pictures a second instead (120: a 120 Hz screen's in-betweens);
+//                        VF3_RECORD_REAL=1: each picture timed by the real clock as it comes, 30 a second (a menu's)
 //   VF3_GOVERN=1         the governor on (off for players and tests: the settings as set)
 //   VF3_THREADS=N        threads drawing the 3D (default: the cores less 1, 12 at most)
 //   VF3_TEST_LOAD=ms:s   each picture ms longer (by the scale's square, from 1x) for the first s seconds after the
@@ -4198,6 +4200,26 @@ int main(int argc, char **argv)
 		dy = std::clamp(dy, whole.h - dh, 0.0f);
 		const SDL_FRect dst{ dx, dy, dw, dh };
 		SDL_RenderTexture(r, preview_tex, nullptr, &dst);
+		{   // the panel's dark over the picture's left (customise.rcss .cu-fade's place): #070b1c at 0.8 under the words to
+			// 400 dp, then fading out to 1,100 dp on a smoothstep, one strip of triangles in vertex colours (the image
+			// VF1's draws it from didn't show on SDL's software renderer: the words unreadable over a bright stage)
+			const float dp = box.x / 640;   // (#picture's left is 640 dp)
+			constexpr int N = 48;
+			std::vector<SDL_Vertex> v;
+			std::vector<int> idx;
+			auto edge = [&](float x, float a) {
+				v.push_back({ { x, 0 }, { 7 / 255.0f, 11 / 255.0f, 28 / 255.0f, a }, {} });
+				v.push_back({ { x, whole.h }, { 7 / 255.0f, 11 / 255.0f, 28 / 255.0f, a }, {} });
+			};
+			edge(0, 0.8f);
+			for (int i = 0; i <= N; i++) {
+				const float t = float(i) / N;
+				edge((400 + 700 * t) * dp, 0.8f * (1 - t * t * (3 - 2 * t)));
+			}
+			for (int i = 0; i + 3 < int(v.size()); i += 2) idx.insert(idx.end(), { i, i + 1, i + 2, i + 1, i + 3, i + 2 });   // (all turned one way)
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
+			SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
+		}
 		{   // (the fighter's place in the picture, for the camera: where the box's middle falls in it at zoom 1)
 			const float c1 = std::max(whole.w / pw, whole.h / preview_h);
 			const float x = std::clamp((fx - (whole.w - pw * c1) / 2) / (pw * c1) * 2 - 1, -0.9f, 0.9f);
@@ -5974,6 +5996,14 @@ int main(int argc, char **argv)
 					e.type = SDL_EVENT_TEXT_INPUT;
 					e.text.text = kept.back().c_str();
 					SDL_PushEvent(&e);
+				} else if (w.rfind("down:", 0) == 0 || w.rfind("up:", 0) == 0) {   // (a key held down from now, or let go)
+					const bool down = w[0] == 'd';
+					SDL_Event e{};
+					e.type = down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+					e.key.scancode = SDL_GetScancodeFromName(w.substr(down ? 5 : 3).c_str());
+					e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);
+					e.key.down = down;
+					SDL_PushEvent(&e);
 				} else if (w.rfind("key:", 0) == 0) {
 					const std::string kk = w.substr(4);
 					send_key(kk == "esc" ? SDL_SCANCODE_ESCAPE : kk == "up" ? SDL_SCANCODE_UP : kk == "down" ? SDL_SCANCODE_DOWN : kk == "left" ? SDL_SCANCODE_LEFT
@@ -6229,8 +6259,13 @@ int main(int argc, char **argv)
 				int ww = 0, wh = 0;
 				SDL_GetCurrentRenderOutputSize(ren, &ww, &wh);
 				rec.w = ww & ~1; rec.h = wh & ~1;
-				const std::string cmd = "ffmpeg -loglevel error -y -f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
-				                        " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset slow -crf 12 -pix_fmt yuv420p '" + rec.dir + "/video.mp4'";
+				// (VF3_RECORD_REAL=1, a menu's footage: each picture timed by the real clock as it comes, 30 a second out)
+				const bool real = getenv("VF3_RECORD_REAL") != nullptr;
+				const std::string cmd = "ffmpeg -loglevel error -y " + std::string(real ? "-use_wallclock_as_timestamps 1 " : "") +
+				                        "-f rawvideo -pix_fmt rgba -s " + std::to_string(rec.w) + "x" + std::to_string(rec.h) +
+				                        (real ? std::string(" -i - -fps_mode cfr -r 30 -c:v libx264 -preset veryfast -crf 20")
+				                              : " -r " + std::to_string(rec.hz) + " -i - -c:v libx264 -preset slow -crf 12") +
+				                        " -pix_fmt yuv420p '" + rec.dir + "/video.mp4'";
 				rec.video = popen(cmd.c_str(), "w");
 				rec.wav = fopen((rec.dir + "/sound.wav").c_str(), "wb");
 				if (rec.wav) wav_header();
