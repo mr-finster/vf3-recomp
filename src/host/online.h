@@ -30,6 +30,10 @@
 struct OnlineSettings
 {
 	std::string name;             // up to vfnet::MAX_NAME letters, shown under the energy bar
+	// Game > Customize's look this player takes online (looks::online_extra's form: "C" none, "C..." a look), the main
+	// program's from Player 1's looks: sent only to a game that knows looks (its version's flag, the lobby's "them"),
+	// played when both sides send one (vf3net::Adapter's extras); else, and by address, every fighter as made
+	std::string look;
 	int delay = -1;               // input delay: -1 Auto (from the ping), else 0-6 frames
 	int show_connection = 1;      // at the top in a match: 0 nothing, 1 the name, ping and rollback, 2 those and the details
 	int port = 7700;              // the host's UDP port (by address)
@@ -102,6 +106,7 @@ public:
 	// can play another's way. A match plays the lobby's terms (use_terms), by address its own.
 	bool own_dural = false, own_stage = false, tb = false;
 	int their_dural = -1;   // the other player's own Dural on the select (its version, the lobby's "them"): 1 on, 0 off, -1 not known
+	int peer_looks = 0;     // whether the other player's game knows Customize's looks (its version's flag, "them"): 1 yes, 0 no or not known
 	std::string pool;
 	std::vector<std::string> accepts;
 	std::string terms;            // (the match's, as the session's identity has it)

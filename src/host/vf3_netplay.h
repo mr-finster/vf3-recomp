@@ -28,6 +28,12 @@ inline constexpr const char *NET_VERSION = "v0.1.7-online-preview";
 // them (the program's words are in RAM, in the desync check's state: a "+dural" build of v0.1.15 or before and this
 // one would go out of step at the first check)
 inline constexpr const char *DURAL_FLAG = "+dural3";
+// Game > Customize's looks: this flag on a Customize build's online version (accepted: "looks1"), so the other side
+// knows whether to send its look and play both (Adapter's extras); a watched looks match's terms carry it, so a game
+// without looks says it's another version's
+inline constexpr const char *LOOKS_FLAG = "+looks1";
+// (a looks match's watch blob: the start blob, then this section: magic, each player's extra, a byte its length first)
+std::vector<uint8_t> watch_blob_looks(const std::vector<uint8_t> &blob, const std::string &p1, const std::string &p2);
 // And the flag v0.1.16-alpha has (Revision D's "+dural2", Team Battle's "+dural"): a match on it plays her as that
 // version does, its patches without issue #23's fix (Model3::set_dural's `legacy`), so a newer build still plays an
 // older one with Dural on (the reflection's old glitch with two Durals, gold 1P and chrome 2P, as there)
@@ -50,7 +56,7 @@ std::string pool_version(const std::string &online);   // (online's base, before
 // (host_terms with dural: the pool's marked "+dural3" (both games), either player's Play as Dural)
 // (team_one: Team Battle's mode an older version's terms play, 1 vs 1 with "+1v1", else 3 vs 3; -1 the host's own, a pool's)
 // (dural_legacy: Dural on an older version's flag, legacy_dural_flag: v0.1.16-alpha's patches)
-struct Terms { bool host_terms = false, dural = false, dural_legacy = false, stage = false; int team_one = -1; };
+struct Terms { bool host_terms = false, dural = false, dural_legacy = false, stage = false, looks = false; int team_one = -1; };
 bool terms_of(const std::string &terms, const std::string &own, const std::string &pool, bool tb, Terms &out);
 
 // The addresses below are Revision D's, kept in the board's profile (src/machine/profile.h): the boot, unseen, up
@@ -156,6 +162,16 @@ public:
 	// Team Battle's mode in the host's blob: an older version's terms' (1 vs 1 with "+1v1", 0 for 3 vs 3), as that
 	// version's host sends it; -1 the host's own (a pool match, or no Team Battle)
 	int team_one = -1;
+	// Game > Customize's looks (one a side, looks::online_extra's form: "C" none, "C..." a look): this side's own extra
+	// and the other's (peer_extra), and whether the match plays them: both sides' extras a look's form, so both games
+	// know looks (the lobby's word: LOOKS_FLAG in the other's version); then both looks put on both boards from the
+	// cold start (Customize's patches and its table: customize.h), each side's on its fighter. Otherwise every fighter
+	// as made, Customize's patches off: a release's game, the same on both sides. extras[0] player 1's (the host's)
+	std::string own_extra, their_extra, extras[2];
+	bool hosting = false, looks_match = false;
+	// (a watcher's: both players' extras from the watched match's start blob, its looks section)
+	bool watch_looks = false;
+	void peer_extra(const std::string &e) override { their_extra = e; }
 	std::vector<uint8_t> host_blob() const;
 	std::function<void()> settle;              // before a save or load: anything running alongside the board waits
 	std::function<void(const std::vector<uint8_t> &)> midi_out;   // bytes for the sound board

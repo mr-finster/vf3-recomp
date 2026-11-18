@@ -1,4 +1,6 @@
 #include "vf3_netplay.h"
+#include "looks.h"
+#include "../machine/customize.h"
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
@@ -116,6 +118,12 @@ bool terms_of(const std::string &terms, const std::string &own, const std::strin
 {
 	out = {};
 	// (the pool's: the host's settings, Dural on the select when the lobby marks it, either player having her on)
+	// (a watched looks match's terms: its own with Customize's flag after them)
+	if (terms.size() > strlen(LOOKS_FLAG) && terms.compare(terms.size() - strlen(LOOKS_FLAG), std::string::npos, LOOKS_FLAG) == 0) {
+		if (!terms_of(terms.substr(0, terms.size() - strlen(LOOKS_FLAG)), own, pool, tb, out)) return false;
+		out.looks = true;
+		return true;
+	}
 	if (terms == pool) { out.host_terms = true; return true; }
 	if (terms == pool + DURAL_FLAG) { out.host_terms = out.dural = true; return true; }
 	if (terms == pool + legacy_dural_flag(tb)) { out.host_terms = out.dural = out.dural_legacy = true; return true; }   // (an older version's)
@@ -128,6 +136,7 @@ bool terms_of(const std::string &terms, const std::string &own, const std::strin
 		else if (f == legacy_dural_flag(tb) && !out.dural) out.dural = out.dural_legacy = true;
 		else if (f == "+stage" && !out.stage) out.stage = true;
 		else if (tb && f == "+1v1" && out.team_one < 0) out.team_one = 1;   // (Team Battle's 1 vs 1: the host's blob sets it)
+		else if (f == LOOKS_FLAG && !out.looks) out.looks = true;   // (Customize's looks: the extras say whose)
 		else return false;
 		at = next == std::string::npos ? terms.size() : next;
 	}
@@ -256,11 +265,47 @@ void Adapter::settle_sound(uint32_t f, std::vector<uint8_t> &out)
 	}
 }
 
-bool Adapter::begin(const std::vector<uint8_t> &blob)
+namespace {
+constexpr uint32_t LOOKS_MAGIC = 0x314B4C43;   // "CLK1"
+}
+
+std::vector<uint8_t> watch_blob_looks(const std::vector<uint8_t> &blob, const std::string &p1, const std::string &p2)
+{
+	std::vector<uint8_t> out = blob;
+	const size_t n = out.size();
+	out.resize(n + 4);
+	memcpy(out.data() + n, &LOOKS_MAGIC, 4);
+	for (const std::string *e : { &p1, &p2 }) {
+		out.push_back(uint8_t(std::min<size_t>(e->size(), 255)));
+		out.insert(out.end(), e->begin(), e->begin() + long(std::min<size_t>(e->size(), 255)));
+	}
+	return out;
+}
+
+bool Adapter::begin(const std::vector<uint8_t> &in)
 {
 	dural_refused = false;
 	uint32_t magic = 0;
 	const size_t base = 4 + board.backup.size() + sizeof board.eeprom.regs + 1;
+	// (a looks match's watch blob: its looks section after the rest, both players' extras)
+	std::vector<uint8_t> blob = in;
+	if (watch_looks) {
+		const size_t at = base + (host_terms ? TERMS_SIZE : 0);
+		if (blob.size() < at + 6) return false;
+		memcpy(&magic, blob.data() + at, 4);
+		if (magic != LOOKS_MAGIC) return false;
+		size_t k = at + 4;
+		for (std::string &e : extras) {
+			if (k >= blob.size() || k + 1 + blob[k] > blob.size()) return false;
+			e.assign(reinterpret_cast<const char *>(blob.data() + k + 1), blob[k]);
+			k += 1 + blob[k];
+		}
+		if (k != blob.size()) return false;
+		blob.resize(at);
+	} else {
+		extras[hosting ? 0 : 1] = own_extra;
+		extras[hosting ? 1 : 0] = their_extra;
+	}
 	if (blob.size() != base + (host_terms ? TERMS_SIZE : 0)) return false;
 	memcpy(&magic, blob.data(), 4);
 	if (magic != BLOB_MAGIC) return false;
@@ -280,7 +325,20 @@ bool Adapter::begin(const std::vector<uint8_t> &blob)
 	memcpy(board.eeprom.regs, blob.data() + 4 + board.backup.size(), sizeof board.eeprom.regs);
 	// the PC way on both sides, whatever each plays offline: the FREE PLAY notices hidden in the CROM the boot
 	// copies the program from, free play in the settings, the boot run unseen, the same clock
-	board.set_customize(false);   // (Customize's looks: a release's program on both sides)
+	// Customize's looks: both sides' extras a look's form (both games know them), each look on its side's fighter, from
+	// the cold start; else a release's program on both sides
+	int lf[2] = { -1, -1 };
+	looks::Look ll[2];
+	looks_match = looks::read_online_extra(extras[0], lf[0], ll[0]) && looks::read_online_extra(extras[1], lf[1], ll[1]);
+	board.set_customize(false);
+	if (looks_match && (lf[0] >= 0 || lf[1] >= 0)) {
+		if (board.set_customize(true) == 0) return false;
+		for (int sd = 0; sd < 2; sd++) {
+			fighter_look::Look a[fighter_look::FIGHTERS];
+			if (lf[sd] >= 0) a[lf[sd]] = ll[sd];
+			m3::custom::write_looks(board, sd, a);
+		}
+	}
 	if (!dural) board.set_dural(false);   // (Dural on the select: the match's, the same on both sides)
 	else if (board.set_dural(true, false, dural_legacy) == 0) return false;   // (without the offline patches: the arcade's own boss stages; an older version's terms, its set)
 	if (board.hide_free_play_text() != 2) return false;

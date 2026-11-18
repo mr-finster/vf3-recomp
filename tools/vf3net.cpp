@@ -6,6 +6,7 @@
 // (the wall time of a session's step: its rollback, its save and its frame).
 //   vf3net <vf3.zip> --script FILE [--frames N] [--latency MS] [--jitter MS] [--loss PERCENT] [--delay D] [--interp]
 //          [--set vf3tb] [--stage] [--dural] [--dural-stage host|guest|both[:WAY]] [--vs-rounds N] [--hashes FILE] [--blob-out FILE] [--blob-in FILE]
+//          [--look-host EXTRA] [--look-guest EXTRA]   (Customize's looks: each side's extra, looks::online_extra's form)
 // --set: another program (the zip must hold it); --stage: the match's stage select on (the adapter's stage_select_on,
 // Online > Settings); --dural: Dural on the select (the adapter's dural, Cheats); --dural-stage: Cheats > Dural's stage
 // (host:N: the way N, dural_stage::Method; none: the default, 7 Start + Guard / Punch (1 and 2, older ways, read as 7)) on that side's own input word, as the game does it online (src/host/dural_stage.h: inputs only, the delay its lead). The script's p1 is the host's, p2 the guest's.
@@ -211,6 +212,7 @@ int main(int argc, char **argv)
 	bool use_rec = true, soft = false;   // soft: each side's clock a little slower while ahead, as the game's
 	bool stage = false, dural = false;
 	bool host_terms = false;   // --host-terms: a pool match (the host's settings in its blob's trailer, the guest's own aside)
+	std::string look_host, look_guest;   // --look-host, --look-guest: Customize's looks' extras
 	int guest_stage = -1, guest_dural = -1, team = -1;   // (the guest's own, before the match: -1 the host's; team: the host's Team Battle mode byte)
 	dural_stage::Picker pick_a, pick_b;   // (--dural-stage: each side's own)
 	const m3::Profile *profile = nullptr;
@@ -234,6 +236,8 @@ int main(int argc, char **argv)
 		else if (a == "--stage") stage = true;
 		else if (a == "--dural") dural = true;
 		else if (a == "--host-terms") host_terms = true;
+		else if (a == "--look-host" && i + 1 < argc) look_host = argv[++i];
+		else if (a == "--look-guest" && i + 1 < argc) look_guest = argv[++i];
 		else if (a == "--guest-stage" && i + 1 < argc) guest_stage = atoi(argv[++i]);
 		else if (a == "--guest-dural" && i + 1 < argc) guest_dural = atoi(argv[++i]);
 		else if (a == "--team" && i + 1 < argc) team = std::string(argv[++i]) == "1v1" ? 1 : 0;
@@ -335,7 +339,11 @@ int main(int argc, char **argv)
 	cfg.delay = delay;
 	cfg.soft_sync = soft;
 	cfg.handshake_ms = 120000;   // (both boots run here one after the other, on the one clock)
-	const vfnet::Identity ia{ "vf3", "test", content, "HOST" }, ib{ "vf3", "test", content, "GUEST" };
+	// (--look-host / --look-guest EXTRA: Customize's looks each side sends, the extra's form, "C" for none: both sides'
+	// a look's form, the match plays them; the straight board and the watchers from the watch blob's looks section)
+	const vfnet::Identity ia{ "vf3", "test", content, "HOST", look_host }, ib{ "vf3", "test", content, "GUEST", look_guest };
+	A.adapter.own_extra = look_host, A.adapter.hosting = true;
+	B.adapter.own_extra = look_guest, B.adapter.hosting = false;
 	A.adapter.checkpoint_every = B.adapter.checkpoint_every = 300;
 	// VF3NET_MIDI=dir: the MIDI bytes each board's sound board was sent, as they went (host.mid, guest.mid, straight.mid:
 	// records of the live frame then (the frame the side's next step runs; the straight run's own), the frame that made
@@ -397,6 +405,8 @@ int main(int argc, char **argv)
 		w.b->adapter.stage_select_on = stage;
 		w.b->adapter.dural = dural;
 		w.b->adapter.checkpoint_every = 300;
+		w.b->adapter.watch_looks = !look_host.empty() && !look_guest.empty() && look_host[0] == 'C' && look_guest[0] == 'C';   // (a looks match's watch blob)
+		if (w.b->adapter.watch_looks) w.b->m.set_customize(true);
 		w.sp = std::make_unique<vw::Spectator>(w.b->adapter, vw::Spectator::Config{});
 		w.join = i == 0 ? 0 : watch_late;
 		ws.push_back(std::move(w));
@@ -441,7 +451,7 @@ int main(int argc, char **argv)
 				vw::Start st;
 				st.match = 0x5eed;
 				st.meta = { "vf3", "test", vw::hex(content), "test", { "HOST", "GUEST" }, { "", "" } };
-				st.blob = blob;
+				st.blob = A.adapter.looks_match ? vf3net::watch_blob_looks(blob, A.adapter.extras[0], A.adapter.extras[1]) : blob;
 				feed.begin(st, t);
 				feed_on = true;
 			}
@@ -559,7 +569,9 @@ int main(int argc, char **argv)
 		C.adapter.dural = dural;
 		C.adapter.dural_legacy = A.adapter.dural_legacy;
 		C.adapter.host_terms = host_terms;
+		C.adapter.own_extra = look_host, C.adapter.their_extra = look_guest, C.adapter.hosting = true;   // (the host's looks as it played them)
 		if (!C.open(rom, profile, error) || !C.adapter.begin(blob)) { fprintf(stderr, "vf3net: the straight board didn't start\n"); return 1; }
+		if (A.adapter.looks_match || C.adapter.looks_match) printf("Customize's looks: host %d (%s, %s), straight %d\n", int(A.adapter.looks_match), A.adapter.extras[0].c_str(), A.adapter.extras[1].c_str(), int(C.adapter.looks_match));
 		C.adapter.checkpoint_every = hashes_path ? 30 : 300;
 		C.adapter.midi_out = [&](const std::vector<uint8_t> &b) { midi_live[2] = C.adapter.frame_now(); midi_log(2, midi_live[2], b); };
 		std::vector<uint32_t> watch;

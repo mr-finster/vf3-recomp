@@ -2100,6 +2100,12 @@ int main(int argc, char **argv)
 	const std::string looks_path = data + "/looks.ini";
 	static looks::Book book;
 	book.load(looks_path);
+	// (the look this player takes online: Player 1's looks' online fighter's, OnlineSettings::look)
+	auto online_look = [&] {
+		const looks::Profile &p = book.profiles[size_t(std::clamp(book.player[0], 0, looks::PROFILES - 1))];
+		const int f = p.online_fighter();
+		return f < 0 ? std::string("C") : looks::online_extra(f, p.worn(f));
+	};
 	auto write_looks = [&] {
 		if (!board.customize_on()) return;
 		for (int pl = 0; pl < 2; pl++) {
@@ -4082,8 +4088,10 @@ int main(int argc, char **argv)
 		looks_pending = false;
 	};
 	customise::Host cu{ menu, book };
+	cfg.online.look = online_look();
 	cu.changed = [&] {
 		book.save(looks_path);   // (every change kept at once, as VF4's)
+		cfg.online.look = online_look();
 		const bool want = book.any();
 		if (want != board.customize_on() && !nvram_away) {
 			if (at_title()) switch_looks();
@@ -4744,14 +4752,17 @@ int main(int argc, char **argv)
 		const bool one = board.profile == &m3::VF3_TB && cfg.tb_one;
 		const bool stage = cfg.online.stage_select;
 		online.release = VF3_VERSION;
-		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : ""), vf3net::content_hash(board), "" };   // (the online version, not the release's)
+		// (and Customize's looks' flag, "+looks1", last: a game with Customize says so whatever its looks; the pool's
+		// the same, so it meets every release as ever, and a look goes only to a game whose version has it)
+		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : "") + vf3net::LOOKS_FLAG,
+		                    vf3net::content_hash(board), "" };   // (the online version, not the release's)
 		online.own_dural = online.adapter.dural = dural;
 		online.own_stage = online.adapter.stage_select_on = stage;
 		// (Random and rooms across settings: the pool, the host's settings; and the flags of an older build's version
 		// this one plays its way: Dural's "+dural3", and v0.1.16-alpha's "+dural2" / Team Battle's "+dural" with that version's patches)
 		online.tb = board.profile == &m3::VF3_TB;
 		online.pool = vf3net::pool_version(vf3net::online_version(VF3_VERSION));
-		online.accepts = { "stage" };
+		online.accepts = { "stage", std::string(vf3net::LOOKS_FLAG).substr(1) };
 		if (online.tb) online.accepts.push_back("1v1");
 		if (board.profile->dural) {   // (this one's flag first; then v0.1.16-alpha's, played with its patches: legacy_dural_flag)
 			online.accepts.push_back(std::string(vf3net::DURAL_FLAG).substr(1));

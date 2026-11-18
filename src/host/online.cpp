@@ -693,6 +693,13 @@ void Online::room_session(bool host)
 		c.handshake_ms = holder ? 25000 : 50000;
 		room2_send("connecting", ",\"n\":" + std::to_string(r2->n), false, r2->n);
 	}
+	// (Customize's look: its form only to a game that knows looks, the lobby's word; the match plays both when both send one)
+	identity.extra = peer_looks > 0 ? started_with.look : std::string();
+	adapter.own_extra = identity.extra;
+	adapter.their_extra.clear();
+	adapter.hosting = host;
+	adapter.watch_looks = false;
+	if (peer_looks > 0 || started_with.look.size() > 1) log_line(std::string("Customize's looks: the other's game ") + (peer_looks > 0 ? "knows them" : "doesn't know them, or not known yet") + "; this side's extra \"" + identity.extra + "\"");
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*room), adapter, match_identity(), c, host, host ? adapter.host_blob() : std::vector<uint8_t>());
 	session->trace = log_line;
@@ -703,6 +710,10 @@ bool Online::use_terms(const std::string &as, const std::string &them)
 	// (the other player's own Dural, from its version as the lobby sends it, "them": only for what the match says)
 	// (any build's Dural flag: this one's, or an older version's, legacy_dural_flag)
 	their_dural = -1;
+	peer_looks = 0;
+	for (size_t at = them.find('+'); at != std::string::npos; at = them.find('+', at + 1))   // (Customize's: its looks' flag)
+		if (them.compare(at, strlen(vf3net::LOOKS_FLAG), vf3net::LOOKS_FLAG) == 0 && (at + strlen(vf3net::LOOKS_FLAG) == them.size() || them[at + strlen(vf3net::LOOKS_FLAG)] == '+'))
+			peer_looks = 1;
 	if (!them.empty()) {
 		their_dural = 0;
 		for (const std::string &flag : { std::string(vf3net::DURAL_FLAG), std::string(vf3net::legacy_dural_flag(tb)) })
@@ -836,14 +847,16 @@ void Online::feed_begin()
 	vfnet::watch::Start s;
 	s.match = vfnet::watch::new_match_id();
 	s.meta.game = identity.game;
-	s.meta.terms = terms;
+	// (a looks match: its terms with Customize's flag, which a game without looks takes for another version's, and
+	// both players' looks after the start blob)
+	s.meta.terms = terms + (adapter.looks_match ? vf3net::LOOKS_FLAG : "");
 	s.meta.content = hex64(identity.content);
-	s.meta.build = identity.build;
+	s.meta.build = adapter.looks_match ? std::string("Customize") : identity.build;
 	for (int p = 0; p < 2; p++) {
 		s.meta.name[p] = player_name(p);
 		s.meta.country[p] = player_country(p);
 	}
-	s.blob = session->blob();
+	s.blob = adapter.looks_match ? vf3net::watch_blob_looks(session->blob(), adapter.extras[0], adapter.extras[1]) : session->blob();
 	s.meta.snap = adapter.snap_format() != 0;   // (a watcher come late asks for its snapshot)
 	snapper.stop();
 	snap_logged = 0;
@@ -1152,6 +1165,11 @@ bool Online::watch_start(const vfnet::watch::Start &st, tr::line &why)
 	if (st.meta.game != identity.game) { why = st.meta.game == "vf3tb" ? tr::WATCH_IS_TEAM_BATTLE : tr::WATCH_IS_REVISION_D; return false; }
 	if (st.meta.content != hex64(identity.content)) { why = tr::WATCH_OTHER_ROM; return false; }
 	if (!use_terms(st.meta.terms)) { why = tr::line(tr::WATCH_OTHER_VERSION, { { "version", online_menu::clean_name(st.meta.build) } }); return false; }
+	{   // (a looks match's: both players' looks from its start blob; Customize's patches on for a snapshot's)
+		vf3net::Terms m;
+		adapter.watch_looks = vf3net::terms_of(st.meta.terms, identity.build, pool, tb, m) && m.looks;
+		if (adapter.watch_looks && board.set_customize(true) == 0) { why = tr::line(tr::WATCH_OTHER_VERSION, { { "version", online_menu::clean_name(st.meta.build) } }); return false; }
+	}
 	watch_meta = st.meta;
 	if (r2) { r2->watch_epoch = r2->epoch; r2->watch_started_at = now; }   // (a Rooms 2 room's: the seat it came in, its streak shown over it)
 	score = {};
@@ -1995,8 +2013,9 @@ void Online::room_poll()
 					peer_name = g["name"].str();
 					country_peer = country(g["country"].str());   // (the guest's flag: the lobby sends it, as it does the host's to the guest)
 					const std::string was = terms;
+					const int looks_was = peer_looks;
 					if (!use_terms(g["as"].str(), g["them"].str())) { host_again(tr::THEIR_SETTINGS_UNPLAYABLE); return; }
-					if (terms != was) room_session(true);   // (the session for the two's terms: the pool's, or the player's version)
+					if (terms != was || peer_looks != looks_was) room_session(true);   // (the session for the two's terms: the pool's, or the player's version; and Customize's look, sent or not)
 					room->set_peer(g["cands"].strings(), g["relay"].str(), true);
 					st = Step::connecting;
 					step_at = now;
@@ -2267,6 +2286,11 @@ void Online::begin_match(const std::string &who)
 		log_line(std::string("connected ") + (room->via_relay() ? "through a relay" : "directly") + ", " + mask(room->way()) + ": " + room->report(mask));
 		if (is_host && persist) hold_at = now;   // (a room that stays: held while its match is on, its line waiting)
 		else close_room();   // (the code's done its job)
+	}
+	if (adapter.looks_match) log_line("Customize's looks in this match: player 1 " + adapter.extras[0] + ", player 2 " + adapter.extras[1]);
+	else if (started_with.look.size() > 1) {   // (this player's look not in the match: the other's game doesn't know looks)
+		log_line("Customize's look not in this match (the other's game doesn't know looks): this player's fighters as made");
+		notices.push_back({ Notice::tip, tr::line(tr::CU_LOOK_LOCAL_ONLY) });
 	}
 	notices.push_back({ Notice::joined, tr::line(tr::PLAYING_PRESS_START, { { "name", who } }) });
 	notices.push_back({ Notice::tip, match_said() });   // (both players: the settings it plays, the host's in a pool match)
