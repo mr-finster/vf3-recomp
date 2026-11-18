@@ -38,6 +38,16 @@ int main(int argc, char **argv)
 		shot("yaw" + std::to_string(int(yaw)));
 	}
 	pv.camera(135, 2.8f, 0);
+	if (getenv("STAGES")) {   // (every stage of the versus's list, the look worn: a picture each)
+		for (int place : { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0 }) {
+			pv.set_stage(place);
+			const auto t = pv.show(f, l);
+			for (int k = 0; k < 20; k++) pv.step();
+			shot("stage" + std::to_string(place));
+			printf("stage place %d: %.0f ms\n", place, t.ms);
+		}
+		return 0;
+	}
 	if (getenv("DEMO")) {   // (the moves' demonstration: a picture every 15 frames)
 		pv.demo({ { 0, 20 }, { 0x40, 26 }, { 0, 6 }, { 1, 3 }, { 0, 5 }, { 1, 3 }, { 0, 5 }, { 1, 3 }, { 0, 5 }, { 2, 3 }, { 0, 70 } });
 		for (int i = 0; i < 12; i++) {

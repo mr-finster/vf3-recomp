@@ -425,8 +425,24 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 			const uint32_t v = b.peek32(a & ~3u) >> (a & 2 ? 0 : 16) & 0xFFFF;
 			if (v != 0xFFFF && has(all, v) && !has(body, v)) body.push_back(v);
 		}
-	for (uint32_t id : all) if (!has(body, id) && !has(head, id)) model_rects(b, id, G_HAIR, out);
-	for (uint32_t id : head) model_rects(b, id, G_HEAD, out);
+	// (the rest of the load lists' pieces: the hair's when their textures are in the head's tiles, else the body's
+	// (cloth pieces: an apron, a sash); the hair's first, the body's last, so where they share a place the body's wins)
+	std::vector<Rect> heads;
+	for (uint32_t id : head) model_rects(b, id, G_HEAD, heads);
+	auto in_head_tiles = [&](const Rect &r) {
+		for (const Rect &h : heads) if ((h.x >> 8) == (r.x >> 8) && (h.y >> 8) == (r.y >> 8)) return true;
+		return false;
+	};
+	std::vector<Rect> rest;
+	for (uint32_t id : all)
+		if (!has(body, id) && !has(head, id)) {
+			std::vector<Rect> m;
+			model_rects(b, id, G_HAIR, m);
+			const bool hair = std::all_of(m.begin(), m.end(), in_head_tiles);
+			for (Rect &r : m) { r.group = hair ? G_HAIR : G_BODY; (hair ? out : rest).push_back(r); }
+		}
+	out.insert(out.end(), heads.begin(), heads.end());
+	out.insert(out.end(), rest.begin(), rest.end());
 	for (uint32_t id : body) model_rects(b, id, G_BODY, out);
 	done[pi][c] = true;
 	return out;
