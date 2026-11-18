@@ -1475,24 +1475,6 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			return pl;
 		}
 	}
-	// a head's faces (its face and its expressions') must keep their places: the game copies an expression over the face
-	// from the ROM itself, as it is
-	if (d.head >= 0) {
-		const Head hd = head_of(b, s, d.head);
-		std::vector<uint16_t> faces = hd.faces;
-		faces.push_back(rom16(b, hd.rec + 0x2C));
-		for (uint16_t id : faces) {
-			std::vector<uint32_t> w;
-			if (!rom_model(b, id, w)) continue;
-			bool moved = false;
-			each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t) {
-				const unsigned cx = tex_x(h4, h5) / 32, cy = logical_y(tex_y(h5)) / 32;
-				for (const Island &is : pl.islands)
-					if (is.donor == d.head && cx >= is.x && cx < is.x + is.w && cy >= is.y && cy < is.y + is.h && is.cells[(cy - is.y) * is.w + cx - is.x] && (is.nx != is.x || is.ny != is.y)) moved = true;
-			});
-			if (moved) { pl.why = "its face can't keep its place on this body"; return pl; }
-		}
-	}
 	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
 	if (getenv("VF3_PLAN_DEBUG"))
 		for (const Island &is : pl.islands) fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny);
