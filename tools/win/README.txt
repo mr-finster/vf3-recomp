@@ -20,17 +20,24 @@ FIRST LAUNCH
 1. Unzip the VirtuaFighter3 folder anywhere (not inside Program Files).
 2. Run VirtuaFighter3.exe. It isn't signed, so Windows SmartScreen may warn the first time:
    click "More info", then "Run anyway".
-3. It asks for your vf3.zip. Choose it. It's copied into
-   %APPDATA%\Virtua Fighter 3 Recomp\roms, so you only do this once.
+3. It asks for your vf3.zip. Choose it. It's copied into a "roms" folder next to
+   VirtuaFighter3.exe, so you only do this once.
 
-Prefer to keep everything in the game's folder (portable)? Put a file named portable.txt next to
-VirtuaFighter3.exe, or in the folder above it (an empty one will do: right-click > New > Text Document, and name it
-portable). The game then keeps everything in its own folder and nothing in %APPDATA%: settings,
-saves, screenshots, log.txt, and your vf3.zip, which it asks for once and copies into its "roms"
-folder. (A "roms" folder next to VirtuaFighter3.exe with vf3.zip in it does the same.)
+WHERE YOUR FILES GO (portable by default)
+The game keeps everything in its own folder, next to VirtuaFighter3.exe: settings, saves,
+screenshots, log.txt and your vf3.zip. To keep them when you update, unzip the new version over
+the old one.
+- From an earlier version? The first time, the game copies your settings and saves there from
+  %APPDATA%\Virtua Fighter 3 Recomp (which keeps them), and reads your vf3.zip from there.
+- When it can't use its folder, it uses %APPDATA%\Virtua Fighter 3 Recomp, as before, and says why
+  once: the folder can't be written to (Program Files, a read-only drive) or is a system or
+  temporary folder (as when it's run from inside the zip without unzipping it).
+- A file named userdata.txt next to VirtuaFighter3.exe (or in the folder above) keeps everything in
+  %APPDATA%\Virtua Fighter 3 Recomp; a portable.txt keeps everything in the game's folder whatever
+  happens. An empty one will do: right-click > New > Text Document, and name it userdata or portable.
 
-Keep your ROMs in a folder of your own? Add a line to settings.ini (in the data folder above, or
-next to VirtuaFighter3.exe in portable mode):  roms_folder = D:\ROMs\vf3
+Keep your ROMs in a folder of your own? Add a line to settings.ini (in the game's data folder,
+above):  roms_folder = D:\ROMs\vf3
 or give it to the program: a shortcut whose Target ends in  --roms "D:\ROMs\vf3"  (or set the
 environment variable VF3_ROMS). The command line wins, then VF3_ROMS, then settings.ini. The game looks
 there first for vf3.zip and only reads it; log.txt says which folder it used, or where it looked when
@@ -69,7 +76,8 @@ then lowers the antialiasing and the render scale; all come back once it can kee
 
 YOUR FILES
 Settings, saves (rankings, the arcade settings), screenshots and your ROMs are in
-%APPDATA%\Virtua Fighter 3 Recomp (or beside VirtuaFighter3.exe, with a portable.txt or a "roms" folder there). log.txt there says what the game found and did, for bug reports.
+the game's folder, next to VirtuaFighter3.exe (or %APPDATA%\Virtua Fighter 3 Recomp when it can't use that folder, or
+with a userdata.txt). log.txt there says what the game found and did, and where, for bug reports.
 
 
 CREDITS

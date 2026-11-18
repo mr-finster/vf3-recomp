@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "请先打完这场对战，再打开链接。")
 T(LINK_IS_TEAM_BATTLE, "这个房间玩的是 Team Battle：在 游戏 > 版本 切换后，再打开链接。")
 T(LINK_IS_REVISION_D, "这个房间玩的是 Revision D：在 游戏 > 版本 切换后，再打开链接。")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "设置和游戏进度现在保存在游戏文件夹中：已从你的个人数据文件夹复制过来，原文件仍保留在那里。")
+T(DATA_USER_LOCKED, "游戏文件夹无法写入，设置和游戏进度保存在你的个人数据文件夹中。")
+T(DATA_USER_SYSTEM, "游戏位于系统文件夹中，设置和游戏进度保存在你的个人数据文件夹中。")
+T(DATA_USER_HIDDEN_COPY, "macOS 正在运行此应用的隐藏复本，在你用 Finder 移动应用之前，设置和游戏进度保存在你的个人数据文件夹中。")
+T(DATA_USER_NO_ROOM, "游戏文件夹没有空间复制，设置和游戏进度仍保存在你的个人数据文件夹中。")
+T(DATA_USER_COPY_FAILED, "无法复制到游戏文件夹，本次设置和游戏进度仍保存在你的个人数据文件夹中。")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "请选择你的 Virtua Fighter 3：MAME 的“vf3”ROM 集（vf3.zip，Revision D），或 Team Battle 的“vf3tb”（vf3tb.zip）。\n\n{where}")
 T(ROMS_COPIED_INTO, "它会被复制到 {folder}，只需做一次。")

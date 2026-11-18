@@ -147,6 +147,18 @@ $(BIN)/langtest: $(call objs,src/host/i18n.cpp src/host/text.cpp tools/langtest.
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(SDL_LIBS) $(FT_LIBS)
 $(OBJ)/tools/langtest.o: CXXFLAGS += $(FT_CFLAGS)
 
+# The data folder (src/host/data_folder.h, the same file in VF1-VF4): the program's (portable) or the user data folder,
+# and what's brought over; datafoldertest, every case, in make test
+$(BIN)/vf3: $(OBJ)/src/host/data_folder.o
+$(OBJ)/src/host/data_folder.o $(OBJ)/tools/datafoldertest.o: CXXFLAGS += $(SDL_CFLAGS)
+$(BIN)/datafoldertest: $(call objs,src/host/data_folder.cpp tools/datafoldertest.cpp)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(SDL_LIBS) $(LDLIBS) -lpthread
+test: datafolder-test
+datafolder-test: $(BIN)/datafoldertest
+	$(BIN)/datafoldertest
+.PHONY: datafolder-test
+
 # updatetest: the update check's versions compared and GitHub's answers read (src/host/update_check.h); no network
 $(BIN)/updatetest: $(call objs,tools/updatetest.cpp)
 	@mkdir -p $(dir $@)

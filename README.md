@@ -104,10 +104,26 @@ user data folder, so an update unpacked into a new folder doesn't ask for it aga
 
 On another x86-64 Linux PC: unpack it anywhere, put `vf3.zip` in its `roms` folder and run `VirtuaFighter3.sh`.
 
-**Portable mode:** put a file named `portable.txt` next to the program (Windows: beside `VirtuaFighter3.exe`; Mac:
-beside the app, in the same folder), or in the folder above it, and the game keeps everything in that folder: settings, saves, screenshots,
-`log.txt` and the copy of your `vf3.zip` (in its `roms` folder), with nothing in your user data folder (`%APPDATA%`,
-`~/Library/Application Support`). The Linux / Steam Deck build keeps everything in its folder already.
+**Portable mode (the default):** on Windows and Mac the game keeps everything in its own folder: settings, saves,
+screenshots, `log.txt` and the copy of your `vf3.zip` (in a `roms` folder there). On Windows that's the folder with
+`VirtuaFighter3.exe`; on a Mac it's the folder the app is in (the download's "Virtua Fighter 3 Recomp" folder: move
+the whole folder, to Applications or anywhere). To keep your settings when you update, unzip the new version over the
+old one, or copy them across.
+
+- **Coming from an earlier version:** the first time the game starts in its own folder, it copies your settings and
+  saves there from your user data folder (`%APPDATA%\Virtua Fighter 3 Recomp`, `~/Library/Application Support/Virtua
+  Fighter 3 Recomp`), and says so once. The originals stay where they were. Your `vf3.zip` isn't copied: the game
+  reads it from there. Screenshots and old logs stay there too.
+- **When the game's folder can't be used,** it uses your user data folder instead, as earlier versions did, and says
+  why once (and in `log.txt`). That happens when it can't write there (a read-only drive, or Program Files), when it's
+  in a system folder (Windows, a temporary folder, or `/Applications` itself: give the app a folder of its own there),
+  and when a Mac app hasn't been moved since it was downloaded (macOS runs a hidden copy of it until you move it with
+  the Finder).
+- **Your choice:** a file named `userdata.txt` next to the program (or in the folder above it) keeps everything in your
+  user data folder, as earlier versions did. A `portable.txt` there keeps everything in the game's folder whatever
+  happens, and nothing anywhere else. An empty file will do for either.
+- **Linux and the Steam Deck** work as before: the Deck package keeps everything in its own folder, and other builds
+  use `~/.local/share/Virtua Fighter 3 Recomp`.
 
 **Your own ROM folder** (e.g. Batocera's `/userdata/roms/ports/vf3`, or any folder an update won't touch): start the
 game with `--roms <folder>` (or `--roms=<folder>`), set the environment variable `VF3_ROMS`, or add
@@ -384,9 +400,10 @@ launcher: `--host` (and `--port N`), or `--join ADDRESS` (with `:PORT` if not 77
 - Not yet: spectating, replays, rematch without reconnecting.
 
 **Reporting a problem:** please include **both players'** `log.txt` (and `log.1.txt` if the game's been opened again
-since: the last 3 runs' logs are kept as `log.1.txt` to `log.3.txt`; the game's data folder: Windows `%APPDATA%\Virtua
-Fighter 3 Recomp`, Mac `~/Library/Application Support/Virtua Fighter 3 Recomp`, Steam Deck / Linux the game's own
-folder or `~/.local/share/Virtua Fighter 3 Recomp`), what each is playing on, Wi-Fi or cable, and the ping shown.
+since: the last 3 runs' logs are kept as `log.1.txt` to `log.3.txt`; the game's data folder: Windows and Mac the
+game's own folder (or, if it can't use it or a `userdata.txt` says so, `%APPDATA%\Virtua Fighter 3 Recomp` or
+`~/Library/Application Support/Virtua Fighter 3 Recomp`), Steam Deck / Linux the game's own folder or
+`~/.local/share/Virtua Fighter 3 Recomp`), what each is playing on, Wi-Fi or cable, and the ping shown.
 
 ## How it works
 

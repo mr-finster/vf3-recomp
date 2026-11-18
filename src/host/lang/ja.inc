@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "先にこの対戦を終えてから、もう一度リン�
 T(LINK_IS_TEAM_BATTLE, "チームバトルのルームです：ゲーム > バージョンで切り替えてから、もう一度リンクを開いてください。")
 T(LINK_IS_REVISION_D, "Revision Dのルームです：ゲーム > バージョンで切り替えてから、もう一度リンクを開いてください。")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "設定とセーブはゲームのフォルダに保存されるようになりました。ユーザーデータフォルダからコピーしました（元のデータもそのまま残っています）。")
+T(DATA_USER_LOCKED, "ゲームのフォルダに書き込めないため、設定とセーブはユーザーデータフォルダに保存します。")
+T(DATA_USER_SYSTEM, "ゲームがシステムフォルダにあるため、設定とセーブはユーザーデータフォルダに保存します。")
+T(DATA_USER_HIDDEN_COPY, "macOSがアプリの隠しコピーを動かしているため、Finderでアプリを移動するまで、設定とセーブはユーザーデータフォルダに保存します。")
+T(DATA_USER_NO_ROOM, "ゲームのフォルダにコピーする空きがないため、設定とセーブはユーザーデータフォルダのままです。")
+T(DATA_USER_COPY_FAILED, "ゲームのフォルダにコピーできなかったため、今回は設定とセーブはユーザーデータフォルダのままです。")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Virtua Fighter 3のROMを選んでください：MAMEの「vf3」セット（vf3.zip、Revision D）か、チームバトルの「vf3tb」（vf3tb.zip）。\n\n{where}")
 T(ROMS_COPIED_INTO, "{folder}にコピーされるので、これは一度だけです。")

@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "Termine d'abord ce match\xC2\xA0: puis rouvre le lien.")
 T(LINK_IS_TEAM_BATTLE, "Ce salon joue en Team Battle\xC2\xA0: passe-y dans Jeu > Version, puis rouvre le lien.")
 T(LINK_IS_REVISION_D, "Ce salon joue en Revision D\xC2\xA0: passe-y dans Jeu > Version, puis rouvre le lien.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Les réglages et sauvegardes sont maintenant gardés dans le dossier du jeu\xC2\xA0: les tiens y ont été copiés depuis ton dossier de données utilisateur, qui les a toujours.")
+T(DATA_USER_LOCKED, "Les réglages et sauvegardes sont gardés dans ton dossier de données utilisateur\xC2\xA0: impossible d'écrire dans le dossier du jeu.")
+T(DATA_USER_SYSTEM, "Les réglages et sauvegardes sont gardés dans ton dossier de données utilisateur\xC2\xA0: le jeu est dans un dossier système.")
+T(DATA_USER_HIDDEN_COPY, "Les réglages et sauvegardes sont gardés dans ton dossier de données utilisateur tant que tu n'as pas déplacé l'app avec le Finder\xC2\xA0: macOS en lance une copie cachée.")
+T(DATA_USER_NO_ROOM, "Les réglages et sauvegardes restent dans ton dossier de données utilisateur\xC2\xA0: il n'y a pas assez de place dans le dossier du jeu pour les copier.")
+T(DATA_USER_COPY_FAILED, "Les réglages et sauvegardes restent cette fois dans ton dossier de données utilisateur\xC2\xA0: ils n'ont pas pu être copiés dans le dossier du jeu.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Choisis ta copie de Virtua Fighter 3\xC2\xA0: le set «\xC2\xA0vf3\xC2\xA0» de MAME (vf3.zip, Revision D), ou son Team Battle, «\xC2\xA0vf3tb\xC2\xA0» (vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "Il est copié dans {folder}, tu ne le fais donc qu'une fois.")

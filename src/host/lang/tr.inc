@@ -831,6 +831,14 @@ T(LINK_FINISH_FIRST, "Önce bu maçı bitir: sonra bağlantıyı yeniden aç.")
 T(LINK_IS_TEAM_BATTLE, "Bu oda Team Battle oynuyor: Oyun > Sürüm'den ona geç, sonra bağlantıyı yeniden aç.")
 T(LINK_IS_REVISION_D, "Bu oda Revision D oynuyor: Oyun > Sürüm'den ona geç, sonra bağlantıyı yeniden aç.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Ayarlar ve kayıtlar artık oyunun klasöründe tutuluyor: seninkiler kullanıcı veri klasöründen oraya kopyalandı, orada da duruyorlar.")
+T(DATA_USER_LOCKED, "Ayarlar ve kayıtlar kullanıcı veri klasöründe tutuluyor: oyunun klasörüne yazılamıyor.")
+T(DATA_USER_SYSTEM, "Ayarlar ve kayıtlar kullanıcı veri klasöründe tutuluyor: oyun bir sistem klasöründe.")
+T(DATA_USER_HIDDEN_COPY, "Uygulamayı Finder ile taşıyana kadar ayarlar ve kayıtlar kullanıcı veri klasöründe tutulur: macOS onun gizli bir kopyasını çalıştırıyor.")
+T(DATA_USER_NO_ROOM, "Ayarlar ve kayıtlar kullanıcı veri klasöründe kalıyor: oyunun klasöründe onları kopyalayacak yer yok.")
+T(DATA_USER_COPY_FAILED, "Ayarlar ve kayıtlar bu sefer kullanıcı veri klasöründe kalıyor: oyunun klasörüne kopyalanamadılar.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Virtua Fighter 3 kopyanı seç: MAME'in \"vf3\" seti (vf3.zip, Revision D) ya da Team Battle, \"vf3tb\" (vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "Şu klasöre kopyalanır: {folder}. Bunu yalnızca bir kez yaparsın.")

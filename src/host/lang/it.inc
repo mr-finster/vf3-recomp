@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "Prima finisci questo incontro: poi riapri il link.")
 T(LINK_IS_TEAM_BATTLE, "Quella stanza gioca a Team Battle: passaci in Gioco > Versione, poi riapri il link.")
 T(LINK_IS_REVISION_D, "Quella stanza gioca a Revision D: passaci in Gioco > Versione, poi riapri il link.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Impostazioni e salvataggi ora stanno nella cartella del gioco: i tuoi sono stati copiati lì dalla tua cartella dei dati utente, che li ha ancora.")
+T(DATA_USER_LOCKED, "Impostazioni e salvataggi stanno nella tua cartella dei dati utente: non si può scrivere nella cartella del gioco.")
+T(DATA_USER_SYSTEM, "Impostazioni e salvataggi stanno nella tua cartella dei dati utente: il gioco è in una cartella di sistema.")
+T(DATA_USER_HIDDEN_COPY, "Impostazioni e salvataggi stanno nella tua cartella dei dati utente finché non sposti l'app con il Finder: macOS ne sta eseguendo una copia nascosta.")
+T(DATA_USER_NO_ROOM, "Impostazioni e salvataggi restano nella tua cartella dei dati utente: non c'è spazio nella cartella del gioco per copiarli.")
+T(DATA_USER_COPY_FAILED, "Stavolta impostazioni e salvataggi restano nella tua cartella dei dati utente: non è stato possibile copiarli nella cartella del gioco.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Scegli la tua copia di Virtua Fighter 3: il set \"vf3\" di MAME (vf3.zip, Revision D) o il suo Team Battle, \"vf3tb\" (vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "Viene copiato in {folder}, quindi lo fai una volta sola.")

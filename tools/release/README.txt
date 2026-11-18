@@ -17,22 +17,30 @@ WHAT YOU NEED
 
 
 FIRST LAUNCH
-1. Unzip and move "Virtua Fighter 3 Recomp" to Applications (or anywhere).
+1. Unzip and move the "Virtua Fighter 3 Recomp" folder to Applications (or anywhere): the whole
+   folder, as the game keeps its files in it, beside the app.
 2. The app isn't signed, so the first time macOS won't open it. Double-click it once, close the
    message, then go to System Settings > Privacy & Security, scroll down and click Open Anyway.
    (On macOS 14 and earlier you can instead right-click the app, choose Open, then Open again.)
-3. It asks for your vf3.zip. Choose it. It's copied into
-   ~/Library/Application Support/Virtua Fighter 3 Recomp/roms, so you only do this once.
+3. It asks for your vf3.zip. Choose it. It's copied into a "roms" folder beside the app, so you
+   only do this once.
 
-Prefer to keep everything in the game's folder (portable)? Put a file named portable.txt next to
-the app, in the same folder, or in the folder above it (an empty one will do). The game then keeps everything in that folder
-and nothing in ~/Library/Application Support: settings, saves, screenshots, log.txt, and your
-vf3.zip, which it asks for once and copies into a "roms" folder there. (An app that hasn't been
-moved since it was downloaded runs from a hidden copy that can't see the file: move it with the
-Finder first.)
+WHERE YOUR FILES GO (portable by default)
+The game keeps everything in the folder the app is in: settings, saves, screenshots, log.txt and
+your vf3.zip. To keep them when you update, put the new app in the same folder.
+- From an earlier version? The first time, the game copies your settings and saves there from
+  ~/Library/Application Support/Virtua Fighter 3 Recomp (which keeps them), and reads your vf3.zip
+  from there.
+- When it can't use that folder, it uses ~/Library/Application Support/Virtua Fighter 3 Recomp, as
+  before, and says why once: the app hasn't been moved since it was downloaded (macOS runs a hidden
+  copy of it: move it with the Finder), it's in /Applications on its own (give it a folder of its
+  own there), or the folder can't be written to.
+- A file named userdata.txt beside the app (or in the folder above) keeps everything in
+  ~/Library/Application Support/Virtua Fighter 3 Recomp; a portable.txt keeps everything beside the
+  app whatever happens. An empty file will do.
 
-Keep your ROMs in a folder of your own? Add a line to settings.ini (in the data folder above, or
-beside the app in portable mode):  roms_folder = ~/ROMs/vf3
+Keep your ROMs in a folder of your own? Add a line to settings.ini (in the game's data folder,
+above):  roms_folder = ~/ROMs/vf3
 or start it from Terminal:  open "Virtua Fighter 3 Recomp.app" --args --roms ~/ROMs/vf3
 (or set VF3_ROMS). The game looks there first for vf3.zip and only reads it; log.txt says which
 folder it used, or where it looked when the zip isn't there (it then looks in the usual place).
@@ -70,9 +78,9 @@ then lowers the antialiasing and the render scale; all come back once it can kee
 
 
 YOUR FILES
-Settings, saves (rankings, the arcade settings), screenshots and your ROMs are in
-~/Library/Application Support/Virtua Fighter 3 Recomp (or beside the app, with a portable.txt
-there). log.txt there says what the game found and did, for bug reports.
+Settings, saves (rankings, the arcade settings), screenshots and your ROMs are beside the app (or in
+~/Library/Application Support/Virtua Fighter 3 Recomp when it can't use that folder, or with a
+userdata.txt). log.txt there says what the game found and did, and where, for bug reports.
 
 
 CREDITS

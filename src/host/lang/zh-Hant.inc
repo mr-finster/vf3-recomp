@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "請先打完這場對戰，再開啟連結。")
 T(LINK_IS_TEAM_BATTLE, "這個房間玩的是 Team Battle：在 遊戲 > 版本 切換後，再開啟連結。")
 T(LINK_IS_REVISION_D, "這個房間玩的是 Revision D：在 遊戲 > 版本 切換後，再開啟連結。")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "設定和存檔現在保存在遊戲資料夾中：已從你的使用者資料夾複製過來，原檔案仍保留在那裡。")
+T(DATA_USER_LOCKED, "遊戲資料夾無法寫入，設定和存檔保存在你的使用者資料夾中。")
+T(DATA_USER_SYSTEM, "遊戲位於系統資料夾中，設定和存檔保存在你的使用者資料夾中。")
+T(DATA_USER_HIDDEN_COPY, "macOS 正在執行此 App 的隱藏複本，在你用 Finder 移動 App 之前，設定和存檔保存在你的使用者資料夾中。")
+T(DATA_USER_NO_ROOM, "遊戲資料夾沒有空間複製，設定和存檔仍保存在你的使用者資料夾中。")
+T(DATA_USER_COPY_FAILED, "無法複製到遊戲資料夾，本次設定和存檔仍保存在你的使用者資料夾中。")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "請選擇你的 Virtua Fighter 3：MAME 的「vf3」ROM 集（vf3.zip，Revision D），或 Team Battle 的「vf3tb」（vf3tb.zip）。\n\n{where}")
 T(ROMS_COPIED_INTO, "它會被複製到 {folder}，只需做一次。")

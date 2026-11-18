@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "Beende zuerst dieses Match: dann öffne den Link erneut.")
 T(LINK_IS_TEAM_BATTLE, "Dieser Raum spielt Team Battle: wechsle in Spiel > Version, dann öffne den Link erneut.")
 T(LINK_IS_REVISION_D, "Dieser Raum spielt Revision D: wechsle in Spiel > Version, dann öffne den Link erneut.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Einstellungen und Spielstände liegen jetzt im Spielordner: deine wurden aus deinem Benutzerdatenordner hierher kopiert, die Originale sind noch dort.")
+T(DATA_USER_LOCKED, "Einstellungen und Spielstände liegen in deinem Benutzerdatenordner: in den Spielordner kann nicht geschrieben werden.")
+T(DATA_USER_SYSTEM, "Einstellungen und Spielstände liegen in deinem Benutzerdatenordner: das Spiel ist in einem Systemordner.")
+T(DATA_USER_HIDDEN_COPY, "Einstellungen und Spielstände liegen in deinem Benutzerdatenordner, bis du die App mit dem Finder verschiebst: macOS führt eine versteckte Kopie davon aus.")
+T(DATA_USER_NO_ROOM, "Einstellungen und Spielstände bleiben in deinem Benutzerdatenordner: im Spielordner ist kein Platz, um sie zu kopieren.")
+T(DATA_USER_COPY_FAILED, "Einstellungen und Spielstände bleiben diesmal in deinem Benutzerdatenordner: sie konnten nicht in den Spielordner kopiert werden.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Wähle deine Kopie von Virtua Fighter 3: MAMEs Set „vf3“ (vf3.zip, Revision D) oder sein Team Battle, „vf3tb“ (vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "Sie wird nach {folder} kopiert, du machst das also nur einmal.")

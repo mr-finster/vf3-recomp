@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "Termina esta partida primero: luego abre el enlace otra ve
 T(LINK_IS_TEAM_BATTLE, "Esa sala juega Team Battle: cámbialo en Juego > Versión y abre el enlace otra vez.")
 T(LINK_IS_REVISION_D, "Esa sala juega Revision D: cámbialo en Juego > Versión y abre el enlace otra vez.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Los ajustes y las partidas guardadas ahora se guardan en la carpeta del juego: los tuyos se copiaron allí desde tu carpeta de datos de usuario, que aún los conserva.")
+T(DATA_USER_LOCKED, "Los ajustes y las partidas guardadas se guardan en tu carpeta de datos de usuario: no se puede escribir en la carpeta del juego.")
+T(DATA_USER_SYSTEM, "Los ajustes y las partidas guardadas se guardan en tu carpeta de datos de usuario: el juego está en una carpeta del sistema.")
+T(DATA_USER_HIDDEN_COPY, "Los ajustes y las partidas guardadas se guardan en tu carpeta de datos de usuario hasta que muevas la app con el Finder: macOS está ejecutando una copia oculta.")
+T(DATA_USER_NO_ROOM, "Los ajustes y las partidas guardadas se quedan en tu carpeta de datos de usuario: no hay espacio en la carpeta del juego para copiarlos.")
+T(DATA_USER_COPY_FAILED, "Esta vez, los ajustes y las partidas guardadas se quedan en tu carpeta de datos de usuario: no se pudieron copiar a la carpeta del juego.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Elige tu copia de Virtua Fighter 3: el set \"vf3\" de MAME (vf3.zip, Revision D) o su Team Battle, \"vf3tb\" (vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "Se copia en {folder}, así que solo lo haces una vez.")

@@ -836,6 +836,14 @@ T(LINK_FINISH_FIRST, "Finish this match first: then open the link again.")
 T(LINK_IS_TEAM_BATTLE, "That room plays Team Battle: switch to it in Game > Version, then open the link again.")
 T(LINK_IS_REVISION_D, "That room plays Revision D: switch to it in Game > Version, then open the link again.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "Settings and saves are now kept in the game's folder: yours were copied there from your user data folder, which still has them.")   // (the first start in the game's folder: an earlier version's settings, saves and ROM copy brought over)
+T(DATA_USER_LOCKED, "Settings and saves are kept in your user data folder: the game's folder can't be written to.")   // (Windows, Mac: not writable, a path too long, a name Windows can't open)
+T(DATA_USER_SYSTEM, "Settings and saves are kept in your user data folder: the game is in a system folder.")   // (Program Files, Windows, a temp folder; /Applications itself...)
+T(DATA_USER_HIDDEN_COPY, "Settings and saves are kept in your user data folder until you move the app with the Finder: macOS is running a hidden copy of it.")   // (App Translocation: a downloaded app not moved yet)
+T(DATA_USER_NO_ROOM, "Settings and saves stay in your user data folder: there isn't room in the game's folder to copy them.")   // (the first start in the game's folder: the user data folder's files wouldn't fit)
+T(DATA_USER_COPY_FAILED, "Settings and saves stay in your user data folder this time: they couldn't be copied into the game's folder.")   // (the first start in the game's folder: a copy failed or changed meanwhile; tried again next start)
+
 // ---- the game's own dialogs: choosing the ROM the first time, a start that failed (system boxes, before the menu) ----
 T(ROMS_CHOOSE, "Choose your copy of Virtua Fighter 3: MAME's \"vf3\" set (vf3.zip, Revision D), or its Team Battle, \"vf3tb\" (vf3tb.zip).\n\n{where}")   // ({where}: ROMS_COPIED_INTO)
 T(ROMS_COPIED_INTO, "It's copied into {folder}, so you only do this once.")

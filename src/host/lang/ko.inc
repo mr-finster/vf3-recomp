@@ -830,6 +830,14 @@ T(LINK_FINISH_FIRST, "먼저 이 대전을 끝내고 링크를 다시 여세요.
 T(LINK_IS_TEAM_BATTLE, "팀 배틀 방이에요: 게임 > 버전에서 바꾼 뒤 링크를 다시 여세요.")
 T(LINK_IS_REVISION_D, "Revision D 방이에요: 게임 > 버전에서 바꾼 뒤 링크를 다시 여세요.")
 
+// ---- where the settings and saves are kept (data_folder.h): said once at the start; the same in VF1-VF4 ----
+T(DATA_COPIED, "이제 설정과 저장 데이터는 게임 폴더에 보관돼요. 사용자 데이터 폴더에서 복사해 왔고, 원래 데이터도 그대로 남아 있어요.")
+T(DATA_USER_LOCKED, "게임 폴더에 쓸 수 없어서 설정과 저장 데이터는 사용자 데이터 폴더에 보관해요.")
+T(DATA_USER_SYSTEM, "게임이 시스템 폴더에 있어서 설정과 저장 데이터는 사용자 데이터 폴더에 보관해요.")
+T(DATA_USER_HIDDEN_COPY, "macOS가 게임의 숨겨진 사본을 실행하고 있어서, Finder로 게임을 이동하기 전까지 설정과 저장 데이터는 사용자 데이터 폴더에 보관해요.")
+T(DATA_USER_NO_ROOM, "게임 폴더에 복사할 공간이 없어서 설정과 저장 데이터는 사용자 데이터 폴더에 그대로 있어요.")
+T(DATA_USER_COPY_FAILED, "게임 폴더로 복사하지 못해서 이번에는 설정과 저장 데이터가 사용자 데이터 폴더에 그대로 있어요.")
+
 // ---- the game's own dialogs ----
 T(ROMS_CHOOSE, "Virtua Fighter 3 롬을 골라 주세요: MAME의 \"vf3\" 세트(vf3.zip, Revision D) 또는 팀 배틀 \"vf3tb\"(vf3tb.zip).\n\n{where}")
 T(ROMS_COPIED_INTO, "{folder}에 복사되니 한 번만 하면 돼요.")
