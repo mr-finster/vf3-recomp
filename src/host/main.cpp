@@ -4178,7 +4178,11 @@ int main(int argc, char **argv)
 		SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 	};
 	cu.picture = [&, draw_spinner](SDL_Renderer *r, const SDL_FRect &box) {
-		if (const int st = cu.status(); st != preview_said) { preview_said = st; menu.refresh(); }   // (its words: made again)
+		if (const int st = cu.status(); st != preview_said) {   // (its words: made again)
+			preview_said = st;
+			menu.refresh();
+			if (hidden) fprintf(stderr, "(test) preview: %s\n", st == 2 ? "showing" : st == 3 ? "failed" : "loading");   // (tools/test_preview_roms.sh)
+		}
 		if (!preview) return;
 		preview->hold(false);
 		if (rec_menu) {   // (a recording: the preview in step with its pictures; its boot not in it, a change's wait a

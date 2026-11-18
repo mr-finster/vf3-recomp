@@ -1205,6 +1205,10 @@ std::vector<uint16_t> head_pieces(const Model3 &b, const Sites &s, int c)
 	return v;
 }
 
+// (Off: emptying Kage's mask polygons from his chest left holes in his suit below the neck (the owner, picture 28): they are
+// the collar too. Kept off till they can be given a texture of their own instead)
+constexpr bool EMPTY_CHEST_HEAD_POLYS = false;
+
 // A model's polygons textured from the given places (bit p: logical place p) emptied, the rest kept; false (nothing
 // done) when none is, or when a kept polygon shares a vertex with an emptied one
 bool empty_polys(std::vector<uint32_t> &w, uint32_t places)
@@ -1373,7 +1377,7 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	if (d.head >= 0) {
 		emptied = HEAD_CHAINS[body];
 		for (uint16_t id : head_pieces(b, s, body)) emptied.push_back(id);
-		if (d.upper < 0) {
+		if (EMPTY_CHEST_HEAD_POLYS && d.upper < 0) {
 			chest = b.peek32(b.peek32(b.peek32(s.costume_table + 4 * uint32_t(body))) + 8);
 			for (int p = 1; p <= pb.head_n && p < 12; p++) head_set |= 1u << p;
 			std::vector<uint32_t> w;
@@ -1789,7 +1793,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			}
 			// and the body's chest's polygons textured from its head set (Kage's hood over the mouth, a neck): under another
 			// head they'd reach over it
-			if (d.head >= 0 && d.upper < 0) {
+			if (EMPTY_CHEST_HEAD_POLYS && d.head >= 0 && d.upper < 0) {
 				const uint32_t chest = cm.parts[2];
 				const Places pb = places_of(board, s, B);
 				uint32_t head_set = 0;
