@@ -160,14 +160,14 @@ bool look_preview::replay(int fighter, const fighter_look::Look &look)
 	int row = 0, col = 0;
 	if (!where(fighter, row, col)) return false;
 	// the fighter shown on player 2's side (their cursor from Kage, the top row's sixth: facing the game's camera, the
-	// stage seen behind them as a match shows it); player 1 Akira (where their cursor starts), or Pai or Lau beside him:
-	// not the fighter, nor the head worn (one place a model: the head would be refused)
+	// stage seen behind them as a match shows it); player 1 Akira (where their cursor starts), or the next of the top row:
+	// not the fighter, nor a costume the look takes a part from (one place a model: the part would be refused)
 	if (row) press(c.down[1], 4), run(10);
 	for (int k = 5; k < col; k++) press(c.right[1], 4), run(10);
 	for (int k = col; k < 5; k++) press(c.left[1], 4), run(10);
-	const int p1[3] = { 0, 6, 4 };   // (Akira, Pai, Lau: the top row's first three)
+	const int p1[6] = { 0, 6, 4, 7, 5, 3 };   // (the top row: Akira, Pai, Lau, Wolf, Jeffry, Kage)
 	int p1_col = 0;
-	while (p1_col < 2 && (p1[p1_col] == fighter || p1[p1_col] == look.head)) p1_col++;
+	while (p1_col < 5 && (p1[p1_col] == fighter || p1[p1_col] == look.head || p1[p1_col] == look.upper || p1[p1_col] == look.lower)) p1_col++;
 	for (int k = 0; k < p1_col; k++) press(c.right[0], 4), run(10);
 	press(c.punch[0], 4);
 	run(26);

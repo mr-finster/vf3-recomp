@@ -1526,6 +1526,22 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 			}
 		}
 	}
+	// legs (or arms) drawn by the joints, or none (Pai's and Jeffry's shins, Shun's second outfit's: empty models, the
+	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped
+	for (int upper : { 1, 0 }) {
+		const int D = upper ? d.upper : d.lower;
+		if (D < 0) continue;
+		for (int c : { B, D }) {
+			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
+			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
+				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
+				if (w == 0xFFFFFFFF || uint16_t(w) == 0xFFFF || model_size(b, uint16_t(w)) == 0) {
+					cm.why = fighter_name(c) + (c >= 13 ? " 2P" : "") + (upper ? "'s arms are drawn by their joints" : "'s legs are drawn by their joints");
+					return cm;
+				}
+			}
+		}
+	}
 	cm.plan = plan_for(b, s, B, d);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));

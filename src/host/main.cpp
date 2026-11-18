@@ -4126,13 +4126,14 @@ int main(int argc, char **argv)
 		preview->hold(true);
 	};
 	cu.show = [&](int f, const looks::Look &l) { if (preview) preview->want(f, l); };
-	cu.head_refusal = [&](int body, int head) -> std::string {   // (from the ROM alone: worked out once a pair)
+	cu.parts_refusal = [&](int body, int head, int upper, int lower) -> std::string {   // (from the ROM alone: worked out once a look)
 		static std::map<int, std::string> known;
-		if (body < 0 || body >= 26 || head < 0 || head >= 26) return "";
-		const int k = body * 32 + head;
+		auto ok = [](int c) { return c >= -1 && c < 26; };
+		if (body < 0 || body >= 26 || !ok(head) || !ok(upper) || !ok(lower)) return "";
+		const int k = ((body * 32 + head + 1) * 32 + upper + 1) * 32 + lower + 1;
 		auto it = known.find(k);
 		if (it != known.end()) return it->second;
-		return known[k] = m3::custom::head_refusal(board, body, head);
+		return known[k] = m3::custom::parts_refusal(board, body, head, upper, lower);
 	};
 	if (rec_menu) cu.now = [&] { return rec_menu_ns ? rec_menu_ns() : SDL_GetTicksNS(); };
 	cu.demo = [&](const std::vector<customise::Host::DemoStep> &steps) {
@@ -4801,7 +4802,7 @@ int main(int argc, char **argv)
 		const bool one = board.profile == &m3::VF3_TB && cfg.tb_one;
 		const bool stage = cfg.online.stage_select;
 		online.release = VF3_VERSION;
-		// (and Customize's looks' flag, "+looks2", last: a game with Customize says so whatever its looks; the pool's
+		// (and Customize's looks' flag, "+looks3", last: a game with Customize says so whatever its looks; the pool's
 		// the same, so it meets every release as ever, and a look goes only to a game whose version has it)
 		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : "") + vf3net::LOOKS_FLAG,
 		                    vf3net::content_hash(board), "" };   // (the online version, not the release's)

@@ -28,10 +28,10 @@ const char *const SHORT[looks::FIGHTERS] = { "Akira", "Jacky", "Sarah", "Kage", 
 // panel's tiles (as many as the most a panel has: the colours' three rows, ROW apart, of the as made dash, 16 chips and
 // Custom; a panel shows only its own, the rest have no element), then the stage
 constexpr int COLOURS = 3, CHIPS = 16, ROW = CHIPS + 2;   // (a row: 0 as made, 1-16 the chips, 17 Custom)
-enum : int { CAT = 0, CATS = 4, PREV = CAT + CATS, NEXT, PROFILE, SLOT, OPTIONS = SLOT + looks::SLOTS,
+enum : int { CAT = 0, CATS = 6, PREV = CAT + CATS, NEXT, PROFILE, SLOT, OPTIONS = SLOT + looks::SLOTS,
              TILE, TILES = COLOURS * ROW, STAGE = TILE + TILES, COUNT };
-enum : int { C_HEAD, C_COLOURS, C_OUTFIT, C_MOVES };
-const tr::text CAT_NAME[CATS] = { tr::CU_HEAD, tr::CU_COLOURS, tr::CU_OUTFIT, tr::CU_MOVES };
+enum : int { C_HEAD, C_UPPER, C_LOWER, C_COLOURS, C_OUTFIT, C_MOVES };
+const tr::text CAT_NAME[CATS] = { tr::CU_HEAD, tr::CU_UPPER, tr::CU_LOWER, tr::CU_COLOURS, tr::CU_OUTFIT, tr::CU_MOVES };
 const tr::text ROW_NAME[COLOURS] = { tr::CU_CLOTHES, tr::CU_SKIN, tr::CU_HAIR };
 constexpr int OUTFITS = 3;   // (own, Type A, Type B)
 
@@ -71,8 +71,13 @@ int head_costume(int t)   // (the list's row t: 0 own, -1)
 }
 int head_row(int costume) { for (int t = 1; t < HEADS_N; t++) if (head_costume(t) == costume) return t; return 0; }
 std::string head_name(int t) { const int c = head_costume(t); return c < 0 ? std::string(tr::CU_OWN) : std::string(SHORT[c % 13]) + (c >= 13 ? " 2P" : ""); }
-bool is_list(int c) { return c == C_OUTFIT || c == C_HEAD; }
-int list_size(int c) { return c == C_OUTFIT ? OUTFITS : c == C_HEAD ? HEADS_N : 1; }
+// the parts from other costumes: the head, the upper body (chest, arms, hands), the lower body (hips, legs, feet), each
+// a list as the heads' (the fighter's own, then every costume's but Dural's)
+bool is_part(int c) { return c == C_HEAD || c == C_UPPER || c == C_LOWER; }
+int8_t &part_of(looks::Look &l, int c) { return c == C_UPPER ? l.upper : c == C_LOWER ? l.lower : l.head; }
+int8_t part_of(const looks::Look &l, int c) { return c == C_UPPER ? l.upper : c == C_LOWER ? l.lower : l.head; }
+bool is_list(int c) { return c == C_OUTFIT || is_part(c); }
+int list_size(int c) { return c == C_OUTFIT ? OUTFITS : is_part(c) ? HEADS_N : 1; }
 
 // The moves: the fighter's own, then the others' whole movesets (the select's order: the playable cast, the fighter left
 // out; never Dural's)
@@ -182,7 +187,7 @@ menu_page page(Host &h)
 			return k == 0 ? v == 0 : k == ROW - 1 ? v != 0 && chip_of(v, t / ROW) < 0 : v != 0 && chip_of(v, t / ROW) == k - 1;
 		}
 		case C_OUTFIT: return int(l.outfit) + 1 == t;
-		case C_HEAD: return t == 0 ? l.head < 0 : l.head == head_costume(t);
+		case C_HEAD: case C_UPPER: case C_LOWER: return t == 0 ? part_of(l, c) < 0 : part_of(l, c) == head_costume(t);
 		default: return false;
 		}
 	};
@@ -191,18 +196,18 @@ menu_page page(Host &h)
 		switch (c) {
 		case C_COLOURS: if (t % ROW < ROW - 1) colour_of(l, t / ROW) = t % ROW ? chips(t / ROW)[size_t(t % ROW - 1)] : 0; break;
 		case C_OUTFIT: l.outfit = int8_t(t - 1); break;
-		case C_HEAD: l.head = int8_t(head_costume(t)); break;
+		case C_HEAD: case C_UPPER: case C_LOWER: part_of(l, c) = int8_t(head_costume(t)); break;
 		default: break;
 		}
 		return l;
 	};
-	// a head that doesn't go on this body (its outfit's: as picked the first): dimmed, its reason in the bar
-	auto guard_why = [&h, look](int c, int t) -> std::string {
-		if (c != C_HEAD || !h.head_refusal) return "";
-		const int head = head_costume(t);
-		if (head < 0) return "";
+	// a part that doesn't go on this body (its outfit's: as picked the first) with the look's other parts: dimmed, its
+	// reason in the bar
+	auto guard_why = [&h, look, with](int c, int t) -> std::string {
+		if (!is_part(c) || !h.parts_refusal || head_costume(t) < 0) return "";
+		const looks::Look l = with(look(), c, t);
 		const int body = fighter() + (look().outfit == 1 ? 13 : 0);
-		return h.head_refusal(body, head);
+		return h.parts_refusal(body, l.head, l.upper, l.lower);
 	};
 	auto send = [&h](const looks::Look &l) {
 		if (sent_fighter == fighter() && sent == l) return;
@@ -228,13 +233,20 @@ menu_page page(Host &h)
 			// any head that goes on this body)
 			l.outfit = int8_t(rng() % 3 == 0 ? -1 : int(rng() % 2));
 			for (int k = 0; k < COLOURS; k++) colour_of(l, k) = rng() % 3 == 0 ? 0 : chips(k)[rng() % CHIPS];
-			l.head = -1;
-			if (rng() % 3 != 0 && h.head_refusal) {
+			// (the head, the upper and the lower body: each the fighter's own a third of the time, else another's that goes on
+			// this body with the parts chosen so far)
+			l.head = l.upper = l.lower = -1;
+			for (int c : { C_HEAD, C_UPPER, C_LOWER }) {
+				if (rng() % 3 == 0 || !h.parts_refusal) continue;
 				const int body = f + (l.outfit == 1 ? 13 : 0);
 				std::vector<int> fit;
-				for (int t = 1; t < HEADS_N; t++)
-					if (head_costume(t) % 13 != f && h.head_refusal(body, head_costume(t)).empty()) fit.push_back(head_costume(t));
-				if (!fit.empty()) l.head = int8_t(fit[rng() % fit.size()]);
+				for (int t = 1; t < HEADS_N; t++) {
+					if (head_costume(t) % 13 == f) continue;
+					looks::Look k = l;
+					part_of(k, c) = int8_t(head_costume(t));
+					if (h.parts_refusal(body, k.head, k.upper, k.lower).empty()) fit.push_back(head_costume(t));
+				}
+				if (!fit.empty()) part_of(l, c) = int8_t(fit[rng() % fit.size()]);
 			}
 		}
 		l = looks::normalise(f, l);
@@ -349,7 +361,7 @@ menu_page page(Host &h)
 	// X / Delete on a tile: its place back to the fighter's own (the colour's row as made, the outfit, the moves)
 	auto remove = [&h, put_on, look, send](int t) {
 		if (cat == C_COLOURS) put_on(cat, t / ROW * ROW);
-		else if (cat == C_OUTFIT || cat == C_HEAD) put_on(cat, 0);
+		else if (cat == C_OUTFIT || is_part(cat)) put_on(cat, 0);
 		else { look().moves = -1; h.changed(); send(look()); }
 	};
 	// The moves turned (Left / Right; A a step on): the fighter's own, then another's whole moveset
@@ -566,7 +578,7 @@ menu_page page(Host &h)
 		const looks::Look &l = look();
 		r += "<div class=\"cu-cats\">";
 		for (int c = 0; c < CATS; c++) {
-			const std::string n = c == C_COLOURS ? std::to_string(COLOURS) : c == C_OUTFIT ? "2" : c == C_HEAD ? std::to_string(HEADS_N - 1)
+			const std::string n = c == C_COLOURS ? std::to_string(COLOURS) : c == C_OUTFIT ? "2" : is_part(c) ? std::to_string(HEADS_N - 1)
 			                    : std::to_string(int(movesets(f).size()) - 1);
 			r += "<div " + menu_row(CAT + c, sel, "cu-cat" + std::string(c == cat ? " on" : "")) + "><div class=\"cu-catname\">" + E(CAT_NAME[c]) +
 			     "</div><div class=\"cu-count\">" + n + "</div></div>";
@@ -577,7 +589,7 @@ menu_page page(Host &h)
 		if (cat == C_MOVES)   // (the moveset: Left / Right)
 			r += "<div class=\"cu-headtabs\"><div " + menu_row(TILE, sel, "cu-tab mvval preset") + "><span class=\"tri back\"></span>" +
 			     E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) + "<span class=\"tri\"></span></div></div>";
-		else r += "<div class=\"cu-headcount\">" + (cat == C_COLOURS ? std::to_string(COLOURS) : cat == C_HEAD ? std::to_string(HEADS_N - 1) : std::string("2")) + "</div>";
+		else r += "<div class=\"cu-headcount\">" + (cat == C_COLOURS ? std::to_string(COLOURS) : is_part(cat) ? std::to_string(HEADS_N - 1) : std::string("2")) + "</div>";
 		r += "</div>";
 		if (cat == C_MOVES) {
 			// what the moves bring, and what stays the body's, in words
@@ -602,7 +614,7 @@ menu_page page(Host &h)
 			}
 			r += "</div>";
 		}
-		else if (cat == C_HEAD) {
+		else if (is_part(cat)) {
 			// two columns (down the first, then the second): "03  Lau", the first row the fighter's own; a head that
 			// doesn't go on this body dimmed
 			const int rows = (HEADS_N + 1) / 2, rh = 26, cw = 188;
@@ -653,8 +665,8 @@ menu_page page(Host &h)
 				what = E(tr::CU_OUTFIT) + " · " + E(NAME[t]);
 				where = std::to_string(t) + " / 2";
 			}
-			else if (cat == C_HEAD) {
-				what = E(tr::CU_HEAD) + " · " + E(head_name(t));
+			else if (is_part(cat)) {
+				what = E(CAT_NAME[cat]) + " · " + E(head_name(t));
 				where = std::to_string(t) + " / " + std::to_string(HEADS_N - 1);
 				if (const std::string why = guard_why(cat, t); !why.empty()) {
 					what += " <span class=\"cu-guard\">· " + E(why) + "</span>";
@@ -694,6 +706,8 @@ menu_page page(Host &h)
 		                      : cat == C_COLOURS ? (sel >= TILE && sel < TILE + TILES && (sel - TILE) % ROW == ROW - 1 ? tr::CU_HELP_CUSTOM : tr::CU_HELP_COLOUR)
 		                      : cat == C_OUTFIT ? tr::CU_HELP_OUTFIT
 		                      : cat == C_HEAD ? tr::CU_HELP_HEAD
+		                      : cat == C_UPPER ? tr::CU_HELP_UPPER
+		                      : cat == C_LOWER ? tr::CU_HELP_LOWER
 		                      : tr::CU_HELP_MOVES;
 		r += "<div class=\"cu-foot\"><div class=\"cu-help\">" + E(help) + "</div><div class=\"cu-hints\">";
 		if (pad) r += hint("Y", tr::HINT_RANDOM) + hint("X", tr::HINT_REMOVE) + hint("B", tr::HINT_BACK) + hint("A", tr::HINT_PUT_ON);
