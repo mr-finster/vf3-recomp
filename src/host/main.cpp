@@ -4158,7 +4158,12 @@ int main(int argc, char **argv)
 	// (the stages behind the fighter: the versus's list's places with a stage of their own, by its own order)
 	for (int k : { 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 0 }) cu.stages.push_back(k);
 	cu.stage = cfg.customize_stage;
-	cu.stage_name = [](int k) -> std::string { return k < 0 ? std::string(tr::CU_STAGE) : tr::fill(tr::CU_STAGE_N, { { "n", std::to_string(k == 0 ? 13 : k) } }); };
+	cu.stage_name = [](int k) -> std::string {   // (the versus list's places 1-12 and 0, by what each shows)
+		static const tr::text *const names[13] = { &tr::CU_ST_BEACH, &tr::CU_ST_CAVE, &tr::CU_ST_CASTLE, &tr::CU_ST_SNOW, &tr::CU_ST_SITE, &tr::CU_ST_PALACE,
+			&tr::CU_ST_ROOF, &tr::CU_ST_WALL, &tr::CU_ST_DESERT, &tr::CU_ST_SUBWAY, &tr::CU_ST_TEMPLE, &tr::CU_ST_HARBOUR, &tr::CU_ST_DOJO };
+		if (k >= 0 && k < 13) return std::string(*names[k]);
+		return k < 0 ? std::string(tr::CU_STAGE) : tr::fill(tr::CU_STAGE_N, { { "n", std::to_string(k) } });
+	};
 	cu.stage_changed = [&](int k) { cfg.customize_stage = k; cfg_dirty = true; if (preview) preview->stage(k); };
 	// A spinner over the picture while a change loads (VF4's: three quarters of a ring going round, the menu's yellow)
 	auto draw_spinner = [](SDL_Renderer *r, float cx, float cy, float radius, float width) {
