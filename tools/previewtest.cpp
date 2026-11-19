@@ -4,6 +4,7 @@
 #include "../src/host/look_preview.h"
 #include "../src/host/customise_preview.h"
 #include "../src/host/png.h"
+#include "../src/video/r3d_scene.h"
 
 #include <chrono>
 #include <cstdio>
@@ -61,6 +62,22 @@ int main(int argc, char **argv)
 		for (uint32_t &p : px) p = 0xFF000000u | (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);
 		write_png((out + "/" + name + ".png").c_str(), px.data(), pv.width(), pv.height());
 	};
+	if (const char *mf = getenv("PT_MODELS")) {   // (the preview board's models now: viewport, address, textures, as vf3study's models)
+		video::SceneBuilder bld;
+		video::Scene sc;
+		bld.build(pv.board(), sc);
+		if (FILE *f = fopen(mf, "w")) {
+			for (size_t v = 0; v < sc.viewports.size(); v++)
+				for (auto &m : sc.viewports[v].models) {
+					fprintf(f, "%zu %06X |", v, m.addr);
+					for (auto &me : *m.meshes)
+						if (me.textured) fprintf(f, " t%d,%d,%dx%d,p%d", me.x, me.y, me.width, me.height, me.page ^ m.page);
+						else fprintf(f, " c%02X%02X%02X", me.verts[0].colour[0], me.verts[0].colour[1], me.verts[0].colour[2]);
+					fprintf(f, "\n");
+				}
+			fclose(f);
+		}
+	}
 	if (getenv("LIGHTCMP")) {   // (the light, preview against match: the round's first frame, shown again for each picture
 		// so the pose is the same; the game's own picture of that frame (both fighters, the game's camera) as match.png;
 		// the preview's from the game camera's direction (VF3_PREVIEW_NOTURN) as same.png, and at 135 degrees as
@@ -89,6 +106,28 @@ int main(int argc, char **argv)
 		ras.compose(under.data(), px.data());
 		for (uint32_t &p : px) p |= 0xFF000000u;
 		write_png((out + "/match.png").c_str(), px.data(), ras.width(), ras.height());
+		return 0;
+	}
+	if (const char *list = getenv("SHEET")) {   // (SHEET=FILE: lines "fighter outfit head name": each look shown in turn, a close picture at CLOSE's angle)
+		float dist = 1.3f, rise = 0.6f, yaw = 135;
+		if (getenv("CLOSE")) sscanf(getenv("CLOSE"), "%f,%f,%f", &dist, &rise, &yaw);
+		FILE *fl = fopen(list, "r");
+		char line[256];
+		while (fl && fgets(line, sizeof line, fl)) {
+			int ff = 0, o = 0, h = -1;
+			char name[200];
+			if (sscanf(line, "%d %d %d %199s", &ff, &o, &h, name) != 4) continue;
+			fighter_look::Look k;
+			k.outfit = int8_t(o);
+			k.head = int8_t(h);
+			pv.show(ff, k);
+			pv.camera(yaw, dist, rise);
+			for (int i = 0; i < 3; i++) pv.step();
+			shot(name);
+			printf("shown %s\n", name);
+			fflush(stdout);
+		}
+		if (fl) fclose(fl);
 		return 0;
 	}
 	if (getenv("CLOSE")) {   // (close on the head and neck: CLOSE=dist,height; a picture at four angles, then done)

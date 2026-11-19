@@ -38,6 +38,7 @@ look_preview::look_preview(const m3::Profile *profile, const std::string &zip)
 	if (!m_board->load(zip, err)) { m_board.reset(); return; }
 	// (the CROM's patches, from the boot: Customize's, and Play as Dural's for her place on the select)
 	if (!m_board->set_customize(true)) { m_board.reset(); return; }
+	m_board->custom_keep_uploads = true;   // (the game's uploads of the fighters' tiles kept: a look's colours put on as a match does, recolour_side)
 	m_board->set_dural(true, true);
 	m_ok = true;
 	set_scale(2);

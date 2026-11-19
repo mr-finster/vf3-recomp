@@ -703,7 +703,6 @@ void model_rects(const Model3 &b, uint32_t id, uint8_t group, std::vector<Rect> 
 			if ((h[4] >> 6 & 1) == 1) out.push_back(r);   // (sheet 1: the fighters')
 		}
 		const int count = (h[0] & 0x40) ? 4 : 3;
-		if (h[1] & 4) break;
 		i += 7 + uint32_t(count - SHARED[h[0] & 0xF]) * 4;
 	}
 }
@@ -779,10 +778,15 @@ Hsv hsv(const Rgb &c)
 	if (d > 0) o.h = mx == c.r ? 60 * std::fmod((c.g - c.b) / d + 6, 6.0f) : mx == c.g ? 60 * ((c.b - c.r) / d + 2) : 60 * ((c.r - c.g) / d + 4);
 	return o;
 }
-bool skin_like(const Rgb &c)
+// (a fighter's skin as saturated as its face's: Jeffry's dark skin is a deep orange, saturation 0.75-0.88 against the
+// others' 0.25-0.6 (their faces' middle), so with the others' bound his arms and chest were taken as clothes (blue under
+// a blue clothes colour). The bound by fighter: its face's middle saturation + 0.15, at least 0.72 (Wolf's second
+// outfit's orange shirt, 0.75-0.9, stays clothes))
+float skin_s_max(int costume) { return costume % 13 == 5 ? 0.95f : 0.72f; }
+bool skin_like(const Rgb &c, int costume)
 {
 	const Hsv k = hsv(c);
-	return k.v >= 0.15f && k.s >= 0.15f && k.s <= 0.72f && k.h >= 6 && k.h <= 45;
+	return k.v >= 0.15f && k.s >= 0.15f && k.s <= skin_s_max(costume) && k.h >= 6 && k.h <= 45;
 }
 // the clothes' main colour (the most of them: a hue, or none for black, grey and white) and whether a texel is of it
 // (the rest, trims and prints of other colours, kept)
@@ -807,11 +811,11 @@ uint16_t tint(uint16_t t, const Rgb &to, float k)
 }
 
 enum Class { K_NONE = -1, K_CLOTHES = 0, K_SKIN = 1, K_HAIR = 2 };
-Class class_of(uint8_t group, const Rgb &c)
+Class class_of(uint8_t group, const Rgb &c, int costume)
 {
 	switch (group) {
-	case G_BODY: return skin_like(c) ? K_SKIN : K_CLOTHES;
-	case G_HEAD: return skin_like(c) ? K_SKIN : hsv(c).v < 0.35f ? K_HAIR : K_NONE;   // (the face's skin; the hairline's dark)
+	case G_BODY: return skin_like(c, costume) ? K_SKIN : K_CLOTHES;
+	case G_HEAD: return skin_like(c, costume) ? K_SKIN : hsv(c).v < 0.35f ? K_HAIR : K_NONE;   // (the face's skin; the hairline's dark)
 	case G_HAIR: return K_HAIR;
 	default: return K_NONE;
 	}
@@ -907,7 +911,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 			for (unsigned i = 0; i < 256 * 256; i++) {
 				if (maps[size_t(t)][i] != G_BODY) continue;
 				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
-				if (skin_like(c)) continue;
+				if (skin_like(c, costume)) continue;
 				const Hsv k = hsv(c);
 				if (k.v < 0.12f) continue;   // (too dark to say)
 				total++;
@@ -930,7 +934,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 				const uint8_t g = maps[size_t(t)][i];
 				if (g == G_NONE) continue;
 				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
-				Class k = class_of(g, c);
+				Class k = class_of(g, c, costume);
 				if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
 				if (k == K_NONE) continue;
 				sum[k] += luma(c);
@@ -958,7 +962,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 					if (g == G_NONE) continue;
 					uint16_t &t = b.tex_ram[size_t((ly + yy) & 2047) * 2048 + ((lx + xx) & 2047)];
 					const Rgb c = texel_rgb(t);
-					Class k = class_of(g, c);
+					Class k = class_of(g, c, costume);
 					if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
 					if (k == K_NONE || !want[k]) continue;
 					t = tint(t, to[k], luma(c) / refs[k]);
@@ -1041,6 +1045,11 @@ bool rom_model(const Model3 &b, uint16_t id, std::vector<uint32_t> &w)
 uint32_t model_size(const Model3 &b, uint16_t id) { return b.peek32(0xFFA10000 + 8 * uint32_t(id)); }
 
 // Each textured polygon's header words 4 and 5 (the texture's place) in a model's words (the CPU's order): f(h4, h5)
+// (An id's words can hold several models one after another, each ended by its last polygon's flag: Aoi's head assembly
+// has her side locks in its second, fourth and sixth (138 ids of the ROM's 3,594 do). Every walk here goes through all of
+// them to the id's size (each id's last model ends exactly there): walking only the first left the others' texture places
+// out of the plans, so a borrowed head's texels went over a body's places its later models draw (Wolf's buckle showing
+// Sarah's eye), and a head's later models kept their places (Aoi's side locks drawing the body's cloth))
 template <class F> void each_texture(std::vector<uint32_t> &w, F f)
 {
 	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
@@ -1056,7 +1065,6 @@ template <class F> void each_texture(std::vector<uint32_t> &w, F f)
 			w[i + 5] = __builtin_bswap32(h5);
 		}
 		const int count = (h[0] & 0x40) ? 4 : 3;
-		if (h[1] & 4) break;
 		i += 7 + size_t(count - SHARED[h[0] & 0xF]) * 4;
 	}
 }
@@ -1074,7 +1082,7 @@ const std::vector<uint16_t> HEAD_CHAINS[26] = {
 	{ 0x466, 0x467, 0x468, 0x469, 0x46A, 0x46B, 0x4DF, 0x4E0, 0x4E1, 0x4E2, 0x4E3, 0xB76, 0x1490, 0x177D, 0x177E, 0x177F, 0x1780, 0x1781, 0x1782, 0x1783, 0x1784, 0x1785, 0x1786, 0x1787, 0x1788, 0x18D0, 0x18D1, 0x18D2, 0x18D3, 0x18D4, 0x18D5, 0x1B4C, 0x1B4D, 0x1B4E, 0x1B4F, 0x1B50, 0x1B51 },
 	{ 0x1789, 0x178A, 0x178B, 0x178C },
 	{  },
-	{ 0x61, 0x14A },
+	{ 0x61, 0x14A, 0x14B, 0x62, 0x63, 0x64, 0x65, 0x66, 0x67, 0x68, 0x69, 0x6A, 0x6B, 0x6C },   // (Jeffry: his dreads, two textured (0x14A, 0x14B) and their black segments 0x61-0x6C, untextured: left out, they showed in pieces round a borrowed head)
 	{ 0x122, 0x123, 0x149 },
 	{ 0x400, 0x401, 0x402 },   // (Wolf: his ponytail; 0x1044, his belt, was in the survey's run: emptied, his waist pinched, the owner picture 29)
 	{ 0x4B6, 0xE67, 0xE68, 0xE69, 0xE6A, 0xE6B, 0xE6C, 0xE6D, 0xE6E, 0xE6F, 0xE70, 0xE71, 0xE72, 0xE73, 0xE74, 0xE75, 0xE76, 0xE77, 0xE78, 0xE79, 0xE7A, 0xE7B, 0xE7C, 0xE7D, 0xE7E },
@@ -1085,7 +1093,7 @@ const std::vector<uint16_t> HEAD_CHAINS[26] = {
 	{ 0x1C53, 0x1C54, 0x1C55, 0x1C56 },
 	{ 0x2F7, 0x2F8, 0x2F9, 0x2FA, 0x2FB, 0x2FC, 0x2FD, 0x2FE, 0x2FF, 0x300, 0x301, 0x302, 0x303, 0x304, 0x305, 0x306, 0x307, 0x308, 0x309, 0x30A, 0x30B, 0x30C, 0x30D, 0x30E, 0x30F, 0xD69, 0xD6A, 0xD6B, 0xD6C, 0xD6D, 0xD6E },
 	{ 0xB73, 0xB74, 0xB75, 0xCF6, 0xCF7, 0xCF8, 0xCF9, 0xCFA, 0xCFB, 0xCFC, 0xCFD, 0xCFE, 0xCFF, 0xD00, 0xD01, 0xD02, 0xD03, 0xD04, 0x145C, 0x145D, 0x145E, 0x145F, 0x1460, 0x1461, 0x1557, 0x1558, 0x1559, 0x155A, 0x155B, 0x155C, 0x155D },
-	{  },   // (Kage 2P: 0x2E0, his chest, was here: emptied, it left his torso open under another head)
+	{ 0xC6A, 0xC6B, 0xC6C, 0xC6D, 0xC6E, 0xC6F, 0x10CC },   // (Kage 2P: his side hair and his mask, list B's, drawn by his code (found by hiding each of his models in turn); 0x2E0, his chest, was here: emptied, it left his torso open under another head)
 	{  },
 	{ 0x12A2 },
 	{ 0x16D0, 0x16D1, 0x16D2 },
@@ -1238,7 +1246,7 @@ bool retexture_polys(std::vector<uint32_t> &w, uint32_t places)
 			if (h6 == 0) break;
 			f(i);
 			const int count = (h0 & 0x40) ? 4 : 3;
-			if (h1 & 4) break;
+			if (h1 & 4) break;   // (the chest's first model only: its later ones are cloth drawn from the head set too, Lau's vest)
 			i += 7 + size_t(count - SHARED[h0 & 0xF]) * 4;
 		}
 	};
@@ -1303,7 +1311,7 @@ bool empty_polys(std::vector<uint32_t> &w, uint32_t places)
 		if (shared && prev != mine) return false;   // (a strip across the two: left whole)
 		if (mine) { cut.push_back({ i + 7, fresh }); any = true; }
 		prev = mine;
-		if (h1 & 4) break;
+		if (h1 & 4) break;   // (the first model only, as retexture_polys)
 		i += 7 + size_t(fresh) * 4;
 	}
 	if (!any) return false;
@@ -1314,6 +1322,18 @@ bool empty_polys(std::vector<uint32_t> &w, uint32_t places)
 }
 
 // The chest's polygons textured from its head set, under another's head: emptied or drawn in the chest's cloth
+// The words of an id's first model (the rest: its later models)
+size_t first_model_words(const std::vector<uint32_t> &w)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	for (size_t i = 0; i + 7 <= w.size();) {
+		const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h6 = __builtin_bswap32(w[i + 6]);
+		if (h6 == 0) return w.size();
+		i += 7 + size_t(((h0 & 0x40) ? 4 : 3) - SHARED[h0 & 0xF]) * 4;
+		if (h1 & 4) return std::min(i, w.size());
+	}
+	return w.size();
+}
 bool chest_head_polys(std::vector<uint32_t> &w, uint32_t head_set)
 {
 	return EMPTY_CHEST_HEAD_POLYS ? empty_polys(w, head_set) : retexture_polys(w, head_set);
@@ -1461,12 +1481,27 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			if (chest == 0xFFFFFFFF || !rom_model(b, uint16_t(chest), w) || !chest_head_polys(w, head_set)) chest = 0xFFFFFFFF;
 		}
 	}
+	if (getenv("VF3_PLAN_DEBUG")) {
+		for (int c : { body, d.head }) if (c >= 0) { const Places q = places_of(b, s, c); fprintf(stderr, "plan %d: places %d head 1-%d body %d+%d\n", body, c, q.head_n, q.body_first, q.body_n); }
+		fprintf(stderr, "plan %d: donors %d %d %d gone", body, d.head, d.upper, d.lower);
+		for (uint16_t id : gone) fprintf(stderr, " %X", id);
+		fprintf(stderr, " emptied");
+		for (uint16_t id : emptied) fprintf(stderr, " %X", id);
+		fprintf(stderr, " chest %X\n", chest);
+	}
 	for (uint32_t list : { s.list_a, s.list_b })
 		for (uint16_t id : rom_list(b, list, body)) {
 			if (std::find(gone.begin(), gone.end(), id) != gone.end() || std::find(emptied.begin(), emptied.end(), id) != emptied.end()) continue;
 			if (chest != 0xFFFFFFFF && id == uint16_t(chest)) {
 				std::vector<uint32_t> w;
 				if (!rom_model(b, id, w)) continue;
+				std::vector<uint32_t> later(w.begin() + long(first_model_words(w)), w.end());   // (its later models: kept as they are)
+				w.resize(first_model_words(w));
+				each_texture(later, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+					const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+					for (unsigned cy = y / 32; cy < (y + th + 31) / 32 && cy < CH; cy++)
+						for (unsigned cx = x / 32; cx < (x + tw + 31) / 32 && cx < CW; cx++) used[cy * CW + cx] = 1;
+				});
 				each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
 					const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
 					bool head = true;
@@ -1558,7 +1593,11 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	}
 	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
 	if (getenv("VF3_PLAN_DEBUG"))
-		for (const Island &is : pl.islands) fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny);
+		for (const Island &is : pl.islands) {
+			std::string cells;
+			for (uint8_t c : is.cells) cells += char('0' + c);
+			fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u cells %s\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny, cells.c_str());
+		}
 	pl.ok = true;
 	return pl;
 }
@@ -1579,12 +1618,11 @@ void empty_model(std::vector<uint32_t> &w)
 	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
 	const size_t n = w.size();
 	for (size_t i = 0; i + 7 <= n;) {
-		const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h6 = __builtin_bswap32(w[i + 6]);
+		const uint32_t h0 = __builtin_bswap32(w[i]), h6 = __builtin_bswap32(w[i + 6]);
 		if (h6 == 0) break;
 		const int count = (h0 & 0x40) ? 4 : 3, fresh = count - SHARED[h0 & 0xF];
 		for (int v = 0; v < fresh; v++)
 			for (int k = 0; k < 3; k++) if (i + 7 + size_t(v) * 4 + size_t(k) < n) w[i + 7 + size_t(v) * 4 + size_t(k)] = 0;
-		if (h1 & 4) break;
 		i += 7 + size_t(fresh) * 4;
 	}
 }
@@ -1829,6 +1867,22 @@ std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lo
 }
 std::string head_refusal(const Model3 &b, int body, int head) { return parts_refusal(b, body, head, -1, -1); }
 // (tests: a costume's head pieces, each with its first texture's place: "id x,y wxh"; or the models given)
+std::vector<std::string> rect_groups(const Model3 &b, int c)
+{
+	std::vector<std::string> v;
+	const Sites *s = sites_for(b.profile);
+	if (!s || c < 0 || c >= fighter_look::COSTUMES) return v;
+	for (const Rect &r : costume_rects(b, *s, c)) v.push_back(std::to_string(r.x) + " " + std::to_string(r.y) + " " + std::to_string(r.w) + " " + std::to_string(r.h) + " " + std::to_string(r.group));
+	return v;
+}
+std::vector<uint16_t> load_lists(const Model3 &b, int c)
+{
+	std::vector<uint16_t> v;
+	const Sites *s = sites_for(b.profile);
+	if (!s || c < 0 || c >= fighter_look::COSTUMES) return v;
+	for (uint32_t list : { s->list_a, s->list_b }) for (uint16_t id : rom_list(b, list, c)) v.push_back(id);
+	return v;
+}
 std::vector<std::string> head_pieces_list(const Model3 &b, int c, const std::vector<uint16_t> *ids)
 {
 	std::vector<std::string> out;
@@ -2001,33 +2055,83 @@ Donors block_donors(const Model3 &b, const Sites &s, int side, int c)
 } // namespace
 
 namespace {
-// A costume's tiles uploaded again (its head set's raw tiles, then its body set's), through the game's own upload: the
-// colours and the borrowed parts as a round's start makes them
+// A costume's tiles as the game uploaded them (its head set's, then its body set's, each with its levels), recoloured and
+// given the borrowed parts again, in the order the game uploads them: what the round's start does with the look's colours
+// (the preview's state is saved with none). Done on the texels the game stored, not uploaded again from the ROM: the head
+// set's raw tiles there hold only their first level (the game's upload has all of them, 87,380 texels), so an upload
+// from them left every smaller level of the row black (the preview's Akira with black fists, seen from afar)
 bool reload_side(Model3 &b, const Sites &s, int c, unsigned row)
 {
 	if (c < 0 || c >= fighter_look::COSTUMES || row > 1) return false;
 	const Places p = places_of(b, s, c);
 	if (p.body_n < 1) return false;
-	for (int place = 1; place <= p.head_n; place++) {
-		const unsigned v = rom8(b, s.head_bank + uint32_t(c)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
-		const size_t at = size_t(bank) * 0x800000 + size_t(rom8(b, s.head_tiles + 2 * uint32_t(c)) + place - 1) * 0x20018 + 0x14 + 4;
-		if (at + 0x20000 > b.banked.size()) return false;
+	// the game's own uploads of them, when kept (the preview's board keeps them: keep_upload): each uploaded again, so
+	// every level is as the round's start makes it, coloured as it comes in (the texels in RAM now have the borrowed
+	// head's in them already, which would count in the colours' shades)
+	std::vector<const std::vector<uint16_t> *> kept;
+	for (int place = 1; place <= p.head_n; place++) kept.push_back(nullptr);
+	for (int k = 0; k < p.body_n; k++) kept.push_back(nullptr);
+	bool all = true;
+	for (size_t i = 0; i < kept.size(); i++) {
+		const int place = int(i) < p.head_n ? int(i) + 1 : p.body_first + int(i) - p.head_n;
+		const uint32_t h = rd32(b, s.tex_place[row] + 4 * uint32_t(place));
+		const auto it = b.custom_uploads.find(uint64_t(c) << 32 | (h & 0xFFFFFF));
+		if (it == b.custom_uploads.end()) { all = false; break; }
+		kept[i] = &it->second;
 	}
-	for (int place = 1; place <= p.head_n; place++) {
-		const unsigned v = rom8(b, s.head_bank + uint32_t(c)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
-		const size_t at = size_t(bank) * 0x800000 + size_t(rom8(b, s.head_tiles + 2 * uint32_t(c)) + place - 1) * 0x20018 + 0x14 + 4;
-		std::vector<uint32_t> fifo(0x8000);
-		for (size_t i = 0; i < fifo.size(); i++) fifo[i] = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(&b.banked[at + 4 * i]));
-		b.texture_upload(rd32(b, s.tex_place[row] + 4 * uint32_t(place)), reinterpret_cast<const uint16_t *>(fifo.data()), fifo.size() * 2);
+	if (all) {
+		for (size_t i = 0; i < kept.size(); i++) {
+			const int place = int(i) < p.head_n ? int(i) + 1 : p.body_first + int(i) - p.head_n;
+			const std::vector<uint16_t> data = *kept[i];   // (a copy: the upload keeps it again)
+			b.texture_upload(rd32(b, s.tex_place[row] + 4 * uint32_t(place)), data.data(), data.size());
+		}
+		return true;
 	}
-	for (int k = 0; k < p.body_n; k++) {
-		std::vector<uint32_t> fifo;
-		if (!rom_tile(b, s, c, k, fifo)) continue;
-		b.texture_upload(rd32(b, s.tex_place[row] + 4 * uint32_t(p.body_first + k)), reinterpret_cast<const uint16_t *>(fifo.data()), fifo.size() * 2);
-	}
+	static const unsigned MX[] = { 0, 1024, 1536, 1792, 1920, 1984, 2016, 2032, 2040, 2044, 2046, 2047 };   // (model3.cpp's levels)
+	static const unsigned MY[] = { 0, 512, 768, 896, 960, 992, 1008, 1016, 1020, 1022, 1023 };
+	auto again = [&](int place) {
+		const uint32_t h = rd32(b, s.tex_place[row] + 4 * uint32_t(place));
+		const unsigned x = 32 * (h & 0x3F), y = 32 * ((h >> 7) & 0x1F), page = (h >> 20) & 1;
+		TexLevel levels[16];
+		int n = 0;
+		levels[n++] = { x, y + page * 1024, 256, 256, 0 };
+		unsigned w = 256, hh = 256;
+		for (int i = 1; w >= 4 && hh >= 4 && i < int(std::size(MY)); i++) {
+			w /= 2, hh /= 2;
+			levels[n++] = { MX[i] + (x >> i), MY[i] + (y >> i) + page * 1024, w, hh, i };
+		}
+		recolour_upload(b, page, x, y, levels, n);
+		head_upload(b, page, x, y);
+	};
+	for (int place = 1; place <= p.head_n; place++) again(place);
+	for (int k = 0; k < p.body_n; k++) again(p.body_first + k);
 	return true;
 }
 } // namespace
+
+void keep_upload(Model3 &b, uint32_t header, const uint16_t *data, size_t avail)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || b.ram.size() < RAM_END || ((header >> 20) & 1) != 1) return;
+	const unsigned y0 = 32 * ((header >> 7) & 0x1F), row = (y0 >> 8) & 1;
+	const bool versus = ram8(b, s->playing) == 3;
+	const uint32_t bits = ram32(b, 0x102088);
+	for (int sd = 0; sd < 2; sd++) {
+		const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(sd));
+		if (obj < 0x100000 || obj >= 0x200000) continue;
+		const int c = ram8(b, obj + 0x70);
+		if (c >= fighter_look::COSTUMES) continue;
+		const bool bit = bits >> (31 - c % 13) & 1;
+		if ((((s->tb || versus) && bit) ? unsigned(c < 13) : unsigned(c >= 13)) != row) continue;
+		const Places p = places_of(b, *s, c);
+		for (int place = 1; place < p.body_first + p.body_n && place < 12; place++) {
+			if (place > p.head_n && place < p.body_first) continue;
+			if ((rd32(b, s->tex_place[row] + 4 * uint32_t(place)) & 0xFFFFFF) != (header & 0xFFFFFF)) continue;
+			b.custom_uploads[uint64_t(c) << 32 | (header & 0xFFFFFF)].assign(data, data + avail);
+			return;
+		}
+	}
+}
 
 void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 {
@@ -2134,7 +2238,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 					for (unsigned x = 0; x < is.w; x++) {
 						if (!is.cells[y / 32 * (is.w / 32) + x / 32] || group_at(donor, is.x + x, is.y + y) != G_BODY) continue;
 						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
-						if (skin_like(col)) continue;
+						if (skin_like(col, donor)) continue;
 						const Hsv k = hsv(col);
 						if (k.v < 0.12f) continue;
 						total++;
@@ -2164,7 +2268,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 						const uint8_t g = group_at(donor, is.x + x, is.y + y);
 						if (g == G_NONE) continue;
 						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
-						Class k = class_of(g, col);
+						Class k = class_of(g, col, donor);
 						if (k == K_CLOTHES && !main_colour(col, dom)) k = K_NONE;
 						if (k == K_NONE) continue;
 						sum[k] += luma(col), count[k]++;
@@ -2189,7 +2293,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 						const uint8_t g = group_at(is.donor, lx, ly);
 						if (g != G_NONE) {
 							const Rgb col = texel_rgb(texel);
-							Class k = class_of(g, col);
+							Class k = class_of(g, col, is.donor);
 							if (k == K_CLOTHES && !main_colour(col, dom_of(is.donor))) k = K_NONE;
 							if (k != K_NONE && want[k]) texel = tint(texel, to[k], luma(col) / refs_of(is.donor)[size_t(k)]);
 						}

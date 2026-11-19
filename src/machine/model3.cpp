@@ -1042,12 +1042,12 @@ void Model3::r3d_store(unsigned x0, unsigned y0, unsigned w, unsigned h, const u
 // mipmaps (0x80: not a texture)
 void Model3::r3d_upload(uint32_t header, const uint16_t *data, size_t avail)
 {
-	const uint16_t *end = data + avail;
+	const uint16_t *end = data + avail, *data0 = data;
 	unsigned x = 32 * (header & 0x3F), y = 32 * ((header >> 7) & 0x1F);
 	unsigned page = (header >> 20) & 1;
 	unsigned w = 32u << ((header >> 14) & 7), h = 32u << ((header >> 17) & 7);
 	unsigned type = header >> 24;
-	if (study_tex_log) fprintf(stderr, "tex frame %llu page %u x %u y %u w %u h %u type %u dma %08X\n", (unsigned long long)frame, page, x, y, w, h, type, study_dma_src);   // (study hook)
+	if (study_tex_log) fprintf(stderr, "tex frame %llu page %u x %u y %u w %u h %u type %u dma %08X avail %zu\n", (unsigned long long)frame, page, x, y, w, h, type, study_dma_src, avail);   // (study hook)
 	bool sixteen = (header >> 23) & 1, msb = (header >> 22) & 1, lsb = (header >> 21) & 1;
 	if (type > 2)
 		return;
@@ -1067,6 +1067,7 @@ void Model3::r3d_upload(uint32_t header, const uint16_t *data, size_t avail)
 			r3d_store(mx, my + page * 1024, w, h, data, end, sixteen, lsb, msb);
 			if (nlevels < 16) levels[nlevels++] = { mx, my + page * 1024, w, h, i };
 		}
+	if (custom_keep_uploads && sixteen && !custom_uploading) custom::keep_upload(*this, header, data0, size_t(end - data0));
 	if (customize_on() && sixteen && !custom_uploading) {
 		custom::recolour_upload(*this, page, x0, y0, levels, nlevels);
 		custom::head_upload(*this, page, x0, y0);

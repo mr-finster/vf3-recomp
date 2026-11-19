@@ -59,6 +59,12 @@ static int only_side = -1;            // (onlyside: the viewports of that side's
 static uint32_t pic_bg = 0xFF707070u; // (bg RRGGBB: pic's background)
 static bool orbit_on = false;
 static bool midi_log = false;
+static FILE *survey_f = nullptr;      // (survey PATH N: every N frames, each fighter's drawn models and their texture places)
+static unsigned survey_every = 0;
+static int survey_costume[2] = { -1, -1 };
+static std::set<std::string> survey_seen;
+static void survey_sample();
+static void model_addrs(uint32_t node, std::vector<uint32_t> &out, int depth);
 static std::map<std::string, std::vector<uint16_t>> saved_tex;
 // (look only) texel rectangles recoloured in a copy of the texture RAM the pictures are drawn from: hue turned by deg,
 // texels that look like skin (hue 5-50, saturation 0.15-0.75) or grey (saturation under 0.12) left alone
@@ -206,6 +212,7 @@ static void one_frame(bool draw_tiles)
 		printf("\n");
 	}
 	board.midi.clear();
+	if (survey_f && survey_every && board.frame % survey_every == 0) survey_sample();
 	if (hashlog) fprintf(hashlog, "%llu %016llx\n", (unsigned long long)board.frame, (unsigned long long)state_hash());
 	if (board.cpu.s.fatal) {
 		fprintf(stderr, "vf3study: frame %llu: CPU stopped: %s\n", (unsigned long long)board.frame, board.cpu.fatal_message);
@@ -290,6 +297,56 @@ static void filter_scene(video::Scene &sc)
 	const video::Mat4 cam = back * rx * ry * t;
 	for (auto &vp : sc.viewports)
 		for (auto &m : vp.models) m.matrix = cam * m.matrix;
+}
+
+static void survey_sample()
+{
+	std::map<uint32_t, std::pair<int, uint32_t>> listed;   // (place: side, id)
+	uint32_t first[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+	for (int p = 0; p < 3; p++)
+		for (uint32_t e = 0x13F000 + 0x500 * uint32_t(p), k = 0; k < 0xA0; k++, e += 8) {
+			const uint32_t head = peek(e, 4), place = peek(e + 4, 4);
+			if (head >> 16 == 0xFFFF || !place || place >= 0x100000) break;
+			first[p] = std::min(first[p], place);
+			listed[place] = { p, head >> 16 };
+		}
+	std::map<uint32_t, std::string> by_dir;   // (polygon RAM address: the model ids whose nodes reach it, by the RAM directory 0x1E0A54)
+	for (uint32_t id = 0; id < 0x2000; id++) {
+		const uint32_t node = peek(0x1E0A54 + 4 * id, 4);
+		if (!node || node >= 0x1000000) continue;
+		std::vector<uint32_t> v;
+		model_addrs(node, v, 0);
+		char t[16];
+		snprintf(t, sizeof t, "%X", id);
+		for (uint32_t a : v) { std::string &x = by_dir[a]; x += x.empty() ? "" : "/"; x += t; }
+	}
+	int now[2];
+	for (int p = 0; p < 2; p++) now[p] = int(peek(peek(0x102108 + 4 * uint32_t(p), 4) + 0x70, 1));
+	video::Scene sc;
+	builder.build(board, sc);
+	for (auto &vp : sc.viewports)
+		for (auto &m : vp.models) {
+			int side = -1;
+			if (m.addr >= first[0] && m.addr < first[1]) side = 0;
+			else if (m.addr >= first[1] && m.addr < (first[2] == 0xFFFFFFFF ? 0x100000u : first[2])) side = 1;
+			if (side < 0 || now[side] != survey_costume[side]) continue;
+			char buf[256];
+			auto it = listed.upper_bound(m.addr);
+			if (it != listed.begin()) { --it; if (m.addr >= it->first + board.peek32(0xFFA10000 + 8 * it->second.second)) it = listed.end(); }
+			else it = listed.end();
+			size_t nv = 0;
+			for (auto &me : *m.meshes) nv += me.verts.size();
+			if (it != listed.end()) snprintf(buf, sizeof buf, "%d %d L %X +%X", side, now[side], it->second.second, m.addr - it->first);
+			else if (auto d = by_dir.find(m.addr); d != by_dir.end()) snprintf(buf, sizeof buf, "%d %d D %s v%zu @%06X", side, now[side], d->second.c_str(), nv / 3, m.addr);
+			else snprintf(buf, sizeof buf, "%d %d O %06X v%zu", side, now[side], m.addr, nv / 3);
+			std::string line = buf;
+			for (auto &me : *m.meshes) {
+				bool flat = true;   // (an emptied model's: every corner at 0, nothing drawn)
+				for (auto &v : me.verts) if (v.pos[0] != 0 || v.pos[1] != 0 || v.pos[2] != 0) { flat = false; break; }
+				if (me.textured && !flat) { snprintf(buf, sizeof buf, " %d,%d,%dx%d,p%d", me.x, me.y, me.width, me.height, me.page ^ m.page); line += buf; }
+			}
+			survey_seen.insert(line);
+		}
 }
 
 static void write_rgba(const std::string &path, std::vector<uint32_t> &px, int w, int h)
@@ -646,6 +703,36 @@ int main(int argc, char **argv)
 			printf("partsfit %d %d %d %d: %s\n", v[0], v[1], v[2], v[3], why.empty() ? "fits" : why.c_str());
 		} else if (c == "noloks" || c == "nolooks") {
 			m3::custom::clear_looks(board);
+		} else if (c == "rects") {   // rects C: the colours' groups' texture places (logical)
+			for (const std::string &x : m3::custom::rect_groups(board, int(num(1)))) printf("rect %lu %s\n", num(1), x.c_str());
+		} else if (c == "planall") {   // planall: every costume's head on every body, the plans (VF3_PLAN_DEBUG's lines) and refusals
+			setenv("VF3_PLAN_DEBUG", "1", 1);
+			for (int B = 0; B < 26; B++)
+				for (int H = 0; H < 26; H++) {
+					if (H == B) continue;
+					fprintf(stderr, "pair %d %d\n", B, H);
+					const std::string why = m3::custom::parts_refusal(board, B, H, -1, -1);
+					fprintf(stderr, "fit %d %d: %s\n", B, H, why.empty() ? "fits" : why.c_str());
+				}
+		} else if (c == "dir") {   // dir ID,ID: each model id's culling node (the RAM directory) and the polygon RAM models under it
+			for (uint32_t id : hex_list(a[1])) {
+				const uint32_t node = peek(0x1E0A54 + 4 * id, 4);
+				std::vector<uint32_t> v;
+				if (node && node < 0x1000000) model_addrs(node, v, 0);
+				printf("dir %X: node %06X", id, node);
+				for (uint32_t x : v) printf(" %06X", x);
+				printf("\n");
+			}
+		} else if (c == "lists") {   // lists: each costume's lists A and B
+			for (int k = 0; k < 26; k++) { printf("lists %d", k); for (uint16_t id : m3::custom::load_lists(board, k)) printf(" %X", id); printf("\n"); }
+		} else if (c == "survey") {   // survey PATH N | survey off: each fighter's drawn models (listed: L id, else O addr) and their textures
+			if (survey_f) { for (const std::string &x : survey_seen) fprintf(survey_f, "%s\n", x.c_str()); fclose(survey_f); survey_f = nullptr; survey_seen.clear(); }
+			if (a[1] != "off") {
+				survey_f = fopen(a[1].c_str(), "w");
+				survey_every = unsigned(num(2, 3));
+				for (int p = 0; p < 2; p++) survey_costume[p] = int(peek(peek(0x102108 + 4 * uint32_t(p), 4) + 0x70, 1));
+				fprintf(survey_f, "costumes %d %d\n", survey_costume[0], survey_costume[1]);
+			}
 		} else if (c == "quit") {
 			break;
 		} else {

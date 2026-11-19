@@ -76,9 +76,13 @@ void recolour_upload(Model3 &board, unsigned page, unsigned x, unsigned y, const
 // A head look's textures: the donor's head tiles (from the ROM, as the game's loader unpacks them) into the side's free
 // tiles (row 2 or 3, tiles 4-7), once the side's own start coming in this round (Model3::r3d_upload)
 void head_upload(Model3 &board, unsigned page, unsigned x, unsigned y);
+// (the preview's: a fighter's tile as the game uploads it, kept by costume and header for recolour_side)
+void keep_upload(Model3 &board, uint32_t header, const uint16_t *data, size_t avail);
 // Whether a costume's head can go on another's body, and why not ("" fits)
 std::string head_refusal(const Model3 &board, int body_costume, int head_costume);
 std::vector<std::string> head_pieces_list(const Model3 &board, int costume, const std::vector<uint16_t> *ids = nullptr);   // (tests)
+std::vector<uint16_t> load_lists(const Model3 &board, int costume);
+std::vector<std::string> rect_groups(const Model3 &board, int costume);   // (tests: the colours' texture places by group, logical: x y w h group)   // (tests: the costume's lists A and B, as the ROM has them)
 // The same for a whole look's parts from other costumes (-1 the body's own): its head, upper body and lower body
 std::string parts_refusal(const Model3 &board, int body_costume, int head, int upper, int lower);
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no
