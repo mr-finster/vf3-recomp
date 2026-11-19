@@ -115,15 +115,25 @@ int main(int argc, char **argv)
 		char line[256];
 		while (fl && fgets(line, sizeof line, fl)) {
 			int ff = 0, o = 0, h = -1;
-			char name[200];
-			if (sscanf(line, "%d %d %d %199s", &ff, &o, &h, name) != 4) continue;
+			char name[200], skin[16] = "-", hair[16] = "-", clothes[16] = "-";
+			if (sscanf(line, "%d %d %d %199s %15s %15s %15s", &ff, &o, &h, name, skin, hair, clothes) < 4) continue;   // (then skin, hair, clothes RRGGBB or -)
 			fighter_look::Look k;
 			k.outfit = int8_t(o);
 			k.head = int8_t(h);
+			if (skin[0] != '-') k.skin = fighter_look::rgb15(uint32_t(strtoul(skin, nullptr, 16)));
+			if (hair[0] != '-') k.hair = fighter_look::rgb15(uint32_t(strtoul(hair, nullptr, 16)));
+			if (clothes[0] != '-') k.clothes = fighter_look::rgb15(uint32_t(strtoul(clothes, nullptr, 16)));
 			pv.show(ff, k);
-			pv.camera(yaw, dist, rise);
-			for (int i = 0; i < 3; i++) pv.step();
-			shot(name);
+			const char *yaws = getenv("SHEET_YAWS");   // (SHEET_YAWS=a,b,...: a picture at each, name_a; else one at CLOSE's)
+			if (!yaws) { pv.camera(yaw, dist, rise); for (int i = 0; i < 3; i++) pv.step(); shot(name); }
+			else for (const char *q = yaws; *q;) {
+				const int y = atoi(q);
+				pv.camera(float(y), dist, rise);
+				for (int i = 0; i < 3; i++) pv.step();
+				shot(std::string(name) + "_" + std::to_string(y));
+				while (*q && *q != ',') q++;
+				if (*q) q++;
+			}
 			printf("shown %s\n", name);
 			fflush(stdout);
 		}

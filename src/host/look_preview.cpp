@@ -194,6 +194,7 @@ void look_preview::wear(const fighter_look::Look &look)
 	const uint32_t obj = *reinterpret_cast<const uint32_t *>(&b.ram[0x102108 + 4 * SIDE]);
 	if (obj >= 0x100000 && obj < 0x200000) b.ram[(obj + 0x71) ^ 3] = uint8_t(look.moves >= 0 ? look.moves : m_fighter);
 	m3::custom::recolour_side(b, SIDE);
+	m3::custom::place_block_models(b, SIDE);
 	m_look = look;
 }
 

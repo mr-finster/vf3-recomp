@@ -744,6 +744,14 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 			const uint32_t v = b.peek32(a & ~3u) >> (a & 2 ? 0 : 16) & 0xFFFF;
 			if (v != 0xFFFF && has(all, v) && !has(body, v)) body.push_back(v);
 		}
+	// the hands' pieces (their table by fighter, the second outfit's 0x40 on: the fingers drawn as the hand closes; not
+	// in the record: left out, Taka-Arashi's fingers kept their skin under a skin colour)
+	if (const uint32_t hl = b.peek32(s.hands_table + 4 * uint32_t(c % 13)))
+		for (uint32_t k = 0; k < 32; k++) {
+			const uint32_t a = hl + (c >= 13 ? 0x40 : 0) + 2 * k;
+			const uint32_t v = b.peek32(a & ~3u) >> (a & 2 ? 0 : 16) & 0xFFFF;
+			if (v != 0xFFFF && v && !has(body, v)) body.push_back(v);
+		}
 	// (the rest of the load lists' pieces: the hair's when their textures are in the head's tiles, else the body's
 	// (cloth pieces: an apron, a sash); the hair's first, the body's last, so where they share a place the body's wins)
 	std::vector<Rect> heads;
@@ -762,7 +770,12 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 		}
 	out.insert(out.end(), heads.begin(), heads.end());
 	out.insert(out.end(), rest.begin(), rest.end());
-	for (uint32_t id : body) model_rects(b, id, G_BODY, out);
+	// (the body's pieces textured from the head's tiles, Taka-Arashi's neck from his face's: those places the head's, so
+	// the hair drawn there takes the hair's colour; with the body's winning there it kept its own, the owner's Blanka)
+	std::vector<Rect> bodies;
+	for (uint32_t id : body) model_rects(b, id, G_BODY, bodies);
+	for (Rect &r : bodies) if (in_head_tiles(r)) r.group = G_HEAD;
+	out.insert(out.end(), bodies.begin(), bodies.end());
 	done[pi][c] = true;
 	return out;
 }
@@ -811,11 +824,34 @@ uint16_t tint(uint16_t t, const Rgb &to, float k)
 }
 
 enum Class { K_NONE = -1, K_CLOTHES = 0, K_SKIN = 1, K_HAIR = 2 };
+// (the hair's reference shade: its bright strands, the 85th of a hundred, not its mean: hair is mostly shadow between
+// strands, so at its mean shade a bright colour came out dark (orange as brown, the owner's Blanka); the others' their mean)
+struct Shades
+{
+	float sum[3] = {};
+	int count[3] = {};
+	int hair[64] = {};
+	void add(int k, float l) { sum[k] += l; count[k]++; if (k == 2) hair[std::clamp(int(l * 64), 0, 63)]++; }
+	float ref(int k) const
+	{
+		if (!count[k]) return -1;
+		if (k != 2) return sum[k] / float(count[k]);
+		for (int i = 0, seen = 0; i < 64; i++) if ((seen += hair[i]) * 100 >= count[k] * 85) return (float(i) + 0.5f) / 64;
+		return sum[k] / float(count[k]);
+	}
+};
 Class class_of(uint8_t group, const Rgb &c, int costume)
 {
 	switch (group) {
 	case G_BODY: return skin_like(c, costume) ? K_SKIN : K_CLOTHES;
-	case G_HEAD: return skin_like(c, costume) ? K_SKIN : hsv(c).v < 0.35f ? K_HAIR : K_NONE;   // (the face's skin; the hairline's dark)
+	case G_HEAD: {   // (the head's tiles: the face's skin; the hair drawn on the head's own tiles, its shadows and its lit
+		// browns and oranges, saturated past the skin's; not the eyes' whites, the lips, the irises, paint)
+		if (skin_like(c, costume)) return K_SKIN;
+		const Hsv k = hsv(c);
+		if (k.v < 0.35f) return K_HAIR;
+		if (k.s < 0.15f) return K_NONE;
+		return k.h >= 6 && k.h <= 60 ? K_HAIR : K_NONE;
+	}
 	case G_HAIR: return K_HAIR;
 	default: return K_NONE;
 	}
@@ -926,8 +962,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 		const int dominant = !total || grey >= bins[best] ? ACHROMATIC : 1 + int(std::lround(hsum[best] / float(bins[best])));
 		put16(b, st + 8, uint16_t(dominant));
 		const int dom = dominant == ACHROMATIC ? ACHROMATIC : dominant - 1;
-		float sum[3] = {};
-		int count[3] = {};
+		Shades sh;
 		for (int t = 0; t < 16; t++) {
 			if (!(expected >> t & 1)) continue;
 			for (unsigned i = 0; i < 256 * 256; i++) {
@@ -937,12 +972,11 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 				Class k = class_of(g, c, costume);
 				if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
 				if (k == K_NONE) continue;
-				sum[k] += luma(c);
-				count[k]++;
+				sh.add(k, luma(c));
 			}
 		}
 		for (int k = 0; k < 3; k++)
-			put16(b, st + 2 + 2 * uint32_t(k), uint16_t(std::clamp(count[k] ? std::lround(sum[k] / float(count[k]) * 65535) : 32768L, 1L, 65535L)));
+			put16(b, st + 2 + 2 * uint32_t(k), uint16_t(std::clamp(sh.count[k] ? std::lround(sh.ref(k) * 65535) : 32768L, 1L, 65535L)));
 		put8(b, st + 12, 1);
 	}
 	const int dominant = ram8(b, st + 8) << 8 | ram8(b, st + 9);
@@ -979,6 +1013,47 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 }
 
 namespace { bool reload_side(Model3 &b, const Sites &s, int c, unsigned row); }
+// (the preview's: the colours of the side's block's model copies' polygons drawn in a colour put in the polygon RAM
+// where its loads put the models, as the round's start loads them: the look's skin and hair on them without playing
+// the round's start again; its state was saved with the look worn but no colours)
+void place_block_models(Model3 &b, int side)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || side < 0 || side > 1 || b.ram.size() < RAM_END) return;
+	const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(side));
+	if (obj < 0x100000 || obj >= 0x200000) return;
+	const int c = ram8(b, obj + 0x70);
+	if (c >= fighter_look::COSTUMES) return;
+	const uint32_t blk = b.peek32(HB + uint32_t(side) * 128 + 4 * uint32_t(c));
+	if (blk < HEAP || blk >= HEAP_END) return;
+	const uint32_t ovr = b.peek32(blk + 16);
+	for (uint32_t n = 0; n < 512 && ovr >= HEAP && ovr + 12 * n + 12 <= HEAP_END; n++) {
+		const uint16_t id = uint16_t(b.peek32(ovr + 12 * n) >> 16);
+		if (id == 0xFFFF) break;
+		const uint32_t size = b.peek32(ovr + 12 * n + 4), at_heap = b.peek32(ovr + 12 * n + 8);
+		if (size != b.peek32(0xFFA10000 + 8 * uint32_t(id)) || at_heap < HEAP || at_heap + 4 * size > HEAP_END) continue;
+		const uint32_t node = b.peek32(0x1E0A54 + 4 * uint32_t(id));
+		if (!node || node >= b.cull_lo.size() - 8) continue;
+		const uint32_t w5 = b.cull_lo[node + 5];
+		uint32_t at = 0;
+		if ((w5 >> 24) & 1) at = w5 & 0xFFFFFF;
+		else if (const uint32_t ch = w5 & 0xFFFFFF; ch && ch < b.cull_lo.size() - 8 && ((b.cull_lo[ch + 5] >> 24) & 1)) at = b.cull_lo[ch + 5] & 0xFFFFFF;
+		const uint32_t lo = side ? 0x1A800 : 0x800, hi = side ? 0x3BC00 : 0x1A800;
+		if (at < lo || at + size > hi) continue;
+		// (the polygons drawn in a colour: their colour words alone; the rest as loaded, its texture row as the game
+		// set it)
+		static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+		for (uint32_t i = 0; i + 7 <= size;) {
+			uint32_t h[7];
+			for (uint32_t k = 0; k < 7; k++) h[k] = __builtin_bswap32(ram32(b, at_heap + 4 * (i + k)));
+			if (h[6] == 0 || b.poly_ram[at + i] != h[0] || b.poly_ram[at + i + 6] != h[6]) { if (getenv("VF3_POLY_DEBUG")) fprintf(stderr, "place %X at %X: stops at %u (%08X %08X)\n", id, at, i, b.poly_ram[at + i], h[0]); break; }
+			if (getenv("VF3_POLY_DEBUG") && !(h[6] & 0x400) && (h[1] & 2)) fprintf(stderr, "place %X at %X: %08X -> %08X\n", id, at, b.poly_ram[at + i + 4], h[4]);
+			if (!(h[6] & 0x400) && (h[1] & 2) && b.poly_ram[at + i + 4] != h[4]) { b.poly_ram[at + i + 4] = h[4]; b.poly_changed(at + i + 4); }
+			i += 7 + uint32_t(((h[0] & 0x40) ? 4 : 3) - SHARED[h[0] & 0xF]) * 4;
+		}
+	}
+}
+
 void recolour_side(Model3 &b, int side)
 {
 	const Sites *s = sites_for(b.profile);
@@ -1118,7 +1193,7 @@ const std::vector<uint16_t> HEAD_EXTRA[26] = {
 	{  },
 	{  },
 	{  },
-	{ 0x4AB, 0x859 },
+	{ 0x4AB },   // (0x859, his belt, drawn by his code at his waist, was here: under another head it went with his head, his belt gone)
 	{  },
 	{  },
 	{  },
@@ -1436,6 +1511,23 @@ struct Island
 	bool has(unsigned tx, unsigned ty) const { return tx >= x && tx < x + w && ty >= y && ty < y + h && cells[(ty - y) / 32 * (w / 32) + (tx - x) / 32]; }
 };
 struct Plan { bool ok = false; std::string why; std::vector<Island> islands; };
+// The models of a costume's lists with no copy in the ROM's model table (size 0: the game draws them straight from the
+// ROM, their texture places fixed) and the places they draw, by a survey of every costume in a match (vf3study survey,
+// random play, both sides): their places can't be read from the table, and a donor's texels put there showed on them
+struct RomDrawn { int costume; uint16_t id; std::vector<std::array<uint16_t, 4>> rects; };   // (logical x, y, w, h)
+const RomDrawn ROM_DRAWN[] = {
+	{ 5, 0x25, { { 1024, 192, 64, 64 }, { 256, 256, 128, 256 } } },
+	{ 5, 0x26, { { 1024, 192, 64, 64 }, { 1408, 0, 128, 256 }, { 256, 256, 128, 256 } } },
+	{ 6, 0x34, { { 512, 256, 128, 256 }, { 768, 192, 128, 32 } } },
+	{ 6, 0x35, { { 640, 256, 128, 256 }, { 768, 192, 128, 32 } } },
+	{ 18, 0x37B, { { 128, 256, 64, 256 }, { 1280, 64, 128, 64 }, { 1408, 64, 64, 64 }, { 704, 448, 64, 64 }, { 896, 64, 128, 64 } } },
+	{ 18, 0x37C, { { 128, 256, 64, 256 }, { 1280, 64, 128, 64 }, { 1408, 64, 64, 64 }, { 704, 448, 64, 64 }, { 896, 64, 128, 64 } } },
+	{ 19, 0x3BE, { { 1280, 128, 128, 64 }, { 1280, 192, 128, 64 }, { 512, 256, 128, 256 } } },
+	{ 19, 0x3BF, { { 1280, 128, 128, 64 }, { 1280, 192, 128, 64 }, { 512, 256, 128, 256 } } },
+	{ 21, 0x415, { { 1280, 0, 128, 256 }, { 896, 192, 128, 64 } } },
+	{ 21, 0x416, { { 1280, 0, 128, 256 }, { 896, 192, 128, 64 } } },
+};
+
 Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 {
 	Plan pl;
@@ -1516,6 +1608,12 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			}
 			mark(id, used);
 		}
+	for (const RomDrawn &r : ROM_DRAWN) {
+		if (r.costume != body || std::find(gone.begin(), gone.end(), r.id) != gone.end()) continue;
+		for (const auto &q : r.rects)
+			for (unsigned cy = q[1] / 32u; cy < (q[1] + q[3] + 31u) / 32u && cy < unsigned(CH); cy++)
+				for (unsigned cx = q[0] / 32u; cx < (q[0] + q[2] + 31u) / 32u && cx < unsigned(CW); cx++) used[cy * CW + cx] = 1;
+	}
 	// each donor's islands: its textures' places, those that overlap joined (each moved whole, so a texture's place stays
 	// in one)
 	for (const auto &[donor, models] : donor_models(b, s, body, d)) {
@@ -1905,6 +2003,57 @@ std::vector<std::string> head_pieces_list(const Model3 &b, int c, const std::vec
 
 namespace {
 // One side's looks' parts into RAM (from scratch: its blocks, lists, records and models, the HB pointers)
+// The polygons a model draws in a colour, not a texture (Taka-Arashi's fingers, a hairline): the skin's and the hair's
+// turned to the look's, by the textures' class rule (by the model's group: the head's models or the body's), each shaded
+// against the costume's own commonest polygon colour of its class (that one becomes the look's colour exactly, as a
+// texel of the class's mean brightness does). In the models' copies the block's loads and dynamic copies take, so the
+// game draws them so from the round's start (game state, the same on both sides of a match); false: none changed
+struct PolyTint { bool want[3] = {}; Rgb to[3]; float ref[3] = { 1, 1, 1 }; };
+template <class F> void each_colour_poly(std::vector<uint32_t> &w, F f)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	for (size_t i = 0; i + 7 <= w.size();) {
+		const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h6 = __builtin_bswap32(w[i + 6]);
+		if (h6 == 0) break;
+		if (!(h6 & 0x400) && (h1 & 2)) f(w[i + 4]);
+		i += 7 + size_t(((h0 & 0x40) ? 4 : 3) - SHARED[h0 & 0xF]) * 4;
+	}
+}
+Rgb word_rgb(uint32_t v) { return { float(v >> 24) / 255, float(v >> 16 & 255) / 255, float(v >> 8 & 255) / 255 }; }
+// (the shading references: per class, the luma of the commonest untextured colour of that class in the models)
+void poly_refs(const Model3 &b, const std::vector<std::pair<uint16_t, uint8_t>> &ids, int costume, PolyTint &t)
+{
+	std::map<uint32_t, int> seen[3];
+	for (const auto &[id, g] : ids) {
+		std::vector<uint32_t> w;
+		if (!rom_model(b, id, w)) continue;
+		each_colour_poly(w, [&](uint32_t &word) {
+			const uint32_t v = __builtin_bswap32(word) & 0xFFFFFF00u;
+			const Class k = class_of(g, word_rgb(v), costume);
+			if (k == K_SKIN || k == K_HAIR) seen[k][v]++;
+		});
+	}
+	for (int k : { K_SKIN, K_HAIR }) {
+		int best = 0;
+		for (const auto &[v, n] : seen[k]) if (n > best) best = n, t.ref[k] = std::max(0.05f, luma(word_rgb(v)));
+	}
+}
+bool tint_polys(std::vector<uint32_t> &w, uint8_t g, int costume, const PolyTint &t)
+{
+	bool any = false;
+	each_colour_poly(w, [&](uint32_t &word) {
+		const uint32_t h4 = __builtin_bswap32(word);
+		const Rgb col = word_rgb(h4);
+		const Class k = class_of(g, col, costume);
+		if ((k != K_SKIN && k != K_HAIR) || !t.want[k]) return;
+		const uint16_t q = tint(uint16_t(std::lround(col.r * 31) << 10 | std::lround(col.g * 31) << 5 | std::lround(col.b * 31)), t.to[k], luma(col) / t.ref[k]);
+		const Rgb n = texel_rgb(q);
+		const uint32_t v = uint32_t(std::lround(n.r * 255)) << 24 | uint32_t(std::lround(n.g * 255)) << 16 | uint32_t(std::lround(n.b * 255)) << 8 | (h4 & 0xFF);
+		if (v != h4) { word = __builtin_bswap32(v); any = true; }
+	});
+	return any;
+}
+
 void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&looks)[fighter_look::FIGHTERS])
 {
 	for (uint32_t c = 0; c < 32; c++) ram_put32(board, HB_STAGE + uint32_t(side) * 128 + 4 * c, 0);
@@ -1917,7 +2066,26 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 		for (int p = 0; p < 2; p++) {
 			const int B = f + 13 * p;
 			const Donors d = donors_for(board, s, B, looks[f]);
-			if (!d.any()) continue;
+			// (a look's skin or hair colour: the models' polygons drawn in a colour turned too, in the block's copies)
+			PolyTint pt;
+			pt.want[K_SKIN] = looks[f].skin, pt.want[K_HAIR] = looks[f].hair;
+			if (pt.want[K_SKIN]) pt.to[K_SKIN] = texel_rgb(fighter_look::to555(looks[f].skin));
+			if (pt.want[K_HAIR]) pt.to[K_HAIR] = texel_rgb(fighter_look::to555(looks[f].hair));
+			std::vector<std::pair<uint16_t, uint8_t>> pids;   // (the models drawn: id, group)
+			if (pt.want[K_SKIN] || pt.want[K_HAIR]) {
+				{   // (the head's own models as the head's group; the pieces under its nodes (HEAD_EXTRA: Taka-Arashi's belt) the body's)
+					const Head hh = head_of(board, s, d.head >= 0 ? d.head : B);
+					for (uint16_t id : head_models(hh)) if (std::find(hh.extra.begin(), hh.extra.end(), id) == hh.extra.end()) pids.push_back({ id, G_HEAD });
+				}
+				auto add = [&](uint16_t id) { if (std::none_of(pids.begin(), pids.end(), [&](const auto &p) { return p.first == id; })) pids.push_back({ id, G_BODY }); };
+				for (int c : { B, d.upper, d.lower }) if (c >= 0) for (uint32_t list : { s.list_a, s.list_b }) for (uint16_t id : rom_list(board, list, c)) add(id);
+				poly_refs(board, pids, B, pt);
+				bool any = false;
+				for (const auto &[id, g] : pids) { std::vector<uint32_t> w; if (rom_model(board, id, w) && tint_polys(w, g, B, pt)) { any = true; break; } }
+				if (!any) pt.want[K_SKIN] = pt.want[K_HAIR] = false;
+			}
+			const bool tinted = pt.want[K_SKIN] || pt.want[K_HAIR];
+			if (!d.any() && !tinted) continue;
 			const Composed cm = compose(board, s, B, d);
 			if (!cm.why.empty()) continue;
 			// the donors' models whose texture places move (the others load from the ROM as they are)
@@ -1928,7 +2096,11 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 				std::vector<uint32_t> w;
 				if (!rom_model(board, id, w) || std::any_of(all.begin(), all.end(), [&](const Copy &c) { return c.id == as; })) return;
 				const std::vector<uint32_t> was = w;
-				retarget(w, cm.plan, B, donor);
+				if (donor != B) retarget(w, cm.plan, B, donor);
+				if (tinted) {
+					const auto it = std::find_if(pids.begin(), pids.end(), [&](const auto &p) { return p.first == id; });
+					if (it != pids.end()) tint_polys(w, it->second, B, pt);
+				}
 				if (w == was && !always) return;
 				if (mod + 4 * uint32_t(w.size()) > mod_end) { fits = false; return; }
 				for (size_t k = 0; k < w.size(); k++) ram_put32(board, mod + 4 * uint32_t(k), w[k]);
@@ -1974,6 +2146,9 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 					all.push_back({ id, uint32_t(w.size()), mod });
 					mod += 4 * uint32_t(w.size());
 				}
+			// (the body's own models with polygons the colours turn: as the ROM's but those; after the emptied pieces, which
+			// stay empty)
+			if (tinted) for (const auto &[id, g] : pids) copy(id, id, B, false);
 			if (getenv("VF3_PLAN_DEBUG")) {
 				fprintf(stderr, "block %d:", B); for (const Copy &cp : all) fprintf(stderr, " %X", cp.id); fprintf(stderr, "\n");
 				fprintf(stderr, "block %d A:", B); for (uint16_t id : cm.a) fprintf(stderr, " %X", id); fprintf(stderr, "\n");
@@ -2052,6 +2227,8 @@ Donors block_donors(const Model3 &b, const Sites &s, int side, int c)
 	d.head = get(h), d.upper = get(u), d.lower = get(l);
 	return d;
 }
+
+
 } // namespace
 
 namespace {
@@ -2257,8 +2434,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 		auto refs_of = [&](int donor) -> const std::array<float, 3> & {
 			auto it = drefs.find(donor);
 			if (it != drefs.end()) return it->second;
-			float sum[3] = {};
-			int count[3] = {};
+			Shades sh;
 			const int dom = dom_of(donor);
 			for (const Island &is : pl.islands) {
 				if (is.donor != donor) continue;
@@ -2271,11 +2447,11 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 						Class k = class_of(g, col, donor);
 						if (k == K_CLOTHES && !main_colour(col, dom)) k = K_NONE;
 						if (k == K_NONE) continue;
-						sum[k] += luma(col), count[k]++;
+						sh.add(k, luma(col));
 					}
 			}
 			std::array<float, 3> r;
-			for (int k = 0; k < 3; k++) r[size_t(k)] = count[k] >= 64 ? std::max(0.05f, sum[k] / float(count[k])) : refs[k];
+			for (int k = 0; k < 3; k++) r[size_t(k)] = sh.count[k] >= 64 ? std::max(0.05f, sh.ref(k)) : refs[k];
 			return drefs[donor] = r;
 		};
 		// the islands into their places (the side's row), then each tile touched its levels below made again

@@ -88,6 +88,8 @@ std::string parts_refusal(const Model3 &board, int body_costume, int head, int u
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no
 // colours), its look's colours as the table has them
 void recolour_side(Model3 &board, int side);
+// (the preview's: the side's block's model copies put where its loads put them: a look's skin and hair on its polygons)
+void place_block_models(Model3 &board, int side);
 
 // The looks a player's side wears, by fighter number (0-12); a look as made is no entry. Written into the board's RAM
 // (game state); sides 0 and 1 (player 1's and player 2's)
