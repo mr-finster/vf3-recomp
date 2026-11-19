@@ -114,12 +114,13 @@ int main(int argc, char **argv)
 		FILE *fl = fopen(list, "r");
 		char line[256];
 		while (fl && fgets(line, sizeof line, fl)) {
-			int ff = 0, o = 0, h = -1;
+			int ff = 0, o = 0, h = -1, up = -1, lo = -1;
 			char name[200], skin[16] = "-", hair[16] = "-", clothes[16] = "-";
-			if (sscanf(line, "%d %d %d %199s %15s %15s %15s", &ff, &o, &h, name, skin, hair, clothes) < 4) continue;   // (then skin, hair, clothes RRGGBB or -)
+			if (sscanf(line, "%d %d %d %199s %15s %15s %15s %d %d", &ff, &o, &h, name, skin, hair, clothes, &up, &lo) < 4) continue;   // (then skin, hair, clothes RRGGBB or -, upper, lower)
 			fighter_look::Look k;
 			k.outfit = int8_t(o);
 			k.head = int8_t(h);
+			k.upper = int8_t(up), k.lower = int8_t(lo);
 			if (skin[0] != '-') k.skin = fighter_look::rgb15(uint32_t(strtoul(skin, nullptr, 16)));
 			if (hair[0] != '-') k.hair = fighter_look::rgb15(uint32_t(strtoul(hair, nullptr, 16)));
 			if (clothes[0] != '-') k.clothes = fighter_look::rgb15(uint32_t(strtoul(clothes, nullptr, 16)));

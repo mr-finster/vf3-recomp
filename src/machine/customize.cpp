@@ -1763,29 +1763,48 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	auto take = [&](unsigned x, unsigned y, const Island &is) {
 		for (unsigned yy = 0; yy < is.h; yy++) for (unsigned xx = 0; xx < is.w; xx++) if (is.cells[yy * is.w + xx]) taken[(y + yy) * CW + x + xx] = 1;
 	};
-	std::vector<size_t> order(pl.islands.size());
-	for (size_t i = 0; i < order.size(); i++) order[i] = i;
+	// (packed largest first, row by row; when that leaves one out, the same by height or width first, or column by column:
+	// a plan that fits any way is as good, and a borrowed upper body's textures often only fit so)
 	auto area = [&](size_t i) { return std::count(pl.islands[i].cells.begin(), pl.islands[i].cells.end(), 1); };
-	std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) { return area(i) > area(j); });
-	std::vector<bool> placed(pl.islands.size(), false);
-	for (size_t i : order) {   // (first those that stay)
-		Island &is = pl.islands[i];
-		if (fits(is.x, is.y, is)) { is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; }
-	}
-	for (size_t i : order) {
-		if (placed[i]) continue;
-		Island &is = pl.islands[i];
-		for (unsigned y = 0; y < CH && !placed[i]; y++)
-			for (unsigned x = 0; x < CW && !placed[i]; x++)
-				if (fits(x, y, is)) { is.nx = x, is.ny = y; take(x, y, is); placed[i] = true; }
-		if (!placed[i]) {
-			if (getenv("VF3_PLAN_DEBUG")) {
-				fprintf(stderr, "plan %d: island %u,%u %ux%u donor %d unplaced\n", body, is.x, is.y, is.w, is.h, is.donor);
-				for (int y = 0; y < CH; y++) { for (int x = 0; x < CW; x++) { const size_t c = size_t(y * CW + x); fputc(!usable[c] ? ' ' : taken[c] ? '#' : used[c] ? 'u' : '.', stderr); } fputc('\n', stderr); }
-			}
-			pl.why = "no room for its textures on this body";
-			return pl;
+	size_t miss = 0;
+	for (int v = 0; v < 6; v++) {
+		std::vector<size_t> order(pl.islands.size());
+		for (size_t i = 0; i < order.size(); i++) order[i] = i;
+		const int key = v % 3;
+		const bool by_col = v >= 3;
+		std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+			const Island &p = pl.islands[i], &q = pl.islands[j];
+			if (key == 1 && p.h != q.h) return p.h > q.h;
+			if (key == 2 && p.w != q.w) return p.w > q.w;
+			return area(i) > area(j);
+		});
+		std::fill(taken.begin(), taken.end(), 0);
+		std::vector<bool> placed(pl.islands.size(), false);
+		for (size_t i : order) {   // (first those that stay)
+			Island &is = pl.islands[i];
+			if (fits(is.x, is.y, is)) { is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; }
 		}
+		miss = pl.islands.size();
+		for (size_t i : order) {
+			if (placed[i]) continue;
+			Island &is = pl.islands[i];
+			for (unsigned a0 = 0; a0 < (by_col ? CW : CH) && !placed[i]; a0++)
+				for (unsigned a1 = 0; a1 < (by_col ? CH : CW) && !placed[i]; a1++) {
+					const unsigned x = by_col ? a0 : a1, y = by_col ? a1 : a0;
+					if (fits(x, y, is)) { is.nx = x, is.ny = y; take(x, y, is); placed[i] = true; }
+				}
+			if (!placed[i]) { miss = i; break; }
+		}
+		if (miss == pl.islands.size()) break;
+	}
+	if (miss != pl.islands.size()) {
+		const Island &is = pl.islands[miss];
+		if (getenv("VF3_PLAN_DEBUG")) {
+			fprintf(stderr, "plan %d: island %u,%u %ux%u donor %d unplaced\n", body, is.x, is.y, is.w, is.h, is.donor);
+			for (int y = 0; y < CH; y++) { for (int x = 0; x < CW; x++) { const size_t c = size_t(y * CW + x); fputc(!usable[c] ? ' ' : taken[c] ? '#' : used[c] ? 'u' : '.', stderr); } fputc('\n', stderr); }
+		}
+		pl.why = "no room for its textures on this body";
+		return pl;
 	}
 	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
 	if (getenv("VF3_PLAN_DEBUG"))
