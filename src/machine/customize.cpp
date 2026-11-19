@@ -1085,7 +1085,7 @@ const std::vector<uint16_t> HEAD_CHAINS[26] = {
 	{ 0x1C53, 0x1C54, 0x1C55, 0x1C56 },
 	{ 0x2F7, 0x2F8, 0x2F9, 0x2FA, 0x2FB, 0x2FC, 0x2FD, 0x2FE, 0x2FF, 0x300, 0x301, 0x302, 0x303, 0x304, 0x305, 0x306, 0x307, 0x308, 0x309, 0x30A, 0x30B, 0x30C, 0x30D, 0x30E, 0x30F, 0xD69, 0xD6A, 0xD6B, 0xD6C, 0xD6D, 0xD6E },
 	{ 0xB73, 0xB74, 0xB75, 0xCF6, 0xCF7, 0xCF8, 0xCF9, 0xCFA, 0xCFB, 0xCFC, 0xCFD, 0xCFE, 0xCFF, 0xD00, 0xD01, 0xD02, 0xD03, 0xD04, 0x145C, 0x145D, 0x145E, 0x145F, 0x1460, 0x1461, 0x1557, 0x1558, 0x1559, 0x155A, 0x155B, 0x155C, 0x155D },
-	{ 0x2E0 },
+	{  },   // (Kage 2P: 0x2E0, his chest, was here: emptied, it left his torso open under another head)
 	{  },
 	{ 0x12A2 },
 	{ 0x16D0, 0x16D1, 0x16D2 },
@@ -1727,6 +1727,13 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 				}
 			}
 		}
+	}
+	// a head whose assembly the game draws straight from the ROM (Akira's: his hair and headband, no copy in RAM, so their
+	// texture places can't move) can't go on another body: its hair took whatever was in his places there (a face on the
+	// back of Jacky's head, the owner)
+	if (d.head >= 0) {
+		const Head hd = head_of(b, s, d.head);
+		if (hd.ok && b.peek32(0xFFA10000 + 8 * uint32_t(hd.assembly)) == 0) { cm.why = fighter_name(d.head) + "'s hair is drawn straight from the ROM: it can't go on another body"; return cm; }
 	}
 	cm.plan = plan_for(b, s, B, d);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; return cm; }
