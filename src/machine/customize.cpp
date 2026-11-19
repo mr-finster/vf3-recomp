@@ -2246,6 +2246,9 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 		if (it != b2.end()) { b2.erase(it); a2.push_back(cm.hd.assembly); }
 	}
 	if (list_words(a2) > LIST_WORDS || list_words(b2) > LIST_WORDS) { cm.why = "too big for this body's room"; return cm; }
+	// Akira's legs (either outfit's) on Sarah's first outfit: the preview's deeper stance opens a gap at the knee (the
+	// donor's joint-bend list closes it in a fight's stance only); Sarah's second outfit has no room for them anyway
+	if (B == 2 && (d.lower == 0 || d.lower == 13)) { cm.why = "leaves a gap at the knee on this body"; return cm; }
 	return cm;
 }
 
