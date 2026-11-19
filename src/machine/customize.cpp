@@ -2020,7 +2020,8 @@ bool head_classes_dump_(const Model3 &b, int costume, const char *path)
 // The side's looks in RAM: per costume (the fighter's two outfits) a block: the head's costume, the record, the lists,
 // the models, the donors' mask, the upper body's and the lower body's costumes; then the record's lists and skeleton
 uint32_t heap_at(int side, int buf) { return HEAP + uint32_t(side * 2 + buf) * BUF_SIZE; }
-constexpr uint32_t AREA_WORDS = 0x1A000;   // (a side's polygon RAM: player 1's from 0x800, player 2's from 0x1A800)
+constexpr uint32_t AREA_WORDS = 0x1A000;
+constexpr uint32_t LIST_WORDS = 0xEC00;   // (a load list's room in the game's buffer: 0xA0000 up to the nodes' queue at 0xDB000)   // (a side's polygon RAM: player 1's from 0x800, player 2's from 0x1A800)
 
 void ram_put32(Model3 &b, uint32_t a, uint32_t v)
 {
@@ -2071,9 +2072,6 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; return cm; }
 	for (int c : { d.head, d.upper, d.lower })
 		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; return cm; }
-	// (pairs that pass every rule but draw wrong, found on sheet 34: Aoi's head (either outfit) on Sarah's second outfit
-	// draws huge stray planes and loses its hair, in the preview and the match alike; cause not found yet)
-	if (B == 15 && d.head >= 0 && d.head % 13 == 11) { cm.why = "no room"; return cm; }
 	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
 	if (d.upper >= 0 || d.lower >= 0) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
@@ -2183,6 +2181,16 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	uint32_t words = 0;
 	for (const auto *l : { &a2, &b2 }) for (uint16_t id : *l) words += model_size(b, id);
 	if (words > AREA_WORDS) { cm.why = "too big for this body's room"; return cm; }
+	// each list's models go through the game's load buffer (0xA0000) before the polygon RAM, and the nodes' writes are
+	// queued right after it (0xDB000): a list over 0xEC00 words writes over them, and its models' nodes point anywhere
+	// (huge stray planes and no hair: Aoi's head on Sarah's second outfit, list B 0xEE99). The head's assembly goes in
+	// list A then, when that's what it takes
+	auto list_words = [&](const std::vector<uint16_t> &l) { uint32_t n = 0; for (uint16_t id : l) n += model_size(b, id); return n; };
+	if (list_words(b2) > LIST_WORDS && d.head >= 0) {
+		const auto it = std::find(b2.begin(), b2.end(), cm.hd.assembly);
+		if (it != b2.end()) { b2.erase(it); a2.push_back(cm.hd.assembly); }
+	}
+	if (list_words(a2) > LIST_WORDS || list_words(b2) > LIST_WORDS) { cm.why = "too big for this body's room"; return cm; }
 	return cm;
 }
 
