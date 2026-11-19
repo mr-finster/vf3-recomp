@@ -887,95 +887,95 @@ T(STAGE_HINT_VF3, "按住開始鍵 + P：VF3 的場地")
 T(STAGE_HINT_DURAL, "按住開始鍵 + G：Dural 的場地")
 
 // ---- Game > Customize (VF4 Recomp's screen through VF1 Recomp's, the same IDs: docs/CUSTOMIZE-FAMILY.md in the private repo) ----
-T(G_CUSTOMISE, "Customize")   // TODO translate
-T(G_CUSTOMISE_HELP, "Each fighter's look: another fighter's whole moveset, the second outfit, colors of your own. Worn when that fighter's picked, offline.")   // TODO translate
-T(G_LOOKS_P1, "Player 1's looks")   // TODO translate
-T(G_LOOKS_P2, "Player 2's looks")   // TODO translate
-T(G_LOOKS_HELP, "Whose saved looks this player wears in a fight: a profile made in Customize.")   // TODO translate
-T(CU_COLOURS, "Colors")   // TODO translate
-T(CU_OUTFIT, "Outfit")   // TODO translate
-T(CU_MOVES, "Moves")   // TODO translate
-T(CU_CLOTHES, "Clothes")   // TODO translate
-T(CU_SKIN, "Skin")   // TODO translate
-T(CU_HAIR, "Hair")   // TODO translate
-T(CU_OUTFIT_OWN, "As picked")   // TODO translate
-T(CU_HEAD, "Head")   // TODO translate
-T(CU_OWN, "Own")   // TODO translate
-T(CU_HELP_HEAD, "Any fighter's head on this body: face, eyes and hair (hair that swings stays the body's). Dimmed: it won't fit.")   // TODO translate
-T(CU_UPPER, "Upper body")   // TODO translate
-T(CU_LOWER, "Lower body")   // TODO translate
-T(CU_HELP_UPPER, "Any fighter's chest, arms and hands on this body; the frame follows them. Dimmed: it won't fit.")   // TODO translate
-T(CU_HELP_LOWER, "Any fighter's hips, legs and feet on this body. Dimmed: it won't fit.")   // TODO translate
-T(CU_SAVE_FAILED, "Your looks couldn't be saved (looks.ini): the last ones saved are kept")   // TODO translate
-T(CU_TYPE_A, "Type A")   // TODO translate
-T(CU_TYPE_B, "Type B")   // TODO translate
-T(CU_ON, "On")   // TODO translate
-T(CU_AS_MADE, "As made")   // TODO translate
-T(CU_NO_PREVIEW, "No preview")   // TODO translate
-T(CU_GETTING_READY, "Getting the fighter ready…")   // TODO translate
-T(CU_TRYING, "Trying on")   // TODO translate
-T(CU_CUSTOM, "Custom")   // TODO translate
-T(CU_CUSTOM_TITLE, "Custom color")   // TODO translate
-T(CU_CUSTOM_SUB, "6 hex digits, as in 1A2B3C. Kept in your looks and their share codes.")   // TODO translate
-T(CU_HEX_SIX, "Type all 6 digits.")   // TODO translate
-T(HEX_LETTERS, "Numbers 0-9 and letters A-F")   // TODO translate
-T(CU_STAGE, "Stage")   // TODO translate
-T(CU_STAGE_N, "Stage {n}")   // TODO translate
-T(CU_HELP_STAGE, "The stage behind the fighter in the picture. Tab (View on a pad) changes it from anywhere.")   // TODO translate
-T(CU_HELP_COLOUR, "Clothes, skin and hair, each turned to a color at its own shading. The dash is the color as made.")   // TODO translate
-T(CU_HELP_CUSTOM, "A color of your own, typed as 6 hex digits. Kept in your looks and their share codes.")   // TODO translate
-T(CU_HELP_OUTFIT, "The game's second outfit, or the first, worn whichever side you pick from. Another player in the same one gets the other.")   // TODO translate
-T(CU_HELP_MOVES, "Left and Right: any fighter's whole moveset, on this fighter's body. The picture shows it.")   // TODO translate
-T(HINT_RANDOM, "random")   // TODO translate
-T(HINT_REMOVE, "remove")   // TODO translate
-T(HINT_PUT_ON, "put on")   // TODO translate
-T(HINT_ROTATE, "rotate")   // TODO translate
-T(HINT_ZOOM, "zoom")   // TODO translate
-T(HINT_PAN, "up/down")   // TODO translate
-T(HINT_RESET, "reset")   // TODO translate
-T(CU_PROFILE, "Profile")   // TODO translate
-T(CU_LOOK, "Look")   // TODO translate
-T(CU_LOOK_N, "Look {n}")   // TODO translate
-T(CU_OPTIONS, "Options")   // TODO translate
-T(CU_RENAME, "Rename")   // TODO translate
-T(CU_COPY_NEXT, "Copy to next look")   // TODO translate
-T(CU_CLEAR, "Clear this look")   // TODO translate
-T(CU_SHARE, "Copy share code")   // TODO translate
-T(CU_PASTE, "Paste share code")   // TODO translate
-T(CU_NAME_LOOK, "Name this look")   // TODO translate
-T(CU_NAME_PROFILE, "Name this profile")   // TODO translate
-T(CU_NAME_SUB, "Up to 12 letters.")   // TODO translate
-T(CU_CODE_COPIED, "Share code copied: {code}")   // TODO translate
-T(CU_CODE_PASTED, "Look pasted onto {fighter}")   // TODO translate
-T(CU_CODE_BAD, "No look code found on the clipboard.")   // TODO translate
-T(CU_COPIED_TO, "Copied to look {n}")   // TODO translate
-T(CU_LOOKS_FULL, "All 6 looks are in use.")   // TODO translate
-T(CU_HELP_PROFILE, "Whose looks you're changing. Left and Right switch profile, A renames it.")   // TODO translate
-T(CU_HELP_SLOT, "Each fighter has 6 saved looks. The one chosen is worn in fights.")   // TODO translate
-T(CU_HELP_OPTIONS, "Rename, copy, clear or share this look.")   // TODO translate
-T(CU_RENAME_HELP, "Give this look a name, like RED or TOURNAMENT.")   // TODO translate
-T(CU_COPY_HELP, "Copies this look into the next empty one and chooses it.")   // TODO translate
-T(CU_CLEAR_HELP, "This look back to how the game dresses the fighter, its name cleared.")   // TODO translate
-T(CU_SHARE_HELP, "Copies this look as a short code anyone can paste in.")   // TODO translate
-T(CU_PASTE_HELP, "Puts the look code on the clipboard onto its fighter's chosen look.")   // TODO translate
-T(CU_LOOKS_ON, "Your looks go on when the game's back at its title")   // TODO translate
-T(CU_LOOKS_OFF, "Your looks come off when the game's back at its title")   // TODO translate
-T(CU_ONLINE, "Online look")   // TODO translate
-T(CU_ONLINE_HELP, "Online, one look goes with you, worn when you pick its fighter (Enter: this fighter's). Only players with Customize see it.")   // TODO translate
-T(CU_ONLINE_NONE, "None")   // TODO translate
-T(CU_LOOK_LOCAL_ONLY, "Your look shows only to players with Customize")   // TODO translate
-T(CU_MV_OWN_OF, "{fighter}'s own")   // TODO translate
-T(CU_MV_ALL_OF, "{fighter}'s")   // TODO translate
-T(CU_MV_FROM, "From {fighter}")   // TODO translate
-T(CU_MV_GIVES_1, "Punches, kicks, throws and special moves")   // TODO translate
-T(CU_MV_GIVES_2, "The stance, the walk, the combos and the damage")   // TODO translate
-T(CU_MV_GIVES_3, "How the computer plays them")   // TODO translate
-T(CU_MV_STAYS, "Stays {fighter}'s")   // TODO translate
-T(CU_MV_STAYS_1, "The body, its reach and where it's hit")   // TODO translate
-T(CU_MV_STAYS_2, "The name, the outfit and the colors")   // TODO translate
-T(CU_MV_SHOWN, "shown in the picture")   // TODO translate
-T(CU_RANDOM_LOCK, "Random changes")   // TODO translate
-T(CU_RANDOM_LOCK_HELP, "What R (Y on a pad) changes: everything, the looks only, or the moves only.")   // TODO translate
-T(CU_LOCK_ALL, "Everything")   // TODO translate
-T(CU_LOCK_LOOKS, "Looks only")   // TODO translate
-T(CU_LOCK_MOVES, "Moves only")   // TODO translate
+T(G_CUSTOMISE, "自訂")
+T(G_CUSTOMISE_HELP, "每個角色的造型：全體角色的頭部和身體部件、其他角色的招式、第二套服裝、顏色。選擇該角色時穿上，與擁有 Customize 的玩家連線時也一樣。")
+T(G_LOOKS_P1, "1P造型")
+T(G_LOOKS_P2, "2P造型")
+T(G_LOOKS_HELP, "這名玩家對戰時穿誰的造型：自訂中的檔案。")
+T(CU_COLOURS, "顏色")
+T(CU_OUTFIT, "套裝")
+T(CU_MOVES, "招式")
+T(CU_CLOTHES, "服裝")
+T(CU_SKIN, "皮膚")
+T(CU_HAIR, "頭髮")
+T(CU_OUTFIT_OWN, "依選擇")
+T(CU_HEAD, "頭部")
+T(CU_OWN, "原本")
+T(CU_HELP_HEAD, "任意角色的頭部裝到這個身體上：臉、眼睛和頭髮（會飄動的頭髮仍是身體的）。變暗：裝不上。")
+T(CU_UPPER, "上半身")
+T(CU_LOWER, "下半身")
+T(CU_HELP_UPPER, "任意角色的胸、手臂和手裝到這個身體上；骨架隨之調整。變暗：裝不上。")
+T(CU_HELP_LOWER, "任意角色的臀部、腿和腳裝到這個身體上。變暗：裝不上。")
+T(CU_SAVE_FAILED, "無法保存你的造型（looks.ini）：保留上次保存的")
+T(CU_TYPE_A, "A型")
+T(CU_TYPE_B, "B型")
+T(CU_ON, "已裝備")
+T(CU_AS_MADE, "原色")
+T(CU_NO_PREVIEW, "無預覽")
+T(CU_GETTING_READY, "正在準備角色…")
+T(CU_TRYING, "試穿中")
+T(CU_CUSTOM, "自訂")
+T(CU_CUSTOM_TITLE, "自訂顏色")
+T(CU_CUSTOM_SUB, "6位十六進位數字，如 1A2B3C。保存在你的造型和分享碼中。")
+T(CU_HEX_SIX, "請輸入全部6位。")
+T(HEX_LETTERS, "數字 0-9 和字母 A-F")
+T(CU_STAGE, "場景")
+T(CU_STAGE_N, "場景 {n}")
+T(CU_HELP_STAGE, "畫面中角色身後的場景。按 Tab（手把為 View）可隨時切換。")
+T(CU_HELP_COLOUR, "服裝、皮膚和頭髮，各自依原有明暗換成一種顏色。橫線為原色。")
+T(CU_HELP_CUSTOM, "你自己的顏色，以6位十六進位數字輸入。保存在你的造型和分享碼中。")
+T(CU_HELP_OUTFIT, "遊戲的第二套或第一套服裝，無論從哪一側選擇都穿上。同一套的另一位玩家穿另一套。")
+T(CU_HELP_MOVES, "左右：任意角色的全套招式，用在這個角色的身體上。畫面中會示範。")
+T(HINT_RANDOM, "隨機")
+T(HINT_REMOVE, "卸下")
+T(HINT_PUT_ON, "裝備")
+T(HINT_ROTATE, "旋轉")
+T(HINT_ZOOM, "縮放")
+T(HINT_PAN, "上下")
+T(HINT_RESET, "重設")
+T(CU_PROFILE, "檔案")
+T(CU_LOOK, "造型")
+T(CU_LOOK_N, "造型 {n}")
+T(CU_OPTIONS, "選項")
+T(CU_RENAME, "重新命名")
+T(CU_COPY_NEXT, "複製到下一個造型")
+T(CU_CLEAR, "清除此造型")
+T(CU_SHARE, "複製分享碼")
+T(CU_PASTE, "貼上分享碼")
+T(CU_NAME_LOOK, "為造型命名")
+T(CU_NAME_PROFILE, "為檔案命名")
+T(CU_NAME_SUB, "最多12個字。")
+T(CU_CODE_COPIED, "分享碼已複製：{code}")
+T(CU_CODE_PASTED, "造型已貼到{fighter}")
+T(CU_CODE_BAD, "剪貼簿上沒有造型碼。")
+T(CU_COPIED_TO, "已複製到造型 {n}")
+T(CU_LOOKS_FULL, "6個造型都已使用。")
+T(CU_HELP_PROFILE, "正在修改誰的造型。左右切換檔案，按A重新命名。")
+T(CU_HELP_SLOT, "每個角色有6個儲存的造型。選中的那個在對戰中穿著。")
+T(CU_HELP_OPTIONS, "重新命名、複製、清除或分享此造型。")
+T(CU_RENAME_HELP, "給這個造型取個名字，例如RED或TOURNAMENT。")
+T(CU_COPY_HELP, "把這個造型複製到下一個空位並選中它。")
+T(CU_CLEAR_HELP, "此造型恢復為遊戲原本的樣子，名字也清除。")
+T(CU_SHARE_HELP, "把這個造型複製成任何人都能貼上的短碼。")
+T(CU_PASTE_HELP, "把剪貼簿上的造型碼放到對應角色目前選中的造型上。")
+T(CU_LOOKS_ON, "遊戲回到標題畫面時穿上你的造型")
+T(CU_LOOKS_OFF, "遊戲回到標題畫面時卸下你的造型")
+T(CU_ONLINE, "連線造型")
+T(CU_ONLINE_HELP, "連線時帶上一個造型，選擇其角色時穿上（Enter：此角色的造型）。只有擁有自訂的玩家能看到。")
+T(CU_ONLINE_NONE, "無")
+T(CU_LOOK_LOCAL_ONLY, "你的造型只有擁有自訂的玩家能看到")
+T(CU_MV_OWN_OF, "{fighter}原本")
+T(CU_MV_ALL_OF, "{fighter}的招式")
+T(CU_MV_FROM, "來自{fighter}")
+T(CU_MV_GIVES_1, "拳、踢、投技和特殊技")
+T(CU_MV_GIVES_2, "架勢、步伐、連招和傷害")
+T(CU_MV_GIVES_3, "電腦的使用方式")
+T(CU_MV_STAYS, "仍屬於{fighter}")
+T(CU_MV_STAYS_1, "身體、攻擊距離和受擊判定")
+T(CU_MV_STAYS_2, "名字、服裝和顏色")
+T(CU_MV_SHOWN, "畫面中示範")
+T(CU_RANDOM_LOCK, "隨機更改")
+T(CU_RANDOM_LOCK_HELP, "R（手把為Y）更改的內容：全部、僅外觀或僅招式。")
+T(CU_LOCK_ALL, "全部")
+T(CU_LOCK_LOOKS, "僅外觀")
+T(CU_LOCK_MOVES, "僅招式")

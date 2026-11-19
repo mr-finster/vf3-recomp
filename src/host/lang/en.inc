@@ -894,7 +894,7 @@ T(STAGE_HINT_DURAL, "Hold Start + G: Dural's stage")
 
 // ---- Game > Customize (VF4 Recomp's screen through VF1 Recomp's, the same IDs: docs/CUSTOMIZE-FAMILY.md in the private repo) ----
 T(G_CUSTOMISE, "Customize")   // Game > Customize: its row, and the screen's title (big, bold italic)
-T(G_CUSTOMISE_HELP, "Each fighter's look: another fighter's whole moveset, the second outfit, colors of your own. Worn when that fighter's picked, offline.")
+T(G_CUSTOMISE_HELP, "Each fighter's look: heads and body parts from the whole cast, another fighter's moveset, the second outfit, colors. Worn when that fighter's picked, online too with players who have Customize.")
 T(G_LOOKS_P1, "Player 1's looks")
 T(G_LOOKS_P2, "Player 2's looks")
 T(G_LOOKS_HELP, "Whose saved looks this player wears in a fight: a profile made in Customize.")
