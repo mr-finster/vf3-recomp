@@ -28,15 +28,16 @@ inline constexpr const char *NET_VERSION = "v0.1.7-online-preview";
 // them (the program's words are in RAM, in the desync check's state: a "+dural" build of v0.1.15 or before and this
 // one would go out of step at the first check)
 inline constexpr const char *DURAL_FLAG = "+dural3";
-// Game > Customize's looks: this flag on a Customize build's online version (accepted: "looks6"; "looks1" (no heads),
+// Game > Customize's looks: this flag on a Customize build's online version (accepted: "looks7"; "looks1" (no heads),
 // "looks2" (no bodies), "looks3" (Akira's head still put on another body, which this one refuses: the two would draw
 // such a look differently) and "looks4" (hair told from skin by colour alone: a look's hair and skin colours turned other
 // polygons in the models it copies to RAM) and "looks5" (Aoi's head on Sarah's second outfit drawn with stray planes, or
-// refused: this one loads its assembly with list A) were earlier builds': their looks never meet this one's, both sides then play
+// refused: this one loads its assembly with list A) and "looks6" (Aoi's nails, brows and Kage 2P's trousers taken
+// otherwise by a skin or hair colour) were earlier builds': their looks never meet this one's, both sides then play
 // as made), so the other side
 // knows whether to send its look and play both (Adapter's extras); a watched looks match's terms carry it, so a game
 // without looks says it's another version's
-inline constexpr const char *LOOKS_FLAG = "+looks6";
+inline constexpr const char *LOOKS_FLAG = "+looks7";
 // (a looks match's watch blob: the start blob, then this section: magic, each player's extra, a byte its length first)
 std::vector<uint8_t> watch_blob_looks(const std::vector<uint8_t> &blob, const std::string &p1, const std::string &p2);
 // And the flag v0.1.16-alpha has (Revision D's "+dural2", Team Battle's "+dural"): a match on it plays her as that

@@ -674,7 +674,7 @@ void clear_looks(Model3 &board)
 
 namespace {
 
-enum Group : uint8_t { G_NONE, G_BODY, G_HEAD, G_HAIR, G_EYES, G_HAIR4, G_CLOTH };   // (G_HAIR4: hair in 4-bit RGBA texels; G_CLOTH: no skin)
+enum Group : uint8_t { G_NONE, G_BODY, G_HEAD, G_HAIR, G_EYES, G_HAIR4, G_CLOTH, G_SKIN };   // (G_HAIR4: hair in 4-bit RGBA texels; G_CLOTH: no skin; G_SKIN: all skin)
 struct Rect { uint16_t x, y, w, h; uint8_t group; };
 
 // The hair, by each costume's own textures (the owner, 19 Nov: a hair colour makes every fighter's hair that colour, black,
@@ -685,7 +685,8 @@ struct Rect { uint16_t x, y, w, h; uint8_t group; };
 // sample, 's' a skin sample, 'M' a place of the head's the lists don't name (drawn by models the game draws straight
 // from the ROM: Akira's hair), 'N' a place of the head's left as it is (Kage's hood and mask, Wolf's face paint, Lau's
 // collar, Pai's second outfit's ornaments), 'E' an eye's texture (its skin only), 'C' a cloth texture with no skin in it
-// (Aoi's kimono: its flowers' warm pinks are her pale skin's colours), 'R' a texture wholly hair in 4-bit RGBA texels (Akira's first outfit's
+// (Aoi's kimono: its flowers' warm pinks are her pale skin's colours), 'K' a texture wholly skin (Aoi's fingers: pink, hue
+// 335-360, with a near-white nail, none of it skin by colour: her nails stayed pale under a skin colour), 'R' a texture wholly hair in 4-bit RGBA texels (Akira's first outfit's
 // spikes, drawn straight from the ROM: Revision D's; Team Battle's Akira has 16-bit hair there). The rest of the head's textures: each texel by how near its colour is to
 // the hair's and the skin's samples, then smoothed over its neighbours (one costume's hair is another's skin colour)
 struct HairPlace { char kind; uint16_t x, y, w, h; };
@@ -703,7 +704,7 @@ const HairPlaces HAIR_PLACES[] = {
 	{ 18, { { 'h', 272, 16, 96, 96 }, { 'A', 768, 0, 128, 128 }, { 's', 272, 150, 96, 64 }, { 's', 400, 100, 24, 24 } } },
 	{ 8, { { 'E', 768, 192, 64, 64 }, { 'A', 768, 0, 128, 128 }, { 'A', 640, 128, 128, 128 }, { 'h', 528, 96, 96, 128 }, { 's', 272, 8, 96, 40 }, { 's', 656, 16, 96, 96 } } },
 	{ 10, { { 'E', 640, 0, 64, 64 }, { 'E', 640, 192, 64, 64 }, { 'A', 384, 0, 64, 128 }, { 'h', 400, 136, 96, 64 }, { 'h', 272, 8, 96, 24 }, { 's', 272, 100, 96, 64 }, { 's', 656, 140, 40, 80 } } },
-	{ 11, { { 'E', 1216, 128, 64, 64 }, { 'C', 0, 512, 256, 256 }, { 'C', 256, 512, 256, 256 }, { 'C', 1792, 0, 256, 256 }, { 'C', 640, 640, 128, 128 }, { 'C', 640, 512, 64, 128 }, { 'M', 384, 128, 128, 128 }, { 'A', 512, 0, 256, 128 }, { 'A', 512, 128, 256, 128 }, { 'A', 256, 128, 128, 128 }, { 'A', 768, 128, 128, 128 }, { 'A', 1024, 0, 128, 256 }, { 'h', 784, 16, 96, 40 }, { 's', 272, 8, 64, 32 }, { 's', 272, 96, 48, 24 }, { 's', 392, 140, 48, 48 } } },
+	{ 11, { { 'E', 1216, 128, 64, 64 }, { 'K', 576, 512, 64, 64 }, { 'C', 0, 512, 256, 256 }, { 'C', 256, 512, 256, 256 }, { 'C', 1792, 0, 256, 256 }, { 'C', 640, 640, 128, 128 }, { 'C', 640, 512, 64, 128 }, { 'M', 384, 128, 128, 128 }, { 'A', 512, 0, 256, 128 }, { 'A', 512, 128, 256, 128 }, { 'A', 256, 128, 128, 128 }, { 'A', 768, 128, 128, 128 }, { 'A', 1024, 0, 128, 256 }, { 'h', 784, 16, 96, 40 }, { 's', 272, 8, 64, 32 }, { 's', 272, 96, 48, 24 }, { 's', 392, 140, 48, 48 } } },
 	{ 12, { { 'E', 1216, 128, 64, 64 }, { 'h', 528, 16, 96, 96 }, { 'h', 656, 16, 96, 96 }, { 's', 336, 140, 64, 48 }, { 's', 300, 200, 96, 40 } } },
 	{ 16, { { 'E', 384, 128, 64, 64 }, { 'h', 400, 16, 48, 96 }, { 'h', 528, 16, 160, 48 }, { 'A', 896, 0, 128, 192 }, { 's', 272, 140, 96, 48 }, { 's', 784, 180, 64, 48 } } },
 	{ 19, { { 'E', 768, 128, 64, 64 }, { 'A', 768, 0, 256, 128 }, { 'h', 400, 16, 96, 64 }, { 's', 264, 100, 32, 40 }, { 's', 350, 100, 32, 40 }, { 's', 400, 170, 96, 64 }, { 'N', 768, 192, 256, 64 }, { 'N', 896, 128, 128, 64 } } },
@@ -832,6 +833,7 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 	for (const HairPlace &p : hair_places(c)) if (p.kind == 'A') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_HAIR });
 	for (const HairPlace &p : hair_places(c)) if (p.kind == 'E') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_EYES });
 	for (const HairPlace &p : hair_places(c)) if (p.kind == 'C') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_CLOTH });
+	for (const HairPlace &p : hair_places(c)) if (p.kind == 'K') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_SKIN });
 	if (!s.tb) for (const HairPlace &p : hair_places(c)) if (p.kind == 'R') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_HAIR4 });
 	done[pi][c] = true;
 	return out;
@@ -861,7 +863,9 @@ bool skin_like(const Rgb &c, int costume, bool head = false)
 {
 	const Hsv k = hsv(c);
 	// (Aoi's skin is near white: saturation 0.05-0.15 where it's lit; her arms kept patches of it under a skin colour)
-	const float s_min = costume % 13 == 11 && k.v >= 0.55f ? 0.05f : 0.15f;
+	// (Kage's second outfit's silver trousers are warm in their highlights, saturation up to ~0.25: green spots under a skin
+	// colour; his skin, through the fishnet too, is a deep orange)
+	const float s_min = costume % 13 == 11 && k.v >= 0.55f ? 0.05f : costume == 16 ? 0.3f : 0.15f;
 	return k.v >= 0.15f && k.s >= s_min && k.s <= skin_s_max(costume) && k.h >= skin_h_min(costume, head) && k.h <= 45;
 }
 // the clothes' main colour (the most of them: a hue, or none for black, grey and white) and whether a texel is of it
@@ -920,6 +924,7 @@ Class class_of(uint8_t group, const Rgb &c, int costume, const HeadColours *hc =
 	case G_BODY: return skin_like(c, costume) ? K_SKIN : K_CLOTHES;
 	case G_EYES: return skin_like(c, costume, true) ? K_SKIN : K_NONE;   // (the eyes' and the lids': their skin only)
 	case G_CLOTH: return K_CLOTHES;
+	case G_SKIN: return K_SKIN;
 	case G_HEAD: {
 		if (hc && hc->ok) {
 			if (lx >= 0 && lx < 2048 && ly >= 0 && ly < 256) {
@@ -1986,7 +1991,35 @@ const HeadColours &head_colours(const Model3 &b, int costume)
 		if (sw[i] <= 0 || !near[i]) { h.cls[i] = 0; continue; }
 		float q = sp[i] / sw[i];
 		if (q > 0.2f && q < 0.8f && sw2[i] > 0) q = sh2[i] / sw2[i];
-		h.cls[i] = q >= 0.5f || pw[i] >= 0.95f ? 2 : 1;   // (and a colour surely hair's: brows, a moustache)
+		const bool amid_skin = sw2[i] > 0 && sh2[i] / sw2[i] < 0.35f;
+		h.cls[i] = q >= 0.5f || pw[i] >= 0.95f ? (amid_skin ? 4 : 2) : 1;   // (4: hair's colours amid the skin: brows, a moustache)
+	}
+	// those strokes amid the skin (brows, a moustache, but also lash lines and nostrils in a dark hair's colour): hair where
+	// they read as hair, their shade near the hair's own (Lau's brows and moustache), else left as they are (Sarah's dark
+	// brows under her blond hair, the owner: brows follow the hair only if they read as hair); bits under 24 texels never
+	{
+		const float mid = lumas[lumas.size() / 2];
+		std::vector<int> comp;
+		for (size_t i0 = 0; i0 < h.cls.size(); i0++) {
+			if (h.cls[i0] != 4) continue;
+			comp.clear();
+			comp.push_back(int(i0));
+			h.cls[i0] = 5;
+			double ls = 0;
+			for (size_t k = 0; k < comp.size(); k++) {
+				const int i = comp[k], x = i % W, y = i / W;
+				ls += luma(texel_rgb(tex[size_t(i)]));
+				for (int dy = -1; dy <= 1; dy++)
+					for (int dx = -1; dx <= 1; dx++) {
+						const int X = x + dx, Y = y + dy;
+						if (X < 0 || X >= W || Y < 0 || Y >= H) continue;
+						const size_t j = size_t(Y) * W + size_t(X);
+						if (h.cls[j] == 4) { h.cls[j] = 5; comp.push_back(int(j)); }
+					}
+			}
+			const bool hair = comp.size() >= 24 && std::fabs(float(ls / double(comp.size())) - mid) <= 0.12f;
+			for (int i : comp) h.cls[size_t(i)] = hair ? 2 : 0;
+		}
 	}
 	for (const HairPlace &p : places)
 		if (p.kind == 'N')

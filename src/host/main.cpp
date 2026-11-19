@@ -4806,7 +4806,7 @@ int main(int argc, char **argv)
 		const bool one = board.profile == &m3::VF3_TB && cfg.tb_one;
 		const bool stage = cfg.online.stage_select;
 		online.release = VF3_VERSION;
-		// (and Customize's looks' flag, "+looks6", last: a game with Customize says so whatever its looks; the pool's
+		// (and Customize's looks' flag, "+looks7", last: a game with Customize says so whatever its looks; the pool's
 		// the same, so it meets every release as ever, and a look goes only to a game whose version has it)
 		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : "") + vf3net::LOOKS_FLAG,
 		                    vf3net::content_hash(board), "" };   // (the online version, not the release's)
