@@ -57,6 +57,7 @@
 #include "r3d_scene.h"
 #include <atomic>
 #include "../machine/model3.h"
+#include "../machine/customize.h"
 #include <algorithm>
 #include <tuple>
 #include <cstdio>
@@ -126,6 +127,7 @@ const uint32_t *SceneBuilder::model_at(uint32_t addr) const
 
 void SceneBuilder::build(const m3::Model3 &board, Scene &scene)
 {
+	this->board = &board;
 	cull_lo = board.cull_lo.data();
 	cull_hi = board.cull_hi.data();
 	poly = board.poly_ram.data();
@@ -146,6 +148,8 @@ void SceneBuilder::build(const m3::Model3 &board, Scene &scene)
 		rom_cache.clear();
 	if (dyn_cache.size() > 20000)
 		dyn_cache.clear();
+	if (tinted_cache.size() > 1000)
+		tinted_cache.clear();
 	viewport(0x800000, scene, 0);
 }
 
@@ -412,7 +416,12 @@ void SceneBuilder::draw_model(uint32_t addr)
 			h += 7 + (((h[0] & 0x40) ? 4 : 3) - shared_count[h[0] & 0xF]) * 4;
 		}
 	}
-	if (!dynamic) {
+	const uint32_t tk = dynamic ? 0 : m3::custom::rom_model_tint(*board, addr);
+	if (tk) {
+		Meshes &t = tinted_cache[uint64_t(tk) << 32 | addr];
+		if (!t) { tint_key = tk; t = parse(data, false); tint_key = 0; }
+		m.meshes = t;
+	} else if (!dynamic) {
 		auto it = rom_cache.find(addr);
 		if (it != rom_cache.end()) {
 			m.meshes = it->second;
@@ -609,6 +618,7 @@ Meshes SceneBuilder::parse(const uint32_t *src, bool dynamic)
 			colour[0] = uint8_t(c >> 16); colour[1] = uint8_t(c >> 8); colour[2] = uint8_t(c);
 		} else {
 			colour[0] = uint8_t(h[4] >> 24); colour[1] = uint8_t(h[4] >> 16); colour[2] = uint8_t(h[4] >> 8);
+			if (tint_key && !(h[6] & 0x400)) m3::custom::rom_tint_colour(*board, tint_key, colour);   // (its untextured polygons)
 		}
 		colour[3] = (h[6] & 0x800000) ? 255 : uint8_t((((h[6] >> 18) & 0x3F) * 255) / 32);
 		if ((h[0] & 0x200) && !(h[0] & 0x100))

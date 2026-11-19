@@ -120,7 +120,7 @@ public:
 	// Reads the board's memories into scene (replacing what it held)
 	void build(const m3::Model3 &board, Scene &scene);
 	// The cache of ROM models' meshes (cleared when it grows too big, or on reset)
-	void clear_cache() { rom_cache.clear(); dyn_cache.clear(); }
+	void clear_cache() { rom_cache.clear(); dyn_cache.clear(); tinted_cache.clear(); }
 	size_t cached() const { return rom_cache.size(); }
 	// Widescreen: how much wider than 4:3 the full-screen viewports are drawn (the picture's width over its 4:3
 	// width); their culling's side planes are widened as much, or what's past the 4:3 sides would pop in and out
@@ -131,6 +131,9 @@ public:
 
 private:
 	const uint32_t *cull_lo = nullptr, *cull_hi = nullptr, *poly = nullptr, *vrom = nullptr;
+	const m3::Model3 *board = nullptr;
+	uint32_t tint_key = 0;   // (parse: Customize's colour on a ROM model's flat colours, custom::rom_model_tint)
+	std::unordered_map<uint64_t, Meshes> tinted_cache;
 	std::vector<uint32_t> chain;   // node(): sibling chains being walked
 	uint32_t visits = 0;           // nodes visited this scene
 	static constexpr uint32_t NODE_BUDGET = 200000;

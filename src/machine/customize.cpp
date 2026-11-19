@@ -11,6 +11,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <mutex>
 #include <cstring>
 #include <vector>
 
@@ -673,8 +674,47 @@ void clear_looks(Model3 &board)
 
 namespace {
 
-enum Group : uint8_t { G_NONE, G_BODY, G_HEAD, G_HAIR };
+enum Group : uint8_t { G_NONE, G_BODY, G_HEAD, G_HAIR, G_EYES, G_HAIR4, G_CLOTH };   // (G_HAIR4: hair in 4-bit RGBA texels; G_CLOTH: no skin)
 struct Rect { uint16_t x, y, w, h; uint8_t group; };
+
+// The hair, by each costume's own textures (the owner, 19 Nov: a hair colour makes every fighter's hair that colour, black,
+// white or blond, and never takes hair for skin). A head's textures hold its face and its hair together (the face, the
+// back of the head, its side), so which texel is which is learnt per costume from places that are surely one or the
+// other, picked by eye on every costume's textures (logical x, y in the first band; the second outfit's the first's
+// unless listed): 'A' a texture wholly hair (recoloured as hair whatever its colour, and a hair sample), 'h' a hair
+// sample, 's' a skin sample, 'M' a place of the head's the lists don't name (drawn by models the game draws straight
+// from the ROM: Akira's hair), 'N' a place of the head's left as it is (Kage's hood and mask, Wolf's face paint, Lau's
+// collar, Pai's second outfit's ornaments), 'E' an eye's texture (its skin only), 'C' a cloth texture with no skin in it
+// (Aoi's kimono: its flowers' warm pinks are her pale skin's colours), 'R' a texture wholly hair in 4-bit RGBA texels (Akira's first outfit's
+// spikes, drawn straight from the ROM: Revision D's; Team Battle's Akira has 16-bit hair there). The rest of the head's textures: each texel by how near its colour is to
+// the hair's and the skin's samples, then smoothed over its neighbours (one costume's hair is another's skin colour)
+struct HairPlace { char kind; uint16_t x, y, w, h; };
+struct HairPlaces { int costume; std::vector<HairPlace> v; };
+const HairPlaces HAIR_PLACES[] = {
+	{ 0, { { 'E', 768, 192, 64, 64 }, { 'R', 640, 128, 128, 64 }, { 'M', 256, 0, 128, 256 }, { 'h', 272, 32, 96, 96 }, { 'A', 776, 8, 112, 112 }, { 'h', 528, 16, 48, 64 }, { 's', 416, 128, 64, 48 }, { 's', 420, 40, 56, 24 }, { 's', 280, 200, 64, 40 } } },
+	{ 1, { { 'E', 896, 128, 64, 64 }, { 'A', 768, 0, 128, 256 }, { 'h', 584, 8, 48, 96 }, { 'A', 896, 0, 64, 128 }, { 'h', 400, 48, 96, 64 }, { 'h', 272, 8, 96, 16 }, { 's', 272, 140, 96, 48 } } },
+	{ 2, { { 'E', 768, 128, 64, 64 }, { 'A', 768, 0, 128, 128 }, { 'h', 528, 16, 96, 48 }, { 'h', 420, 40, 56, 64 }, { 'A', 960, 0, 64, 256 }, { 'A', 1152, 0, 128, 256 }, { 'A', 896, 128, 64, 128 }, { 'h', 400, 32, 96, 64 }, { 's', 272, 170, 96, 48 }, { 's', 400, 160, 96, 64 } } },
+	{ 3, { { 'E', 960, 0, 64, 64 }, { 'h', 272, 0, 96, 24 }, { 's', 272, 110, 96, 48 }, { 'N', 384, 0, 384, 256 }, { 'N', 832, 0, 192, 256 } } },
+	{ 4, { { 'E', 576, 192, 64, 64 }, { 'A', 832, 0, 64, 64 }, { 'h', 392, 16, 48, 48 }, { 'N', 512, 0, 256, 128 }, { 'A', 512, 128, 128, 64 }, { 's', 270, 100, 32, 32 }, { 's', 346, 100, 32, 32 }, { 's', 296, 200, 64, 32 } } },
+	{ 5, { { 'E', 1216, 192, 64, 64 }, { 'h', 272, 16, 96, 96 }, { 'A', 768, 0, 128, 128 }, { 's', 272, 150, 96, 64 }, { 's', 400, 100, 24, 24 } } },
+	{ 6, { { 'E', 768, 128, 64, 64 }, { 'A', 768, 0, 256, 128 }, { 'h', 400, 16, 96, 64 }, { 's', 264, 100, 32, 40 }, { 's', 350, 100, 32, 40 }, { 's', 400, 170, 96, 64 } } },
+	{ 7, { { 'E', 1152, 192, 64, 64 }, { 'h', 400, 16, 96, 96 }, { 'h', 576, 24, 48, 40 }, { 'A', 776, 16, 112, 88 }, { 'h', 432, 16, 32, 24 }, { 'h', 590, 24, 40, 24 }, { 's', 272, 140, 96, 48 }, { 's', 400, 170, 96, 64 }, { 'N', 256, 56, 128, 60 } } },
+	{ 20, { { 'E', 768, 192, 64, 64 }, { 'h', 400, 16, 96, 96 }, { 'h', 576, 24, 48, 40 }, { 'A', 776, 16, 112, 88 }, { 'h', 432, 16, 32, 24 }, { 'h', 590, 24, 40, 24 }, { 's', 272, 140, 96, 48 }, { 's', 400, 170, 96, 64 }, { 'N', 256, 56, 128, 60 } } },
+	{ 18, { { 'h', 272, 16, 96, 96 }, { 'A', 768, 0, 128, 128 }, { 's', 272, 150, 96, 64 }, { 's', 400, 100, 24, 24 } } },
+	{ 8, { { 'E', 768, 192, 64, 64 }, { 'A', 768, 0, 128, 128 }, { 'A', 640, 128, 128, 128 }, { 'h', 528, 96, 96, 128 }, { 's', 272, 8, 96, 40 }, { 's', 656, 16, 96, 96 } } },
+	{ 10, { { 'E', 640, 0, 64, 64 }, { 'E', 640, 192, 64, 64 }, { 'A', 384, 0, 64, 128 }, { 'h', 400, 136, 96, 64 }, { 'h', 272, 8, 96, 24 }, { 's', 272, 100, 96, 64 }, { 's', 656, 140, 40, 80 } } },
+	{ 11, { { 'E', 1216, 128, 64, 64 }, { 'C', 0, 512, 256, 256 }, { 'C', 256, 512, 256, 256 }, { 'C', 1792, 0, 256, 256 }, { 'C', 640, 640, 128, 128 }, { 'C', 640, 512, 64, 128 }, { 'M', 384, 128, 128, 128 }, { 'A', 512, 0, 256, 128 }, { 'A', 512, 128, 256, 128 }, { 'A', 256, 128, 128, 128 }, { 'A', 768, 128, 128, 128 }, { 'A', 1024, 0, 128, 256 }, { 'h', 784, 16, 96, 40 }, { 's', 272, 8, 64, 32 }, { 's', 272, 96, 48, 24 }, { 's', 392, 140, 48, 48 } } },
+	{ 12, { { 'E', 1216, 128, 64, 64 }, { 'h', 528, 16, 96, 96 }, { 'h', 656, 16, 96, 96 }, { 's', 336, 140, 64, 48 }, { 's', 300, 200, 96, 40 } } },
+	{ 16, { { 'E', 384, 128, 64, 64 }, { 'h', 400, 16, 48, 96 }, { 'h', 528, 16, 160, 48 }, { 'A', 896, 0, 128, 192 }, { 's', 272, 140, 96, 48 }, { 's', 784, 180, 64, 48 } } },
+	{ 19, { { 'E', 768, 128, 64, 64 }, { 'A', 768, 0, 256, 128 }, { 'h', 400, 16, 96, 64 }, { 's', 264, 100, 32, 40 }, { 's', 350, 100, 32, 40 }, { 's', 400, 170, 96, 64 }, { 'N', 768, 192, 256, 64 }, { 'N', 896, 128, 128, 64 } } },
+};
+const std::vector<HairPlace> &hair_places(int c)
+{
+	static const std::vector<HairPlace> none;
+	for (const HairPlaces &h : HAIR_PLACES) if (h.costume == c) return h.v;
+	for (const HairPlaces &h : HAIR_PLACES) if (h.costume == c % 13) return h.v;
+	return none;
+}
 
 uint8_t ram8(const Model3 &b, uint32_t a) { return b.ram[a ^ 3]; }
 uint32_t ram32(const Model3 &b, uint32_t a) { return *reinterpret_cast<const uint32_t *>(&b.ram[a]); }
@@ -724,7 +764,8 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 		if (v != 0xFFFFFFFF) (k == 3 ? head : body).push_back(v & 0xFFFF);
 	}
 	head.push_back(b.peek32(rec + 0x20) & 0xFFFF);
-	for (uint32_t o = 0x2C; o < 0x36; o += 2) head.push_back(o & 2 ? b.peek32(rec + o - 2) & 0xFFFF : b.peek32(rec + o) >> 16);
+	std::vector<uint32_t> eyes;
+	for (uint32_t o = 0x2C; o < 0x36; o += 2) eyes.push_back(o & 2 ? b.peek32(rec + o - 2) & 0xFFFF : b.peek32(rec + o) >> 16);
 	if (const uint32_t j = b.peek32(rec + 0x24))
 		for (int k = 0; k < 20; k++) { const uint32_t v = b.peek32(j + 4 * uint32_t(k)); if (v != 0xFFFFFFFF) body.push_back(v & 0xFFFF); }
 	if (const uint32_t x = b.peek32(rec + 0x38))
@@ -752,10 +793,15 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 			const uint32_t v = b.peek32(a & ~3u) >> (a & 2 ? 0 : 16) & 0xFFFF;
 			if (v != 0xFFFF && v && !has(body, v)) body.push_back(v);
 		}
-	// (the rest of the load lists' pieces: the hair's when their textures are in the head's tiles, else the body's
+	// (the rest of the load lists' pieces: the head's when their textures are in the head's tiles, else the body's
 	// (cloth pieces: an apron, a sash); the hair's first, the body's last, so where they share a place the body's wins)
 	std::vector<Rect> heads;
 	for (uint32_t id : head) model_rects(b, id, G_HEAD, heads);
+	// (the head's teeth, its one 32 x 128 texture, as they are; its eyes apart: not hair)
+	heads.erase(std::remove_if(heads.begin(), heads.end(), [](const Rect &r) { return r.w == 32 && r.h == 128; }), heads.end());
+	for (uint32_t id : eyes) model_rects(b, id, G_EYES, heads);
+	const uint16_t rowbit = c >= 13 ? 256 : 0;
+	for (const HairPlace &p : hair_places(c)) if (p.kind == 'M') heads.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_HEAD });
 	auto in_head_tiles = [&](const Rect &r) {
 		for (const Rect &h : heads) if ((h.x >> 8) == (r.x >> 8) && (h.y >> 8) == (r.y >> 8)) return true;
 		return false;
@@ -766,7 +812,9 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 			std::vector<Rect> m;
 			model_rects(b, id, G_HAIR, m);
 			const bool hair = std::all_of(m.begin(), m.end(), in_head_tiles);
-			for (Rect &r : m) { r.group = hair ? G_HAIR : G_BODY; (hair ? out : rest).push_back(r); }
+			// (on the head's tiles: hair, eyes or a band, each texel by its colour as the head's own: Lau's and Jacky's
+			// eyes are such pieces)
+			for (Rect &r : m) { r.group = hair ? G_HEAD : G_BODY; (hair ? out : rest).push_back(r); }
 		}
 	out.insert(out.end(), heads.begin(), heads.end());
 	out.insert(out.end(), rest.begin(), rest.end());
@@ -780,6 +828,11 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 	};
 	for (Rect &r : bodies) if (on_head(r)) r.group = G_HEAD;
 	out.insert(out.end(), bodies.begin(), bodies.end());
+	// (the textures wholly hair last: they win, Sarah's ponytail's in the body's places)
+	for (const HairPlace &p : hair_places(c)) if (p.kind == 'A') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_HAIR });
+	for (const HairPlace &p : hair_places(c)) if (p.kind == 'E') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_EYES });
+	for (const HairPlace &p : hair_places(c)) if (p.kind == 'C') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_CLOTH });
+	if (!s.tb) for (const HairPlace &p : hair_places(c)) if (p.kind == 'R') out.push_back({ p.x, uint16_t(p.y | rowbit), p.w, p.h, G_HAIR4 });
 	done[pi][c] = true;
 	return out;
 }
@@ -807,7 +860,9 @@ float skin_h_min(int costume, bool head) { return head && costume % 13 == 7 ? 10
 bool skin_like(const Rgb &c, int costume, bool head = false)
 {
 	const Hsv k = hsv(c);
-	return k.v >= 0.15f && k.s >= 0.15f && k.s <= skin_s_max(costume) && k.h >= skin_h_min(costume, head) && k.h <= 45;
+	// (Aoi's skin is near white: saturation 0.05-0.15 where it's lit; her arms kept patches of it under a skin colour)
+	const float s_min = costume % 13 == 11 && k.v >= 0.55f ? 0.05f : 0.15f;
+	return k.v >= 0.15f && k.s >= s_min && k.s <= skin_s_max(costume) && k.h >= skin_h_min(costume, head) && k.h <= 45;
 }
 // the clothes' main colour (the most of them: a hue, or none for black, grey and white) and whether a texel is of it
 // (the rest, trims and prints of other colours, kept)
@@ -848,12 +903,32 @@ struct Shades
 		return sum[k] / float(count[k]);
 	}
 };
-Class class_of(uint8_t group, const Rgb &c, int costume)
+// A costume's head's texels by class (head_colours, from the ROM's tiles: the same for a match and the preview, either
+// side, whoever's body wears the head): cls over the first band (2048 x 256 logical) 0 none, 1 skin, 2 hair, 3 not one
+// of the costume's places; hist the hair's share of the samples' colours by colour (16 levels a channel: hair's / (hair's
+// + skin's), -1 unseen); lo, hi its hair's darkest and brightest (5th and 95th of a hundred, luma)
+struct HeadColours { bool ok = false; std::vector<uint8_t> cls; std::vector<float> hist; float lo = 0, hi = 1; };
+const HeadColours &head_colours(const Model3 &b, int costume);
+int colour_bin(const Rgb &c) { auto q = [](float v) { return std::clamp(int(std::lround(v * 31)), 0, 31) >> 1; }; return q(c.r) << 8 | q(c.g) << 4 | q(c.b); }
+// (a hair colour on any hair: its shade from its place between the hair's darkest and brightest, so black hair and white
+// hair both come out the colour, darker in its shadows and lighter on its strands)
+float hair_k(const HeadColours &h, float l) { const float t = std::clamp((l - h.lo) / std::max(0.02f, h.hi - h.lo), 0.0f, 1.0f); return 0.62f + 0.6f * t; }
+// (G_HEAD at a logical place lx, ly: its class there; with no place, a colour drawn in no texture, by its colour)
+Class class_of(uint8_t group, const Rgb &c, int costume, const HeadColours *hc = nullptr, int lx = -1, int ly = -1)
 {
 	switch (group) {
 	case G_BODY: return skin_like(c, costume) ? K_SKIN : K_CLOTHES;
-	case G_HEAD: {   // (the head's tiles: the face's skin; the hair drawn on the head's own tiles, its shadows and its lit
-		// browns and oranges, saturated past the skin's; not the eyes' whites, the lips, the irises, paint)
+	case G_EYES: return skin_like(c, costume, true) ? K_SKIN : K_NONE;   // (the eyes' and the lids': their skin only)
+	case G_CLOTH: return K_CLOTHES;
+	case G_HEAD: {
+		if (hc && hc->ok) {
+			if (lx >= 0 && lx < 2048 && ly >= 0 && ly < 256) {
+				const uint8_t k = hc->cls[size_t(ly) * 2048 + size_t(lx)];
+				if (k != 3) return k == 2 ? K_HAIR : k == 1 ? K_SKIN : K_NONE;
+			}
+			const float p = hc->hist[size_t(colour_bin(c))];
+			if (p >= 0) return p >= 0.5f ? K_HAIR : K_SKIN;
+		}
 		if (skin_like(c, costume, true)) return K_SKIN;
 		const Hsv k = hsv(c);
 		if (k.v < 0.35f) return K_HAIR;
@@ -925,6 +1000,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 	// colour and each class's reference shade, taken over all its tiles (so every tile the same), then every tile
 	// recoloured; a tile uploaded again after, recoloured with them
 	const std::vector<Rect> &rects = costume_rects(b, *s, costume);
+	const HeadColours &hc = head_colours(b, costume);
 	uint16_t expected = 0;
 	for (const Rect &r : rects) {
 		const unsigned ry = (r.y & ~256u) | (row << 8);
@@ -953,9 +1029,9 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 			if (!(expected >> t & 1)) continue;
 			maps[size_t(t)] = tile_map(rects, row, unsigned(t & 7) * 256, tile_y0(t));
 			for (unsigned i = 0; i < 256 * 256; i++) {
-				if (maps[size_t(t)][i] != G_BODY) continue;
+				if (maps[size_t(t)][i] != G_BODY && maps[size_t(t)][i] != G_CLOTH) continue;
 				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
-				if (skin_like(c, costume)) continue;
+				if (maps[size_t(t)][i] == G_BODY && skin_like(c, costume)) continue;
 				const Hsv k = hsv(c);
 				if (k.v < 0.12f) continue;   // (too dark to say)
 				total++;
@@ -976,9 +1052,9 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 			if (!(expected >> t & 1)) continue;
 			for (unsigned i = 0; i < 256 * 256; i++) {
 				const uint8_t g = maps[size_t(t)][i];
-				if (g == G_NONE) continue;
+				if (g == G_NONE || g == G_HAIR4) continue;
 				const Rgb c = texel_rgb(b.tex_ram[size_t(1024 + tile_y0(t) + i / 256) * 2048 + unsigned(t & 7) * 256 + i % 256]);
-				Class k = class_of(g, c, costume);
+				Class k = class_of(g, c, costume, &hc, int(unsigned(t & 7) * 256 + i % 256), (t >> 3) * 256 + int(i / 256));
 				if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
 				if (k == K_NONE) continue;
 				sh.add(k, luma(c));
@@ -1004,11 +1080,19 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 					const uint8_t g = map[size_t(yy << i) * 256 + (xx << i)];
 					if (g == G_NONE) continue;
 					uint16_t &t = b.tex_ram[size_t((ly + yy) & 2047) * 2048 + ((lx + xx) & 2047)];
+					if (g == G_HAIR4) {   // (4 bits a channel: the alpha kept)
+						if (!want[K_HAIR] || !hc.ok) continue;
+						const Rgb c{ float(t >> 12 & 15) / 15, float(t >> 8 & 15) / 15, float(t >> 4 & 15) / 15 };
+						const Rgb n = texel_rgb(tint(0, to[K_HAIR], hair_k(hc, luma(c))));
+						auto q = [](float v) { return uint16_t(std::lround(std::clamp(v, 0.0f, 1.0f) * 15)); };
+						t = uint16_t(q(n.r) << 12 | q(n.g) << 8 | q(n.b) << 4 | (t & 15));
+						continue;
+					}
 					const Rgb c = texel_rgb(t);
-					Class k = class_of(g, c, costume);
+					Class k = class_of(g, c, costume, &hc, int(tx0 + (xx << i)), int(ty0 >> 9) * 256 + int(yy << i));
 					if (k == K_CLOTHES && !main_colour(c, dom)) k = K_NONE;
 					if (k == K_NONE || !want[k]) continue;
-					t = tint(t, to[k], luma(c) / refs[k]);
+					t = tint(t, to[k], k == K_HAIR && hc.ok ? hair_k(hc, luma(c)) : luma(c) / refs[k]);
 				}
 			b.tex_changed(lx, ly, w, h);
 			if (i + 1 < int(std::size(MIP_Y)) && (w < 4 || h < 4)) break;
@@ -1779,6 +1863,160 @@ bool rom_tile(const Model3 &b, const Sites &s, int set, int k, std::vector<uint3
 	return words >= 256 * 256 / 2;
 }
 
+// A costume's place (1-11) as its texels, from the ROM (its head set's raw tiles, its body set's packed ones), in the order
+// the texture upload puts them (model3.cpp's 8 x 8 blocks)
+bool place_texels(const Model3 &b, const Sites &s, int c, int place, std::vector<uint16_t> &out)
+{
+	static const uint8_t DEC[64] = { 1, 0, 5, 4, 9, 8, 13, 12, 3, 2, 7, 6, 11, 10, 15, 14, 17, 16, 21, 20, 25, 24, 29, 28,
+		19, 18, 23, 22, 27, 26, 31, 30, 33, 32, 37, 36, 41, 40, 45, 44, 35, 34, 39, 38, 43, 42, 47, 46, 49, 48, 53, 52,
+		57, 56, 61, 60, 51, 50, 55, 54, 59, 58, 63, 62 };
+	const Places p = places_of(b, s, c);
+	std::vector<uint32_t> fifo;
+	if (place >= 1 && place <= p.head_n) {
+		const unsigned v = rom8(b, s.head_bank + uint32_t(c)) & 7, bank = ((v << 1) | (v >> 2)) & 7;
+		const size_t at = size_t(bank) * 0x800000 + size_t(rom8(b, s.head_tiles + 2 * uint32_t(c)) + place - 1) * 0x20018 + 0x14 + 4;
+		if (at + 0x20000 > b.banked.size()) return false;
+		fifo.resize(0x8000);
+		for (size_t i = 0; i < fifo.size(); i++) fifo[i] = __builtin_bswap32(*reinterpret_cast<const uint32_t *>(&b.banked[at + 4 * i]));
+	} else if (place >= p.body_first && place < p.body_first + p.body_n) {
+		if (!rom_tile(b, s, c, place - p.body_first, fifo) || fifo.size() < 0x8000) return false;
+	} else return false;
+	const uint16_t *d = reinterpret_cast<const uint16_t *>(fifo.data());
+	out.resize(256 * 256);
+	for (unsigned y = 0; y < 256; y++)
+		for (unsigned x = 0; x < 256; x++) out[y * 256 + x] = d[((y >> 3) * 32 + (x >> 3)) * 64 + DEC[(y & 7) * 8 + (x & 7)]];
+	return true;
+}
+
+// (the sums of a w x h grid over each cell's (2r+1)^2 neighbours)
+std::vector<float> box_sum(const std::vector<float> &v, int w, int h, int r)
+{
+	std::vector<double> I(size_t(w + 1) * size_t(h + 1), 0);
+	for (int y = 0; y < h; y++) {
+		double row = 0;
+		for (int x = 0; x < w; x++) { row += v[size_t(y) * size_t(w) + size_t(x)]; I[size_t(y + 1) * size_t(w + 1) + size_t(x + 1)] = I[size_t(y) * size_t(w + 1) + size_t(x + 1)] + row; }
+	}
+	std::vector<float> o(v.size());
+	for (int y = 0; y < h; y++)
+		for (int x = 0; x < w; x++) {
+			const int x0 = std::max(0, x - r), x1 = std::min(w, x + r + 1), y0 = std::max(0, y - r), y1 = std::min(h, y + r + 1);
+			auto at = [&](int xx, int yy) { return I[size_t(yy) * size_t(w + 1) + size_t(xx)]; };
+			o[size_t(y) * size_t(w) + size_t(x)] = float(at(x1, y1) - at(x0, y1) - at(x1, y0) + at(x0, y0));
+		}
+	return o;
+}
+
+const HeadColours &head_colours(const Model3 &b, int costume)
+{
+	static std::mutex lock;
+	static HeadColours cache[2][fighter_look::COSTUMES];
+	static bool done[2][fighter_look::COSTUMES];
+	static const HeadColours none;
+	const Sites *s = sites_for(b.profile);
+	if (!s || costume < 0 || costume >= fighter_look::COSTUMES) return none;
+	const int pi = s->tb ? 1 : 0;
+	std::lock_guard<std::mutex> g(lock);
+	HeadColours &h = cache[pi][costume];
+	if (done[pi][costume]) return h;
+	done[pi][costume] = true;
+	const std::vector<HairPlace> &places = hair_places(costume);
+	if (places.empty()) return h;
+	// the first band's texels of the costume's places (the rest unknown)
+	constexpr int W = 2048, H = 256;
+	std::vector<uint16_t> tex(size_t(W) * H, 0);
+	std::vector<uint8_t> have(size_t(W) * H, 0);
+	for (int place = 1; place < 8; place++) {
+		std::vector<uint16_t> t;
+		if (!place_texels(b, *s, costume, place, t)) continue;
+		for (unsigned y = 0; y < 256; y++)
+			for (unsigned x = 0; x < 256; x++) tex[size_t(y) * W + unsigned(place) * 256 + x] = t[y * 256 + x], have[size_t(y) * W + unsigned(place) * 256 + x] = 1;
+	}
+	// the samples' colours (16 levels a channel), each spread over its neighbours, as shares of their kind
+	std::vector<float> hist[2] = { std::vector<float>(4096, 0), std::vector<float>(4096, 0) };   // (skin, hair)
+	std::vector<float> lumas;
+	for (const HairPlace &p : places) {
+		if (p.kind != 'A' && p.kind != 'h' && p.kind != 's') continue;
+		for (unsigned y = p.y; y < unsigned(p.y + p.h) && y < unsigned(H); y++)
+			for (unsigned x = p.x; x < unsigned(p.x + p.w) && x < unsigned(W); x++) {
+				if (!have[size_t(y) * W + x]) continue;
+				const Rgb c = texel_rgb(tex[size_t(y) * W + x]);
+				hist[p.kind == 's' ? 0 : 1][size_t(colour_bin(c))] += 1;
+				if (p.kind != 's') lumas.push_back(luma(c));
+			}
+	}
+	if (lumas.size() < 256) return h;
+	std::vector<float> sm[2];
+	for (int k = 0; k < 2; k++) {
+		sm[k].assign(4096, 0);
+		double total = 0;
+		for (int r = 0; r < 16; r++)
+			for (int gg = 0; gg < 16; gg++)
+				for (int bb = 0; bb < 16; bb++) {
+					float v = 0;
+					for (int dr = -1; dr <= 1; dr++)
+						for (int dg = -1; dg <= 1; dg++)
+							for (int db = -1; db <= 1; db++) {
+								const int R = r + dr, G = gg + dg, B = bb + db;
+								if (R >= 0 && R < 16 && G >= 0 && G < 16 && B >= 0 && B < 16) v += hist[k][size_t(R << 8 | G << 4 | B)];
+							}
+					sm[k][size_t(r << 8 | gg << 4 | bb)] = v, total += v;
+				}
+		if (total > 0) for (float &v : sm[k]) v = float(v / total);
+	}
+	h.hist.assign(4096, -1);
+	for (size_t i = 0; i < 4096; i++) if (sm[0][i] + sm[1][i] > 2e-5f) h.hist[i] = sm[1][i] / (sm[0][i] + sm[1][i]);
+	std::sort(lumas.begin(), lumas.end());
+	h.lo = lumas[lumas.size() * 5 / 100], h.hi = lumas[lumas.size() * 95 / 100];
+	// each texel: the hair's share of its colour, averaged over its neighbours whose colours were seen (13 x 13); where
+	// that's unsure (0.2-0.8), the share of hair among its wider neighbours (33 x 33); a colour neither near the hair's nor
+	// the skin's (lips, paint) left as it is
+	std::vector<float> wv(size_t(W) * H, 0), pw(size_t(W) * H, 0), hw(size_t(W) * H, 0);
+	std::vector<uint8_t> near(size_t(W) * H, 0);
+	for (size_t i = 0; i < wv.size(); i++) {
+		if (!have[i]) continue;
+		const size_t bin = size_t(colour_bin(texel_rgb(tex[i])));
+		near[i] = sm[0][bin] + sm[1][bin] > 1e-7f;
+		if (h.hist[bin] < 0) continue;
+		wv[i] = 1, pw[i] = h.hist[bin], hw[i] = h.hist[bin] > 0.5f ? 1.0f : 0.0f;
+	}
+	const std::vector<float> sw = box_sum(wv, W, H, 6), sp = box_sum(pw, W, H, 6), sw2 = box_sum(wv, W, H, 16), sh2 = box_sum(hw, W, H, 16);
+	h.cls.assign(size_t(W) * H, 3);
+	for (size_t i = 0; i < h.cls.size(); i++) {
+		if (!have[i]) continue;
+		if (sw[i] <= 0 || !near[i]) { h.cls[i] = 0; continue; }
+		float q = sp[i] / sw[i];
+		if (q > 0.2f && q < 0.8f && sw2[i] > 0) q = sh2[i] / sw2[i];
+		h.cls[i] = q >= 0.5f || pw[i] >= 0.95f ? 2 : 1;   // (and a colour surely hair's: brows, a moustache)
+	}
+	for (const HairPlace &p : places)
+		if (p.kind == 'N')
+			for (unsigned y = p.y; y < unsigned(p.y + p.h) && y < unsigned(H); y++)
+				for (unsigned x = p.x; x < unsigned(p.x + p.w) && x < unsigned(W); x++) h.cls[size_t(y) * W + x] = 0;
+	h.ok = true;
+	if (getenv("VF3_COLOUR_DEBUG")) fprintf(stderr, "head colours %d: %zu hair samples, luma %.2f-%.2f\n", costume, lumas.size(), h.lo, h.hi);
+	return h;
+}
+
+// (tests: a costume's head classes and texels, the first band, 2048 x 256: a byte of class then the texel's two)
+bool head_classes_dump_(const Model3 &b, int costume, const char *path)
+{
+	const HeadColours &h = head_colours(b, costume);
+	const Sites *s = sites_for(b.profile);
+	if (!h.ok || !s) return false;
+	FILE *f = fopen(path, "wb");
+	if (!f) return false;
+	std::vector<uint16_t> row(2048 * 256, 0);
+	for (int place = 1; place < 8; place++) {
+		std::vector<uint16_t> t;
+		if (!place_texels(b, *s, costume, place, t)) continue;
+		for (unsigned y = 0; y < 256; y++) for (unsigned x = 0; x < 256; x++) row[y * 2048 + unsigned(place) * 256 + x] = t[y * 256 + x];
+	}
+	fwrite(h.cls.data(), 1, h.cls.size(), f);
+	fwrite(row.data(), 2, row.size(), f);
+	fclose(f);
+	return true;
+}
+
 // The side's looks in RAM: per costume (the fighter's two outfits) a block: the head's costume, the record, the lists,
 // the models, the donors' mask, the upper body's and the lower body's costumes; then the record's lists and skeleton
 uint32_t heap_at(int side, int buf) { return HEAP + uint32_t(side * 2 + buf) * BUF_SIZE; }
@@ -2017,7 +2255,7 @@ namespace {
 // against the costume's own commonest polygon colour of its class (that one becomes the look's colour exactly, as a
 // texel of the class's mean brightness does). In the models' copies the block's loads and dynamic copies take, so the
 // game draws them so from the round's start (game state, the same on both sides of a match); false: none changed
-struct PolyTint { bool want[3] = {}; Rgb to[3]; float ref[3] = { 1, 1, 1 }; };
+struct PolyTint { bool want[3] = {}; Rgb to[3]; float ref[3] = { 1, 1, 1 }; const HeadColours *hc = nullptr; };   // (hc: the head's costume's)
 template <class F> void each_colour_poly(std::vector<uint32_t> &w, F f)
 {
 	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
@@ -2038,7 +2276,7 @@ void poly_refs(const Model3 &b, const std::vector<std::pair<uint16_t, uint8_t>> 
 		if (!rom_model(b, id, w)) continue;
 		each_colour_poly(w, [&](uint32_t &word) {
 			const uint32_t v = __builtin_bswap32(word) & 0xFFFFFF00u;
-			const Class k = class_of(g, word_rgb(v), costume);
+			const Class k = class_of(g, word_rgb(v), costume, t.hc);
 			if (k != K_NONE) seen[k][v]++;
 		});
 	}
@@ -2053,9 +2291,10 @@ bool tint_polys(std::vector<uint32_t> &w, uint8_t g, int costume, const PolyTint
 	each_colour_poly(w, [&](uint32_t &word) {
 		const uint32_t h4 = __builtin_bswap32(word);
 		const Rgb col = word_rgb(h4);
-		const Class k = class_of(g, col, costume);
+		const Class k = class_of(g, col, costume, t.hc);
 		if (k == K_NONE || !t.want[k]) return;
-		const uint16_t q = tint(uint16_t(std::lround(col.r * 31) << 10 | std::lround(col.g * 31) << 5 | std::lround(col.b * 31)), t.to[k], luma(col) / t.ref[k]);
+		const float sh = k == K_HAIR && t.hc && t.hc->ok ? hair_k(*t.hc, luma(col)) : luma(col) / t.ref[k];
+		const uint16_t q = tint(uint16_t(std::lround(col.r * 31) << 10 | std::lround(col.g * 31) << 5 | std::lround(col.b * 31)), t.to[k], sh);
 		const Rgb n = texel_rgb(q);
 		const uint32_t v = uint32_t(std::lround(n.r * 255)) << 24 | uint32_t(std::lround(n.g * 255)) << 16 | uint32_t(std::lround(n.b * 255)) << 8 | (h4 & 0xFF);
 		if (v != h4) { word = __builtin_bswap32(v); any = true; }
@@ -2081,6 +2320,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			if (pt.want[K_CLOTHES]) pt.to[K_CLOTHES] = texel_rgb(fighter_look::to555(looks[f].clothes));
 			if (pt.want[K_SKIN]) pt.to[K_SKIN] = texel_rgb(fighter_look::to555(looks[f].skin));
 			if (pt.want[K_HAIR]) pt.to[K_HAIR] = texel_rgb(fighter_look::to555(looks[f].hair));
+			pt.hc = &head_colours(board, d.head >= 0 ? d.head : B);
 			std::vector<std::pair<uint16_t, uint8_t>> pids;   // (the models drawn: id, group)
 			if (pt.want[K_SKIN] || pt.want[K_HAIR] || pt.want[K_CLOTHES]) {
 				{   // (the head's own models as the head's group; the pieces under its nodes (HEAD_EXTRA: Taka-Arashi's belt) the body's)
@@ -2423,7 +2663,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 				if (is.donor != donor) continue;
 				for (unsigned y = 0; y < is.h; y++)
 					for (unsigned x = 0; x < is.w; x++) {
-						if (!is.cells[y / 32 * (is.w / 32) + x / 32] || group_at(donor, is.x + x, is.y + y) != G_BODY) continue;
+						if (!is.cells[y / 32 * (is.w / 32) + x / 32] || (group_at(donor, is.x + x, is.y + y) != G_BODY && group_at(donor, is.x + x, is.y + y) != G_CLOTH)) continue;
 						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
 						if (skin_like(col, donor)) continue;
 						const Hsv k = hsv(col);
@@ -2454,7 +2694,7 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 						const uint8_t g = group_at(donor, is.x + x, is.y + y);
 						if (g == G_NONE) continue;
 						const Rgb col = texel_rgb(texel_at(donor, is.x + x, is.y + y));
-						Class k = class_of(g, col, donor);
+						Class k = class_of(g, col, donor, &head_colours(b, donor), int(is.x + x), int(is.y + y));
 						if (k == K_CLOTHES && !main_colour(col, dom)) k = K_NONE;
 						if (k == K_NONE) continue;
 						sh.add(k, luma(col));
@@ -2479,9 +2719,10 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 						const uint8_t g = group_at(is.donor, lx, ly);
 						if (g != G_NONE) {
 							const Rgb col = texel_rgb(texel);
-							Class k = class_of(g, col, is.donor);
+							const HeadColours &dh = head_colours(b, is.donor);
+							Class k = class_of(g, col, is.donor, &dh, int(lx), int(ly));
 							if (k == K_CLOTHES && !main_colour(col, dom_of(is.donor))) k = K_NONE;
-							if (k != K_NONE && want[k]) texel = tint(texel, to[k], luma(col) / refs_of(is.donor)[size_t(k)]);
+							if (k != K_NONE && want[k]) texel = tint(texel, to[k], k == K_HAIR && dh.ok ? hair_k(dh, luma(col)) : luma(col) / refs_of(is.donor)[size_t(k)]);
 						}
 					}
 					const unsigned ry = 1024 + (ny & 255) + (ny >> 8) * 512 + row * 256;
@@ -2593,6 +2834,47 @@ void reset_spheres(Model3 &board)
 		put32(board, DEF_A + 4 * c, board.peek32(s->list_a + 4 * c));
 		put32(board, DEF_B + 4 * c, board.peek32(s->list_b + 4 * c));
 	}
+}
+
+bool head_classes_dump(const Model3 &b, int costume, const char *path) { return head_classes_dump_(b, costume, path); }
+
+// Models the game draws straight from the ROM (VROM) whose polygons in a flat colour are hair: Akira's first outfit's
+// spiky hair (his head's 0x1058 node: near-black 0x191919 polygons, never copied to the polygon RAM, so the hair colour
+// can't be put on them as on the others'); the picture's builder asks (SceneBuilder::draw_model), each picture, from the
+// look in RAM, so a match, the preview and a loaded state all show it alike. By the model's place and its first word.
+// (Team Battle's Akira has textured hair there, which the textures' colours reach: none of its own)
+struct RomHair { int costume; uint32_t addr, w0, w6; };   // (and its first polygon's first and seventh words, to be sure)
+const RomHair ROM_HAIR[] = { { 0, 0xD221D2, 0x00000400, 0x04808400 }, { 0, 0xD236A6, 0x00053440, 0x00808000 } };
+uint32_t rom_model_tint(const Model3 &b, uint32_t addr)
+{
+	const Sites *s = sites_for(b.profile);
+	if (!s || b.ram.size() < RAM_END) return 0;
+	for (const RomHair &r : ROM_HAIR) {
+		if (r.addr != addr) continue;
+		const size_t at = size_t(addr) * 4;
+		if (at + 28 > b.vrom.size()) continue;
+		const uint32_t *w = reinterpret_cast<const uint32_t *>(&b.vrom[at]);
+		if (w[0] != r.w0 || w[6] != r.w6) continue;
+		for (int sd = 0; sd < 2; sd++) {
+			if (!(ram8(b, s->playing) >> sd & 1)) continue;
+			const uint32_t obj = ram32(b, 0x102108 + 4 * uint32_t(sd));
+			if (obj < 0x100000 || obj >= 0x200000 || ram8(b, obj + 0x70) != r.costume) continue;
+			const uint32_t e = ENTRIES + uint32_t(sd * 16 + r.costume % 13) * ENTRY;
+			if ((ram8(b, e + E_FLAGS) & 3) != 3) continue;
+			const uint16_t v = uint16_t(ram8(b, e + E_HAIR) << 8 | ram8(b, e + E_HAIR + 1));
+			if (v & 0x8000) return 0x80000000u | uint32_t(r.costume) << 16 | (v & 0x7FFF);
+		}
+	}
+	return 0;
+}
+void rom_tint_colour(const Model3 &b, uint32_t key, uint8_t colour[3])
+{
+	const HeadColours &h = head_colours(b, int(key >> 16 & 0xFF));
+	const Rgb c{ colour[0] / 255.0f, colour[1] / 255.0f, colour[2] / 255.0f };
+	const Rgb to = texel_rgb(uint16_t(key & 0x7FFF));
+	const uint16_t q = tint(uint16_t(std::lround(c.r * 31) << 10 | std::lround(c.g * 31) << 5 | std::lround(c.b * 31)), to, h.ok ? hair_k(h, luma(c)) : 1.0f);
+	const Rgb n = texel_rgb(q);
+	colour[0] = uint8_t(std::lround(n.r * 255)), colour[1] = uint8_t(std::lround(n.g * 255)), colour[2] = uint8_t(std::lround(n.b * 255));
 }
 
 } // namespace custom

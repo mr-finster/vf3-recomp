@@ -82,6 +82,11 @@ void keep_upload(Model3 &board, uint32_t header, const uint16_t *data, size_t av
 std::string head_refusal(const Model3 &board, int body_costume, int head_costume);
 std::vector<std::string> head_pieces_list(const Model3 &board, int costume, const std::vector<uint16_t> *ids = nullptr);   // (tests)
 std::vector<uint16_t> load_lists(const Model3 &board, int costume);
+// (the picture's builder: a model drawn straight from the ROM whose flat colours are a look's hair: a key, 0 none, and
+// a colour of it turned)
+uint32_t rom_model_tint(const Model3 &board, uint32_t addr);
+void rom_tint_colour(const Model3 &board, uint32_t key, uint8_t colour[3]);
+bool head_classes_dump(const Model3 &board, int costume, const char *path);   // (tests: a costume's head's hair/skin classes, first band: 2048 x 256 bytes, then its texels)
 std::vector<std::string> rect_groups(const Model3 &board, int costume);   // (tests: the colours' texture places by group, logical: x y w h group)   // (tests: the costume's lists A and B, as the ROM has them)
 // The same for a whole look's parts from other costumes (-1 the body's own): its head, upper body and lower body
 std::string parts_refusal(const Model3 &board, int body_costume, int head, int upper, int lower);

@@ -593,7 +593,7 @@ int main(int argc, char **argv)
 					for (int i = 0; i < m.ndepth && i < 8; i++) fprintf(f, " %06X", m.nodes[i]);
 					fprintf(f, " |");
 					for (auto &me : *m.meshes)
-						if (me.textured) fprintf(f, " t%d,%d,%dx%d,p%d", me.x, me.y, me.width, me.height, me.page ^ m.page);
+						if (me.textured) fprintf(f, " t%d,%d,%dx%d,p%d%s", me.x, me.y, me.width, me.height, me.page ^ m.page, me.format ? (",f" + std::to_string(me.format)).c_str() : "");
 						else fprintf(f, " c%02X%02X%02X", me.verts[0].colour[0], me.verts[0].colour[1], me.verts[0].colour[2]);
 					fprintf(f, "\n");
 				}
@@ -703,6 +703,8 @@ int main(int argc, char **argv)
 			printf("partsfit %d %d %d %d: %s\n", v[0], v[1], v[2], v[3], why.empty() ? "fits" : why.c_str());
 		} else if (c == "noloks" || c == "nolooks") {
 			m3::custom::clear_looks(board);
+		} else if (c == "hairmap") {   // hairmap C PATH: the costume's head's classes and texels (head_classes_dump)
+			printf("hairmap %lu: %s\n", num(1), m3::custom::head_classes_dump(board, int(num(1)), a[2].c_str()) ? "ok" : "none");
 		} else if (c == "rects") {   // rects C: the colours' groups' texture places (logical)
 			for (const std::string &x : m3::custom::rect_groups(board, int(num(1)))) printf("rect %lu %s\n", num(1), x.c_str());
 		} else if (c == "planall") {   // planall: every costume's head on every body, the plans (VF3_PLAN_DEBUG's lines) and refusals
