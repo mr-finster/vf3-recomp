@@ -770,11 +770,15 @@ const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 		}
 	out.insert(out.end(), heads.begin(), heads.end());
 	out.insert(out.end(), rest.begin(), rest.end());
-	// (the body's pieces textured from the head's tiles, Taka-Arashi's neck from his face's: those places the head's, so
+	// (the body's pieces textured from the head's textures, Taka-Arashi's neck from his face's: those places the head's, so
 	// the hair drawn there takes the hair's colour; with the body's winning there it kept its own, the owner's Blanka)
 	std::vector<Rect> bodies;
 	for (uint32_t id : body) model_rects(b, id, G_BODY, bodies);
-	for (Rect &r : bodies) if (in_head_tiles(r)) r.group = G_HEAD;
+	auto on_head = [&](const Rect &r) {   // (its texels the head's own: overlapping a head's texture, not merely its tile)
+		for (const Rect &h : heads) if (r.x < h.x + h.w && h.x < r.x + r.w && r.y < h.y + h.h && h.y < r.y + r.h) return true;
+		return false;
+	};
+	for (Rect &r : bodies) if (on_head(r)) r.group = G_HEAD;
 	out.insert(out.end(), bodies.begin(), bodies.end());
 	done[pi][c] = true;
 	return out;
@@ -796,10 +800,14 @@ Hsv hsv(const Rgb &c)
 // a blue clothes colour). The bound by fighter: its face's middle saturation + 0.15, at least 0.72 (Wolf's second
 // outfit's orange shirt, 0.75-0.9, stays clothes))
 float skin_s_max(int costume) { return costume % 13 == 5 ? 0.95f : 0.72f; }
-bool skin_like(const Rgb &c, int costume)
+// (and on the head's tiles, its hue from: Wolf's red hair is hue 5-9, his face's skin 13-21: from 6 his hair's strands
+// were taken as skin, green under the owner's Blanka skin; his body's skin, with no hair to tell from, keeps 6: its shadows
+// go down to 8)
+float skin_h_min(int costume, bool head) { return head && costume % 13 == 7 ? 10.0f : 6.0f; }
+bool skin_like(const Rgb &c, int costume, bool head = false)
 {
 	const Hsv k = hsv(c);
-	return k.v >= 0.15f && k.s >= 0.15f && k.s <= skin_s_max(costume) && k.h >= 6 && k.h <= 45;
+	return k.v >= 0.15f && k.s >= 0.15f && k.s <= skin_s_max(costume) && k.h >= skin_h_min(costume, head) && k.h <= 45;
 }
 // the clothes' main colour (the most of them: a hue, or none for black, grey and white) and whether a texel is of it
 // (the rest, trims and prints of other colours, kept)
@@ -846,7 +854,7 @@ Class class_of(uint8_t group, const Rgb &c, int costume)
 	case G_BODY: return skin_like(c, costume) ? K_SKIN : K_CLOTHES;
 	case G_HEAD: {   // (the head's tiles: the face's skin; the hair drawn on the head's own tiles, its shadows and its lit
 		// browns and oranges, saturated past the skin's; not the eyes' whites, the lips, the irises, paint)
-		if (skin_like(c, costume)) return K_SKIN;
+		if (skin_like(c, costume, true)) return K_SKIN;
 		const Hsv k = hsv(c);
 		if (k.v < 0.35f) return K_HAIR;
 		if (k.s < 0.15f) return K_NONE;
@@ -961,6 +969,7 @@ void recolour_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0, const T
 		for (int i = 1; i < 12; i++) if (bins[i] > bins[best]) best = i;
 		const int dominant = !total || grey >= bins[best] ? ACHROMATIC : 1 + int(std::lround(hsum[best] / float(bins[best])));
 		put16(b, st + 8, uint16_t(dominant));
+		if (getenv("VF3_COLOUR_DEBUG")) { fprintf(stderr, "colours %d: grey %d of %d, bins", costume, grey, total); for (int i = 0; i < 12; i++) fprintf(stderr, " %d", bins[i]); fprintf(stderr, " -> %d\n", dominant); }
 		const int dom = dominant == ACHROMATIC ? ACHROMATIC : dominant - 1;
 		Shades sh;
 		for (int t = 0; t < 16; t++) {
@@ -2030,10 +2039,10 @@ void poly_refs(const Model3 &b, const std::vector<std::pair<uint16_t, uint8_t>> 
 		each_colour_poly(w, [&](uint32_t &word) {
 			const uint32_t v = __builtin_bswap32(word) & 0xFFFFFF00u;
 			const Class k = class_of(g, word_rgb(v), costume);
-			if (k == K_SKIN || k == K_HAIR) seen[k][v]++;
+			if (k != K_NONE) seen[k][v]++;
 		});
 	}
-	for (int k : { K_SKIN, K_HAIR }) {
+	for (int k : { K_CLOTHES, K_SKIN, K_HAIR }) {
 		int best = 0;
 		for (const auto &[v, n] : seen[k]) if (n > best) best = n, t.ref[k] = std::max(0.05f, luma(word_rgb(v)));
 	}
@@ -2045,7 +2054,7 @@ bool tint_polys(std::vector<uint32_t> &w, uint8_t g, int costume, const PolyTint
 		const uint32_t h4 = __builtin_bswap32(word);
 		const Rgb col = word_rgb(h4);
 		const Class k = class_of(g, col, costume);
-		if ((k != K_SKIN && k != K_HAIR) || !t.want[k]) return;
+		if (k == K_NONE || !t.want[k]) return;
 		const uint16_t q = tint(uint16_t(std::lround(col.r * 31) << 10 | std::lround(col.g * 31) << 5 | std::lround(col.b * 31)), t.to[k], luma(col) / t.ref[k]);
 		const Rgb n = texel_rgb(q);
 		const uint32_t v = uint32_t(std::lround(n.r * 255)) << 24 | uint32_t(std::lround(n.g * 255)) << 16 | uint32_t(std::lround(n.b * 255)) << 8 | (h4 & 0xFF);
@@ -2068,11 +2077,12 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			const Donors d = donors_for(board, s, B, looks[f]);
 			// (a look's skin or hair colour: the models' polygons drawn in a colour turned too, in the block's copies)
 			PolyTint pt;
-			pt.want[K_SKIN] = looks[f].skin, pt.want[K_HAIR] = looks[f].hair;
+			pt.want[K_SKIN] = looks[f].skin, pt.want[K_HAIR] = looks[f].hair, pt.want[K_CLOTHES] = looks[f].clothes;
+			if (pt.want[K_CLOTHES]) pt.to[K_CLOTHES] = texel_rgb(fighter_look::to555(looks[f].clothes));
 			if (pt.want[K_SKIN]) pt.to[K_SKIN] = texel_rgb(fighter_look::to555(looks[f].skin));
 			if (pt.want[K_HAIR]) pt.to[K_HAIR] = texel_rgb(fighter_look::to555(looks[f].hair));
 			std::vector<std::pair<uint16_t, uint8_t>> pids;   // (the models drawn: id, group)
-			if (pt.want[K_SKIN] || pt.want[K_HAIR]) {
+			if (pt.want[K_SKIN] || pt.want[K_HAIR] || pt.want[K_CLOTHES]) {
 				{   // (the head's own models as the head's group; the pieces under its nodes (HEAD_EXTRA: Taka-Arashi's belt) the body's)
 					const Head hh = head_of(board, s, d.head >= 0 ? d.head : B);
 					for (uint16_t id : head_models(hh)) if (std::find(hh.extra.begin(), hh.extra.end(), id) == hh.extra.end()) pids.push_back({ id, G_HEAD });
@@ -2082,9 +2092,9 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 				poly_refs(board, pids, B, pt);
 				bool any = false;
 				for (const auto &[id, g] : pids) { std::vector<uint32_t> w; if (rom_model(board, id, w) && tint_polys(w, g, B, pt)) { any = true; break; } }
-				if (!any) pt.want[K_SKIN] = pt.want[K_HAIR] = false;
+				if (!any) pt.want[K_SKIN] = pt.want[K_HAIR] = pt.want[K_CLOTHES] = false;
 			}
-			const bool tinted = pt.want[K_SKIN] || pt.want[K_HAIR];
+			const bool tinted = pt.want[K_SKIN] || pt.want[K_HAIR] || pt.want[K_CLOTHES];
 			if (!d.any() && !tinted) continue;
 			const Composed cm = compose(board, s, B, d);
 			if (!cm.why.empty()) continue;
