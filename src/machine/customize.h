@@ -78,7 +78,7 @@ void recolour_upload(Model3 &board, unsigned page, unsigned x, unsigned y, const
 void head_upload(Model3 &board, unsigned page, unsigned x, unsigned y);
 // Whether a costume's head can go on another's body, and why not ("" fits)
 std::string head_refusal(const Model3 &board, int body_costume, int head_costume);
-std::vector<std::string> head_pieces_list(const Model3 &board, int costume);   // (tests)
+std::vector<std::string> head_pieces_list(const Model3 &board, int costume, const std::vector<uint16_t> *ids = nullptr);   // (tests)
 // The same for a whole look's parts from other costumes (-1 the body's own): its head, upper body and lower body
 std::string parts_refusal(const Model3 &board, int body_costume, int head, int upper, int lower);
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no

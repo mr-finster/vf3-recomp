@@ -585,6 +585,10 @@ int main(int argc, char **argv)
 			printf("pic %s: scene and render %.1f ms\n", a[1].c_str(), ms);
 		} else if (c == "headpieces") {   // headpieces COSTUME: the pieces emptied under another's head (tests)
 			for (const std::string &x : m3::custom::head_pieces_list(board, int(num(1)))) printf("headpiece %lu: %s\n", num(1), x.c_str());
+		} else if (c == "modeltex") {   // modeltex ID,ID,...: each model's texture places (tests)
+			std::vector<uint16_t> ids;
+			for (uint32_t v : hex_list(a[1])) ids.push_back(uint16_t(v));
+			for (const std::string &x : m3::custom::head_pieces_list(board, -1, &ids)) printf("model %s\n", x.c_str());
 		} else if (c == "onlyside") {   // onlyside 0|1|off: pictures of that side's fighter's viewports alone
 			only_side = a.size() > 1 && a[1] != "off" ? int(num(1) & 1) : -1;
 		} else if (c == "bg") {   // bg RRGGBB: pic's background

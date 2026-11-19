@@ -92,6 +92,9 @@ struct Sites
 	// The dynamic models' copy into RAM (the joints, the head's: 0x3B2E0, from the ROM's table: its lis r6,0xFFA1 ...
 	// add r6,r6,r5, with r3 the model and r4 where to)
 	uint32_t dyn_copy;
+	// Akira's head in the other texture row: the record fill puts 0x1C89 + side (his hair and headband made for it, not
+	// in the load lists: drawn from the ROM) in the part list's head (+0x84) when he plays with his Start bit; its stw
+	uint32_t akira_row_head;
 };
 
 // Revision D's: the body's (found by the reads of +0x71 through a match's start and a fight, each read in its context):
@@ -128,11 +131,11 @@ const Sites SITES[] = {
 	{ "vf3", 0x9D24, { 0x126BC, 0x126C4 }, { 0x126CC, 0x126D4 }, { 0x126D0, 0x126D8 }, 0xFFFDC268, true, 0x106029, { 0x2C9FC, 0x2CA6C },
 	  0xFFFC2A34, 0xFFFD4FD2, 0xFFFD5042, false,
 	  REV_D_BODY, sizeof REV_D_BODY / sizeof REV_D_BODY[0], REV_D_VOICE, sizeof REV_D_VOICE / sizeof REV_D_VOICE[0],
-	  { 0x5512C, 0x5514C }, 0x5490C, { 0x43088, 0x431F0, 0x4335C, 0x433A8, 0x43624 }, 0x7C640, 0x4C974, { 0x7C68C, 0x7C6BC }, 0x7C74C, 0x7C780, { 0xFFFDD55C, 0xFFFDD590, 0xFFFDD528 }, 0x57CD0, 0xFFFC91E0, 0x3B348 },
+	  { 0x5512C, 0x5514C }, 0x5490C, { 0x43088, 0x431F0, 0x4335C, 0x433A8, 0x43624 }, 0x7C640, 0x4C974, { 0x7C68C, 0x7C6BC }, 0x7C74C, 0x7C780, { 0xFFFDD55C, 0xFFFDD590, 0xFFFDD528 }, 0x57CD0, 0xFFFC91E0, 0x3B348, 0x9E30 },
 	{ "vf3tb", 0xBF38, { 0x149E4, 0x149E8 }, { 0x149F4, 0x149FC }, { 0x149F8, 0x14A00 }, 0x0007ABA4, false, 0x106029, { 0x30874, 0 },
 	  0xFFFC0F94, 0xFFFD3A92, 0xFFFD3B02, true,
 	  TB_BODY, sizeof TB_BODY / sizeof TB_BODY[0], TB_VOICE, sizeof TB_VOICE / sizeof TB_VOICE[0],
-	  { 0x5A764, 0x5A784 }, 0x5A190, { 0x48518, 0x48680, 0x487EC, 0x48838, 0x48AB4 }, 0x82830, 0x52214, { 0x8287C, 0x828AC }, 0x8293C, 0x82970, { 0x817CC, 0x81800, 0x81798 }, 0x5D0D8, 0xFFFC7CA0, 0x40158 },
+	  { 0x5A764, 0x5A784 }, 0x5A190, { 0x48518, 0x48680, 0x487EC, 0x48838, 0x48AB4 }, 0x82830, 0x52214, { 0x8287C, 0x828AC }, 0x8293C, 0x82970, { 0x817CC, 0x81800, 0x81798 }, 0x5D0D8, 0xFFFC7CA0, 0x40158, 0xC050 },
 };
 
 const Sites *sites_for(const Profile *p)
@@ -452,6 +455,18 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 		w.push_back({ site, lbz(3, 0x70, 14), b(site, r) });
 		for (int k = 0; k < 4; k++) w.push_back({ r + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
 		r += 16;
+	}
+	// Akira's head for the other texture row (0x1C89 + side, when his Start bit is set): not under a borrowed head (the
+	// costume's HEADC another's: the block's record put the donor's head in +0x84; Akira's own hair and headband were
+	// drawn over it, on the side where his Start bit swaps the row: player 2's in the preview). r3, r4 free there
+	{
+		const uint32_t site = s.akira_row_head;
+		if (s_word(site) != stw(6, 0x84, 14)) return {};
+		const uint32_t q[7] = { lbz(3, 0x70, 14), addis(4, 3, int(custom::RAM_AT >> 16)), lbz(4, int(custom::HEADC & 0xFFFF), 4), cmplw(4, 3),
+		                        bc(false, EQ, r + 16, r + 24), stw(6, 0x84, 14), b(r + 24, site + 4) };
+		w.push_back({ site, stw(6, 0x84, 14), b(site, r) });
+		for (int k = 0; k < 7; k++) w.push_back({ r + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+		r += 28;
 	}
 	// The dynamic models' copies (their template in RAM, its polygons' places what's drawn each frame): a model either
 	// side's block has in RAM from there (one place a model: a donor is on one side), else the ROM's. r19-r26 free there
@@ -1091,7 +1106,7 @@ const std::vector<uint16_t> HEAD_EXTRA[26] = {
 	{  },
 	{  },
 	{  },
-	{ 0x25A, 0x369 },
+	{ 0x369 },   // (0x25A, his gourd: out, as Shun 2P's)
 	{  },
 	{  },
 	{  },
@@ -1104,11 +1119,11 @@ const std::vector<uint16_t> HEAD_EXTRA[26] = {
 	{ 0x12A1 },
 	{ 0x16CF },
 	{ 0x133F },
-	{ 0x628, 0x6BB },
+	{  },   // (Shun 2P: 0x628, 0x6BB, his gourd and its cord, were here, as 0x25A for his first outfit: his code draws them at his hip, so under another head a stage model came in their place, a stray line)
 	{  },
 	{  },
 	{  },
-	{ 0x1365 },
+	{  },   // (Taka-Arashi 2P: 0x1365, his waist's piece drawn by his code, was here: left out under another head, his code drew a stage model in its place, huge planes)
 };
 
 // A costume's head: list A's mesh to face (the mesh, the eyes, the face, Kage's and Lau's assembly), and the part list's
@@ -1806,13 +1821,13 @@ std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lo
 	return compose(b, *s, body, d).why;
 }
 std::string head_refusal(const Model3 &b, int body, int head) { return parts_refusal(b, body, head, -1, -1); }
-// (tests: a costume's head pieces, each with its first texture's place: "id x,y wxh")
-std::vector<std::string> head_pieces_list(const Model3 &b, int c)
+// (tests: a costume's head pieces, each with its first texture's place: "id x,y wxh"; or the models given)
+std::vector<std::string> head_pieces_list(const Model3 &b, int c, const std::vector<uint16_t> *ids)
 {
 	std::vector<std::string> out;
 	const Sites *s = sites_for(b.profile);
-	if (!s || c < 0 || c >= fighter_look::COSTUMES) return out;
-	for (uint16_t id : head_pieces(b, *s, c)) {
+	if (!s || (!ids && (c < 0 || c >= fighter_look::COSTUMES))) return out;
+	for (uint16_t id : ids ? *ids : head_pieces(b, *s, c)) {
 		std::vector<uint32_t> w;
 		char t[96];
 		std::string tex;
@@ -1898,7 +1913,12 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 					all.push_back({ id, uint32_t(w.size()), mod });
 					mod += 4 * uint32_t(w.size());
 				}
-			if (getenv("VF3_PLAN_DEBUG")) { fprintf(stderr, "block %d:", B); for (const Copy &cp : all) fprintf(stderr, " %X", cp.id); fprintf(stderr, "\n"); }
+			if (getenv("VF3_PLAN_DEBUG")) {
+				fprintf(stderr, "block %d:", B); for (const Copy &cp : all) fprintf(stderr, " %X", cp.id); fprintf(stderr, "\n");
+				fprintf(stderr, "block %d A:", B); for (uint16_t id : cm.a) fprintf(stderr, " %X", id); fprintf(stderr, "\n");
+				fprintf(stderr, "block %d B:", B); for (uint16_t id : cm.bl) fprintf(stderr, " %X", id); fprintf(stderr, "\n");
+				fprintf(stderr, "block %d parts:", B); for (uint32_t k = 0; k < 19; k++) fprintf(stderr, " %X", cm.parts[k]); fprintf(stderr, "\n");
+			}
 			if (!fits) continue;
 			// the block (8 words), the record (0x40), its part list (19 words), skeleton (51), +0x38 list (26), hands'
 			// poses (62 halfwords), lists A and B, the models
