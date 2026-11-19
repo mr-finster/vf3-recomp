@@ -2011,7 +2011,8 @@ const HeadColours &head_colours(const Model3 &b, int costume)
 		float q = sp[i] / sw[i];
 		if (q > 0.2f && q < 0.8f && sw2[i] > 0) q = sh2[i] / sw2[i];
 		const bool amid_skin = sw2[i] > 0 && sh2[i] / sw2[i] < 0.35f;
-		h.cls[i] = q >= 0.5f || pw[i] >= 0.95f ? (amid_skin ? 4 : 2) : 1;   // (4: hair's colours amid the skin: brows, a moustache)
+		h.cls[i] = q >= 0.5f || pw[i] >= 0.95f ? (amid_skin ? 4 : 2) : 1;
+		if (costume % 13 == 0 && amid_skin && h.cls[i] == 1 && luma(texel_rgb(tex[i])) < 0.3f) h.cls[i] = 4;   // (Akira's near-black brows: not his samples' colour, but hair)   // (4: hair's colours amid the skin: brows, a moustache)
 	}
 	// those strokes amid the skin (brows, a moustache, but also lash lines and nostrils in a dark hair's colour): hair where
 	// they read as hair, their shade near the hair's own (Lau's brows and moustache), else left as they are (Sarah's dark
@@ -2036,7 +2037,9 @@ const HeadColours &head_colours(const Model3 &b, int costume)
 						if (h.cls[j] == 4) { h.cls[j] = 5; comp.push_back(int(j)); }
 					}
 			}
-			const bool hair = comp.size() >= 24 && std::fabs(float(ls / double(comp.size())) - mid) <= 0.12f;
+			// (Akira's black brows under his black hair read as hair, the owner, though his hair's samples are lighter: his own
+			// hair is drawn straight from the ROM, the samples its lit strands)
+			const bool hair = comp.size() >= 24 && (costume % 13 == 0 || std::fabs(float(ls / double(comp.size())) - mid) <= 0.12f);
 			for (int i : comp) h.cls[size_t(i)] = hair ? 2 : 0;
 		}
 	}
@@ -2491,6 +2494,9 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			for (uint32_t k = 0; k < 19; k++) put_be(parts + 4 * k, cm.parts[k]);
 			if (d.upper >= 0 || d.lower >= 0) put_be(rec + 4, skel);
 			for (uint32_t k = 0; k < 51; k++) put_be(skel + 4 * k, cm.skeleton[k]);
+			// (+0x08: the costume's list of the models its joints' code bends and with what; a borrowed lower body's own, else
+			// its knees and hips open a gap as the body's list bends the body's way: Sarah with Akira's trousers, the owner)
+			if (d.lower >= 0) put_be(rec + 8, board.peek32(board.peek32(s.costume_table + 4 * uint32_t(d.lower)) + 8));
 			if (d.upper >= 0) put_be(rec + 0x28, poses);
 			for (uint32_t k = 0; k < 62; k++) put_h(poses + 2 * k, cm.poses[k]);
 			if (d.lower >= 0 && board.peek32(brec + 0x38)) put_be(rec + 0x38, x38);
