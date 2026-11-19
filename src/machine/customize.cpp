@@ -2071,6 +2071,9 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; return cm; }
 	for (int c : { d.head, d.upper, d.lower })
 		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; return cm; }
+	// (pairs that pass every rule but draw wrong, found on sheet 34: Aoi's head (either outfit) on Sarah's second outfit
+	// draws huge stray planes and loses its hair, in the preview and the match alike; cause not found yet)
+	if (B == 15 && d.head >= 0 && d.head % 13 == 11) { cm.why = "no room"; return cm; }
 	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
 	if (d.upper >= 0 || d.lower >= 0) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
