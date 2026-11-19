@@ -55,6 +55,8 @@ static std::map<uint32_t, uint32_t> tints;
 static uint32_t focus_addr = 0;
 static bool focus_vp = false;   // (focus vp NODE: the first model in that viewport)
 static float focus_off[3] = {};
+static int only_side = -1;            // (onlyside: the viewports of that side's fighter alone)
+static uint32_t pic_bg = 0xFF707070u; // (bg RRGGBB: pic's background)
 static bool orbit_on = false;
 static bool midi_log = false;
 static std::map<std::string, std::vector<uint16_t>> saved_tex;
@@ -226,6 +228,21 @@ static void poke(uint32_t a, uint32_t v, int bytes)
 // the culling nodes' filters and the camera, on a scene built now
 static void filter_scene(video::Scene &sc)
 {
+	if (only_side >= 0) {   // (each side's polygon RAM: from its load list's first place to the next one's, as the preview's)
+		uint32_t first[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+		for (int p = 0; p < 3; p++)
+			for (uint32_t e = 0x13F000 + 0x500 * uint32_t(p), k = 0; k < 0xA0; k++, e += 8) {
+				const uint32_t head = peek(e, 4), place = peek(e + 4, 4);
+				if (head >> 16 == 0xFFFF || !place || place >= 0x100000) break;
+				first[p] = std::min(first[p], place);
+			}
+		const uint32_t from = first[only_side], to = only_side ? (first[2] == 0xFFFFFFFF ? 0x100000u : first[2]) : first[1];
+		for (auto &vp : sc.viewports) {
+			bool mine = false;
+			for (auto &m : vp.models) mine = mine || (m.addr >= from && m.addr < to);
+			if (!mine) vp.models.clear();
+		}
+	}
 	for (auto &vp : sc.viewports) {
 		std::vector<video::Model> keep;
 		for (auto &m : vp.models) {
@@ -561,11 +578,18 @@ int main(int argc, char **argv)
 			static video::Raster big;
 			big.resize(video::W * k, video::H * k);
 			big.render(sc, texels_for_pictures());
-			std::vector<uint32_t> o(size_t(big.width()) * big.height(), 0xFF707070u);
+			std::vector<uint32_t> o(size_t(big.width()) * big.height(), pic_bg);
 			big.compose(o.data(), o.data());
 			const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
 			write_rgba(a[1] + ".png", o, big.width(), big.height());
 			printf("pic %s: scene and render %.1f ms\n", a[1].c_str(), ms);
+		} else if (c == "headpieces") {   // headpieces COSTUME: the pieces emptied under another's head (tests)
+			for (const std::string &x : m3::custom::head_pieces_list(board, int(num(1)))) printf("headpiece %lu: %s\n", num(1), x.c_str());
+		} else if (c == "onlyside") {   // onlyside 0|1|off: pictures of that side's fighter's viewports alone
+			only_side = a.size() > 1 && a[1] != "off" ? int(num(1) & 1) : -1;
+		} else if (c == "bg") {   // bg RRGGBB: pic's background
+			const uint32_t v = uint32_t(strtoul(a[1].c_str(), nullptr, 16));
+			pic_bg = 0xFF000000u | (v & 0xFF) << 16 | (v & 0xFF00) | (v >> 16 & 0xFF);
 		} else if (c == "time") {
 			const auto t = std::chrono::steady_clock::now();
 			printf("time %.1f ms (frame %llu)\n", std::chrono::duration<double, std::milli>(t - tlast).count(), (unsigned long long)board.frame);

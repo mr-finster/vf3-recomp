@@ -1061,7 +1061,7 @@ const std::vector<uint16_t> HEAD_CHAINS[26] = {
 	{  },
 	{ 0x61, 0x14A },
 	{ 0x122, 0x123, 0x149 },
-	{ 0x400, 0x401, 0x402, 0x1044 },
+	{ 0x400, 0x401, 0x402 },   // (Wolf: his ponytail; 0x1044, his belt, was in the survey's run: emptied, his waist pinched, the owner picture 29)
 	{ 0x4B6, 0xE67, 0xE68, 0xE69, 0xE6A, 0xE6B, 0xE6C, 0xE6D, 0xE6E, 0xE6F, 0xE70, 0xE71, 0xE72, 0xE73, 0xE74, 0xE75, 0xE76, 0xE77, 0xE78, 0xE79, 0xE7A, 0xE7B, 0xE7C, 0xE7D, 0xE7E },
 	{  },
 	{  },
@@ -1074,7 +1074,7 @@ const std::vector<uint16_t> HEAD_CHAINS[26] = {
 	{  },
 	{ 0x12A2 },
 	{ 0x16D0, 0x16D1, 0x16D2 },
-	{ 0x1041, 0x1042, 0x1043, 0x1340 },
+	{ 0x1041, 0x1042, 0x1043 },   // (Wolf 2P: 0x1340, his jacket's fringe, was emptied too: out)
 	{ 0x61C, 0xE7F, 0xE80, 0xE81, 0xE82, 0xE83, 0xE84, 0xE85, 0xE86, 0xE87, 0xE88, 0xE89, 0xE8A, 0xE8B, 0xE8C, 0xE8D, 0xE8E, 0xE8F, 0xE90, 0xE91, 0xE92, 0xE93, 0xE94, 0xE95, 0xE96, 0x17BE, 0x17C3, 0x17C4 },
 	{  },
 	{ 0x1106, 0x1107 },
@@ -1208,6 +1208,62 @@ std::vector<uint16_t> head_pieces(const Model3 &b, const Sites &s, int c)
 // (Off: emptying Kage's mask polygons from his chest left holes in his suit below the neck (the owner, picture 28): they are
 // the collar too. Kept off till they can be given a texture of their own instead)
 constexpr bool EMPTY_CHEST_HEAD_POLYS = false;
+// (On: those polygons drawn in the chest's own cloth instead, retexture_polys)
+constexpr bool RETEXTURE_CHEST_HEAD_POLYS = true;
+
+// A model's polygons textured from the given places (bit p: logical place p) given the texture of its largest polygon
+// textured from elsewhere (Kage's chest: his mask and collar, from his head set, then drawn in his suit's cloth), so
+// the model stays closed; false (nothing done) when none is, or when no other polygon is textured
+bool retexture_polys(std::vector<uint32_t> &w, uint32_t places)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	auto each = [&](auto f) {
+		for (size_t i = 0; i + 7 <= w.size();) {
+			const uint32_t h0 = __builtin_bswap32(w[i]), h1 = __builtin_bswap32(w[i + 1]), h6 = __builtin_bswap32(w[i + 6]);
+			if (h6 == 0) break;
+			f(i);
+			const int count = (h0 & 0x40) ? 4 : 3;
+			if (h1 & 4) break;
+			i += 7 + size_t(count - SHARED[h0 & 0xF]) * 4;
+		}
+	};
+	auto in_places = [&](size_t i, bool &textured) {
+		const uint32_t h3 = __builtin_bswap32(w[i + 3]), h4 = __builtin_bswap32(w[i + 4]), h5 = __builtin_bswap32(w[i + 5]), h6 = __builtin_bswap32(w[i + 6]);
+		textured = (h6 & 0x400) && (h4 >> 6 & 1);
+		if (!textured) return false;
+		const unsigned x = tex_x(h4, h5), y = logical_y(tex_y(h5)), tw = tex_w(h3), th = tex_h(h3);
+		for (unsigned yy = y >> 8; yy <= (y + th - 1) >> 8; yy++)
+			for (unsigned xx = x >> 8; xx <= (x + tw - 1) >> 8; xx++)
+				if (yy > 1 || xx > 7 || !(places >> (yy * 8 + xx) & 1)) return false;
+		return true;
+	};
+	size_t donor = SIZE_MAX;
+	unsigned best = 0;
+	std::vector<size_t> mine;
+	each([&](size_t i) {
+		bool textured = false;
+		if (in_places(i, textured)) { mine.push_back(i); return; }
+		if (!textured) return;
+		const uint32_t h3 = __builtin_bswap32(w[i + 3]);
+		const unsigned area = tex_w(h3) * tex_h(h3);
+		if (area > best) best = area, donor = i;
+	});
+	if (mine.empty() || donor == SIZE_MAX) return false;
+	const uint32_t d2 = __builtin_bswap32(w[donor + 2]), d3 = __builtin_bswap32(w[donor + 3]), d4 = __builtin_bswap32(w[donor + 4]);
+	const uint32_t d5 = __builtin_bswap32(w[donor + 5]), d6 = __builtin_bswap32(w[donor + 6]);
+	for (size_t i : mine) {
+		uint32_t h2 = __builtin_bswap32(w[i + 2]), h3 = __builtin_bswap32(w[i + 3]), h4 = __builtin_bswap32(w[i + 4]);
+		uint32_t h5 = __builtin_bswap32(w[i + 5]), h6 = __builtin_bswap32(w[i + 6]);
+		h2 = (h2 & ~3u) | (d2 & 3u);                       // (mirror)
+		h3 = (h3 & ~0xFFu) | (d3 & 0xFFu);                 // (size, smooth)
+		h4 = (h4 & ~0x5Fu) | (d4 & 0x5Fu);                 // (X, the sheet)
+		h5 = (h5 & ~0x9Fu) | (d5 & 0x9Fu);                 // (Y, X's low bit)
+		h6 = (h6 & ~0x380u) | (d6 & 0x380u);               // (format)
+		w[i + 2] = __builtin_bswap32(h2), w[i + 3] = __builtin_bswap32(h3), w[i + 4] = __builtin_bswap32(h4);
+		w[i + 5] = __builtin_bswap32(h5), w[i + 6] = __builtin_bswap32(h6);
+	}
+	return true;
+}
 
 // A model's polygons textured from the given places (bit p: logical place p) emptied, the rest kept; false (nothing
 // done) when none is, or when a kept polygon shares a vertex with an emptied one
@@ -1240,6 +1296,12 @@ bool empty_polys(std::vector<uint32_t> &w, uint32_t places)
 		for (int v = 0; v < n; v++)
 			for (int k = 0; k < 3; k++) if (at + size_t(v) * 4 + size_t(k) < w.size()) w[at + size_t(v) * 4 + size_t(k)] = 0;
 	return true;
+}
+
+// The chest's polygons textured from its head set, under another's head: emptied or drawn in the chest's cloth
+bool chest_head_polys(std::vector<uint32_t> &w, uint32_t head_set)
+{
+	return EMPTY_CHEST_HEAD_POLYS ? empty_polys(w, head_set) : retexture_polys(w, head_set);
 }
 
 // Where a costume's textures are: its "places" (256 x 256 tiles, a side's 12: 0-7 the first band's x 0-7, 8-11 the
@@ -1377,11 +1439,11 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	if (d.head >= 0) {
 		emptied = HEAD_CHAINS[body];
 		for (uint16_t id : head_pieces(b, s, body)) emptied.push_back(id);
-		if (EMPTY_CHEST_HEAD_POLYS && d.upper < 0) {
+		if ((EMPTY_CHEST_HEAD_POLYS || RETEXTURE_CHEST_HEAD_POLYS) && d.upper < 0) {
 			chest = b.peek32(b.peek32(b.peek32(s.costume_table + 4 * uint32_t(body))) + 8);
 			for (int p = 1; p <= pb.head_n && p < 12; p++) head_set |= 1u << p;
 			std::vector<uint32_t> w;
-			if (chest == 0xFFFFFFFF || !rom_model(b, uint16_t(chest), w) || !empty_polys(w, head_set)) chest = 0xFFFFFFFF;
+			if (chest == 0xFFFFFFFF || !rom_model(b, uint16_t(chest), w) || !chest_head_polys(w, head_set)) chest = 0xFFFFFFFF;
 		}
 	}
 	for (uint32_t list : { s.list_a, s.list_b })
@@ -1744,6 +1806,26 @@ std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lo
 	return compose(b, *s, body, d).why;
 }
 std::string head_refusal(const Model3 &b, int body, int head) { return parts_refusal(b, body, head, -1, -1); }
+// (tests: a costume's head pieces, each with its first texture's place: "id x,y wxh")
+std::vector<std::string> head_pieces_list(const Model3 &b, int c)
+{
+	std::vector<std::string> out;
+	const Sites *s = sites_for(b.profile);
+	if (!s || c < 0 || c >= fighter_look::COSTUMES) return out;
+	for (uint16_t id : head_pieces(b, *s, c)) {
+		std::vector<uint32_t> w;
+		char t[96];
+		std::string tex;
+		if (rom_model(b, id, w))
+			each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t h3) {
+				snprintf(t, sizeof t, " %u,%u,%ux%u", tex_x(h4, h5), logical_y(tex_y(h5)), tex_w(h3), tex_h(h3));
+				if (tex.find(t) == std::string::npos) tex += t;
+			});
+		snprintf(t, sizeof t, "%04X", id);
+		out.push_back(t + tex);
+	}
+	return out;
+}
 
 namespace {
 // One side's looks' parts into RAM (from scratch: its blocks, lists, records and models, the HB pointers)
@@ -1793,13 +1875,13 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			}
 			// and the body's chest's polygons textured from its head set (Kage's hood over the mouth, a neck): under another
 			// head they'd reach over it
-			if (EMPTY_CHEST_HEAD_POLYS && d.head >= 0 && d.upper < 0) {
+			if ((EMPTY_CHEST_HEAD_POLYS || RETEXTURE_CHEST_HEAD_POLYS) && d.head >= 0 && d.upper < 0) {
 				const uint32_t chest = cm.parts[2];
 				const Places pb = places_of(board, s, B);
 				uint32_t head_set = 0;
 				for (int p = 1; p <= pb.head_n && p < 12; p++) head_set |= 1u << (p < 8 ? p : 8 + (p - 8));
 				std::vector<uint32_t> w;
-				if (chest != 0xFFFFFFFF && uint16_t(chest) != 0xFFFF && head_set && rom_model(board, uint16_t(chest), w) && empty_polys(w, head_set) &&
+				if (chest != 0xFFFFFFFF && uint16_t(chest) != 0xFFFF && head_set && rom_model(board, uint16_t(chest), w) && chest_head_polys(w, head_set) &&
 				    mod + 4 * uint32_t(w.size()) <= mod_end && std::none_of(all.begin(), all.end(), [&](const Copy &cp) { return cp.id == uint16_t(chest); })) {
 					for (size_t k = 0; k < w.size(); k++) ram_put32(board, mod + 4 * uint32_t(k), w[k]);
 					all.push_back({ uint16_t(chest), uint32_t(w.size()), mod });
