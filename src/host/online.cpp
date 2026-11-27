@@ -1088,6 +1088,7 @@ void Online::watch_begin(const std::string &w)
 	watch_sid = hex64(vfnet::watch::new_match_id());
 	watch_match = watch_next = 0;
 	watch_frame_was = 0; watch_frame_at = now; catch_t0 = 0;
+	watch_catch_frame = 0; watch_catch_at = 0;
 	snap_off = false;
 	watch_gone = false;
 	seen_at = -1e18;
@@ -1274,8 +1275,25 @@ void Online::watch_poll()
 			snap_ask.reset();
 			snap_get.reset();
 			watch_shown = false;
-			watch_match = watch_next;   // (its id: the next one's, when it comes, a newer one)
+			// (its id: the next one's, when it comes, a newer one. Stuck in a match still on (the host's frames held up): the same
+			// one again from its start, caught up behind the versus screen, never the next match waited for meanwhile)
+			watch_match = stuck && r2->phase == "PLAYING" && !watch_ended() ? 0 : watch_next;
 			adapter.mute = true;
+		}
+	}
+	// (release, N.Amel's "Catching up 0%" for good: a room's watch that doesn't get going while the table's match is on (no
+	// frame caught up in 30 s, or no match to catch up with at all) let go, said, and not begun again by itself: the room's
+	// page, its WATCH button to try again)
+	if (r2) {
+		const uint32_t f = spec ? spec->frame() : 0;
+		if (watch_shown || r2->phase != "PLAYING" || (spec && f != watch_catch_frame) || !watch_catch_at) { watch_catch_frame = f; watch_catch_at = now; }
+		else if (now - watch_catch_at > WATCH_GIVE_UP_MS) {
+			log_line("watching " + watch_code() + ": no frame caught up in " + std::to_string(int(WATCH_GIVE_UP_MS / 1000)) + " s (" +
+			         (spec ? "at frame " + std::to_string(f) + " of the lobby's " + std::to_string(spec->total()) : std::string("no match had")) + "): let go");
+			r2->want_watch = false;
+			stop_activity();
+			notices.push_back({ Notice::watch_failed, tr::line(tr::ROOM2_WATCH_FAILED) });
+			return;
 		}
 	}
 	if (!spec) {
@@ -3367,7 +3385,7 @@ static int room2_next_max(int now, int d)
 // Create room (reno's layout B1, no section labels): one column, the room (its name, listed or not), then its rules, at
 // most 6 rows shown,
 // a list that scrolls in its box past them, then a strip with the selected row's help; the keys' hints at the bottom left
-// and CREATE at the right. The rules start at the defaults each time the page opens (none kept: reno's), are sent with the create, and Room settings changes them later. Their list
+// and CREATE at the right. The rules start as the player last made a room (kept with their settings: reno, 28 Nov), are sent with the create, and Room settings changes them later. Their list
 // scrolls (more rules to come), the help strip and CREATE where they are
 menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<void()> changed)
 {
@@ -3376,6 +3394,8 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	const bool listing = o.rooms_state() != 3;   // (no Rooms at the lobby: nothing to be listed in, not offered)
 	struct rules_now { bool change = false, side = false, dural = false, stage = true; int max = 0; std::vector<bool> extra; };
 	auto r = std::make_shared<rules_now>();
+	// (the rules the player last made a room with, kept with their settings: reno, 28 Nov (none kept before))
+	r->change = s.rule_change; r->side = s.rule_side; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max;
 	r->extra.assign(size_t(std::max(0, test_create_extra)), false);
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
 	const int name = 0, listed = listing ? 1 : -1;
@@ -3396,9 +3416,11 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	const int go = int(p.items.size());
 	p.items.push_back({ tr::BUTTON_CREATE, tr::CREATE_ROOM_NOTE, {}, {}, [&o, &s, &menu, problem, changed, r] {
 		if (s.room_name.empty()) s.room_name = room_name_of(s);
-		OnlineSettings with = s;   // (the form's rules for this room only: never kept as this player's)
-		with.rule_change = r->change;
-		with.rule_side = r->side; with.rule_dural = r->dural; with.rule_stage = r->stage; with.rule_max = r->max;
+		// (the form's rules kept as this player's, the next room's to start with: its name and Listed are already)
+		s.rule_change = r->change;
+		s.rule_side = r->side; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max;
+		changed();
+		OnlineSettings with = s;
 		tr::line err;
 		if (!o.room2_create(with, err)) { *problem = err.str(); return; }   // (a Rooms 2 room, its rules these; a lobby without them: as before)
 		menu.pop();

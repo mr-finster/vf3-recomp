@@ -28,7 +28,7 @@ async function call(method, path, body, from = '198.51.100.1', country = 'KR') {
 	return { status: r.status, body: type.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer()) };
 }
 const V = 'v0.1.19', C = '0123456789abcdef';
-const me = (name, extra = {}) => ({ game: 'vf2', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: [], ...extra });
+const me = (name, extra = {}) => ({ game: 'vf2', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: [], rb: 6, ...extra });
 // (the bytes, as src/net/watch.cpp makes them)
 function head(kind, match, extra) {
 	const b = new Uint8Array(14 + extra), v = new DataView(b.buffer);

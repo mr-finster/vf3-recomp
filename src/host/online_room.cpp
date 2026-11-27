@@ -227,6 +227,7 @@ void Online::room2_joined(const vfnet::http::Reply &r)
 		tr::line why = m.creating ? tr::line(tr::COULDNT_OPEN_ROOM_WHY, { { "why", online_detail::lobby_answer(r, room_code(), identity.build) } })
 		                          : online_detail::lobby_answer(r, room_code(), identity.build);
 		if (!m.creating && e == "full") why = tr::line(tr::ROOM2_ROOM_FULL);   // (the room at its players' limit: not a /v1 room's "someone's joining")
+		if (r.status == 412 && e == "version" && truthy(v["update"])) why = tr::line(tr::ROOM2_NEEDS_UPDATE);   // (a build older than the lobby's rooms need)
 		if (m.rejoining && r.status == 412 && e == "version") {   // (taken back at its table: the version is the opponent's, not a host's)
 			std::string theirs;
 			for (char ch : v["host_version"].str())
@@ -303,12 +304,19 @@ void Online::room2_state(const Value &st)
 		m.rule_custom = truthy(ru["custom"]);
 		m.rule_stage = ru["stage"].kind != Value::boolean || ru["stage"].b;
 		m.rule_max = num(ru["max"], 0, 99, 0);
+		m.lobby_rules = { true, m.rule_side, m.rule_change, m.rule_dural, m.rule_stage, m.rule_max };
+		const std::string said = std::string("the winner may change side ") + (m.rule_side ? "yes" : "no") + ", character " + (m.rule_change ? "yes" : "no") +
+		                         ", Dural " + (m.rule_dural ? "yes" : "no") + ", players at most " + (m.rule_max ? std::to_string(m.rule_max) : std::string("no limit")) +
+		                         ", the challenger's stage select " + (m.rule_stage ? "yes" : "no");
+		if (said != m.rules_said) { m.rules_said = said; log("Rooms 2: the room's rules, as the lobby has them: " + said); }
 	}
 	m.has_a = t["a"].kind == Value::object;
 	m.has_b = t["b"].kind == Value::object;
 	m.a = m.has_a ? who_of(t["a"]) : RoomMember::Who{};
 	m.b = m.has_b ? who_of(t["b"]) : RoomMember::Who{};
 	m.phase = t["phase"].str();
+	m.hc_known = t["hc"].kind == Value::boolean;   // (release: a lobby that says whether the holder's game is connecting yet)
+	m.hc = m.hc_known && t["hc"].b;
 	m.streak = num(t["streak"], 0, 9999);
 	m.holder = t["holder"].str();
 	m.n = num(t["n"], 0, 1 << 30);
@@ -565,7 +573,7 @@ void Online::room2_poll()
 			// (me_json's addresses are the room link's: the membership's link lent for it)
 			std::swap(room, m.link);
 			const OnlineSettings &w = started_with;
-			std::string extra = ",\"caps\":[]";
+			std::string extra = ",\"caps\":[],\"rb\":" + std::to_string(ROOMS_BUILD);   // (this build's number: the lobby refuses rooms to older ones, item 3)
 			if (m.creating) {
 				extra += std::string(",\"listed\":") + (w.room_who >= 1 ? "true" : "false") + (w.room_name.empty() ? "" : ",\"room\":" + quote(w.room_name));
 				if (!release.empty()) extra += ",\"build\":" + quote(release);   // (an older build given this room's code is told "The host has <it>")
@@ -693,6 +701,14 @@ void Online::room2_poll()
 			const bool again = r.status != 403 && r2_owner.failed(op, was.body, was.seq, was.tries, now);
 			log("Rooms 2: the room's " + op + " not taken (" + (r.status ? "the lobby said " + std::to_string(r.status) : r.error) + "): " +
 			    (again ? "sent again in " + std::to_string(int(OwnerAsks::AGAIN_MS / 1000) << (was.tries - 1)) + " s" : was.seq != r2_owner.newest_of(op) ? "a newer one went after it" : "given up"));
+			// (given up: Room settings shows the rules the lobby has, not the change it never took; a 403, not the creator's to change)
+			if (op == "rules" && !again && was.seq == r2_owner.newest_of(op) && m.lobby_rules.known) {
+				m.rule_side = m.lobby_rules.side; m.rule_change = m.lobby_rules.change; m.rule_dural = m.lobby_rules.dural;
+				m.rule_stage = m.lobby_rules.stage; m.rule_max = m.lobby_rules.max;
+				m.version++;
+				log("Rooms 2: the room's rules shown as the lobby has them again");
+				if (r.status == 403) notices.push_back({ Notice::left_room, tr::line(tr::ROOM2_RULES_OWNER_ONLY) });   // (said over whatever's on, as a toast)
+			}
 			continue;
 		}
 		if (r.status == 410 && parsed) { room2_end(v["why"].str()); return; }
@@ -825,7 +841,7 @@ void Online::room2_regather()
 		if (started_with.hide_ip && r2_fresh->relay_address().empty()) { give_up("Hide my IP: the relay didn't answer"); return; }
 		if (!may) return;   // (seated or called meanwhile: told once it's between seats again)
 		std::swap(room, r2_fresh);   // (me_json's addresses are the room link's: the fresh one's lent for it)
-		const std::string body = me_json(",\"caps\":[],\"code\":" + quote(m.code) + ",\"mid\":" + quote(m.mid) + ",\"mkey\":" + quote(m.mkey));
+		const std::string body = me_json(",\"caps\":[],\"rb\":" + std::to_string(ROOMS_BUILD) + ",\"code\":" + quote(m.code) + ",\"mid\":" + quote(m.mid) + ",\"mkey\":" + quote(m.mkey));
 		std::swap(room, r2_fresh);
 		r2_rejoin = fetch("POST", lobby_url("/v2/room/enter"), body, 10000, 64 << 10);
 		r2_rejoin_sent = now;
@@ -861,13 +877,29 @@ void Online::room2_regather()
 	if (r2) room2_regather();   // (in use at once if between seats)
 }
 
+// (release, reno: "let the replay play a bit longer") a challenger seated from the line waits to start its session till
+// the holder's game says it's connecting (its arcade ending over: the lobby's hc), 25 s at most: what it was watching runs
+// on meanwhile (the match's end, its replay), never the versus screen over it the whole ending. A lobby without hc, the
+// holder's own seat, one staying at the table, or a seat seen 25 s: no wait
+bool Online::room2_wait_holder()
+{
+	RoomMember &m = *r2;
+	if (m.in_seat || !m.hc_known || m.hc || m.phase != "CONNECTING" || m.seat.side.empty() || m.holder.empty() || m.seat.side == m.holder) return false;
+	if (m.wait_token != m.seat.token) {
+		m.wait_token = m.seat.token;
+		m.wait_since = now;
+		log("Rooms 2: seated; the holder's game not connecting yet (its ending): this one waits for it, 25 s at most");
+	}
+	return now - m.wait_since < WIN_SEQUENCE_MS;
+}
+
 // What to do now, by the lobby's last word and what's on
 void Online::room2_react()
 {
 	if (!r2 || r2->step != 2 || !r2->have_state || r2->test) return;
 	RoomMember &m = *r2;
 	// at the table with an opponent: their session, if it's not the one on (a new pair; seated again cold)
-	if (m.pos == 0 && m.seated && m.seat.token != m.played_token && m.seat.token != m.failed_token) { if (!room2_win_sequence()) room2_seat(); return; }
+	if (m.pos == 0 && m.seated && m.seat.token != m.played_token && m.seat.token != m.failed_token) { if (!room2_win_sequence() && !room2_wait_holder()) room2_seat(); return; }
 	// (the session lost, the lobby's word since: the same two play on, its token kept (a lost match given to the holder,
 	// nobody next): a fresh session with it, both sides alike)
 	if (m.pos == 0 && m.seated && !m.in_seat && !m.retry_token.empty() && m.seat.token == m.retry_token && m.phase == "PLAYING" && m.n != m.reported_n) {
@@ -1379,7 +1411,12 @@ void Online::room2_owner_send(const std::string &op, const std::string &body, in
 
 void Online::room2_rules(const OnlineSettings &s)
 {
-	if (!r2 || r2->owner_key.empty()) return;
+	if (!r2) return;
+	if (r2->owner_key.empty()) {   // (not the creator's: nothing sent, the rules as they are; said)
+		log("Rooms 2: the room's rules not changed: only its creator can");
+		notices.push_back({ Notice::left_room, tr::line(tr::ROOM2_RULES_OWNER_ONLY) });
+		return;
+	}
 	const std::string body = "{\"code\":" + quote(r2->code) + ",\"owner_key\":" + quote(r2->owner_key) + ",\"rules\":{\"side\":" + (s.rule_side ? "true" : "false") +
 	                         ",\"dural\":" + (s.rule_dural ? "true" : "false") + ",\"custom\":false,\"max\":" + std::to_string(s.rule_max) +
 	                         ",\"stage\":" + (s.rule_stage ? "true" : "false") + ",\"change\":" + (s.rule_change ? "true" : "false") + "}}";   // (custom: none till Customize comes, whatever's kept)

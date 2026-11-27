@@ -22,7 +22,7 @@ async function call(method, path, body, from = '198.51.100.1', country = 'KR') {
 }
 const online = async () => (await call('GET', '/v1/online')).body;
 const C = '0123456789abcdef', V = 'v0.1.7-online-preview+host1';
-const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: ['stage'], ...extra });
+const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: ['stage'], rb: 6, ...extra });
 
 // ---- the bytes (as src/net/watch.cpp makes them) ----
 const MAGIC = 0x31574656;

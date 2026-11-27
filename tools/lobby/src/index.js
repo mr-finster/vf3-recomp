@@ -1003,6 +1003,18 @@ const R2_MATCH = new Set(['CONNECTING', 'PLAYING', 'DECIDED']);
 const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
 // (a Rooms 2 room's creator's own version, its release's tag, as a game says it: v1.9.0, v0.1.23-alpha, a beta's
 // v0.1.23-alpha-beta1; else none. Told an older build that's given the room's code: "The host has v1.9.0-beta1")
+// (release) the build a game says it is among its version's betas (rb: its hotfix's number), and the lowest the rooms take:
+// an older build (none said, or lower) is refused a room's create, and entering one it isn't a member of already, as one
+// whose version can't play: "The host has <the latest>, you have <yours>" on its screen, the newest builds "This room
+// needs the latest version". Its Quick match, rooms as before and the rest: as ever. ROOMS2_MIN_BUILD: another lowest
+// (0: none refused)
+const R2_MIN_BUILD = 6;
+const R2_LATEST = { vf1: 'v1.9.0-beta2-hotfix6', vf2: 'v0.1.24-beta2-hotfix6', vf3: 'v0.1.23-alpha-beta2-hotfix6', vf3tb: 'v0.1.23-alpha-beta2-hotfix6' };
+function r2_build_old(env, b) {
+	const min = Number.isFinite(+(env && env.ROOMS2_MIN_BUILD)) && String(env.ROOMS2_MIN_BUILD).trim() !== '' ? +env.ROOMS2_MIN_BUILD : R2_MIN_BUILD;
+	return min > 0 && !(Number.isInteger(b.rb) && b.rb >= min);
+}
+const r2_update = (me) => json({ error: 'version', update: true, host_version: R2_LATEST[me.game] || 'the-latest-version' }, 412);
 function r2_build(v) {
 	return typeof v === 'string' && /^v\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z][a-z0-9-]{0,39})?$/.test(v) ? v : '';
 }
@@ -1012,10 +1024,10 @@ function r2_side(r, mid) {
 	return mid && r.t.a === mid ? 'a' : mid && r.t.b === mid ? 'b' : null;
 }
 function r2_table() {
-	return { a: null, b: null, phase: 'EMPTY', streak: 0, holder: null, n: 0, last: null, match: null, token: '', as: '', started: {}, reports: {}, deadline: 0, reseated: false, wkey: '', armed: false, arm: false, lost: false, restart: false, playon: false, po: false, out_lost: false, hf: null, decide_at: 0 };
+	return { a: null, b: null, phase: 'EMPTY', streak: 0, holder: null, n: 0, last: null, match: null, token: '', as: '', started: {}, reports: {}, deadline: 0, reseated: false, wkey: '', armed: false, arm: false, lost: false, restart: false, playon: false, po: false, out_lost: false, hf: null, decide_at: 0, hc: false };
 }
 function r2_clear_match(t) {
-	t.token = ''; t.as = ''; t.started = {}; t.reports = {}; t.deadline = 0; t.reseated = false; t.wkey = ''; t.armed = false; t.arm = false; t.lost = false; t.restart = false; t.playon = false; t.po = false; t.out_lost = false; t.decide_at = 0;
+	t.token = ''; t.as = ''; t.started = {}; t.reports = {}; t.deadline = 0; t.reseated = false; t.wkey = ''; t.armed = false; t.arm = false; t.lost = false; t.restart = false; t.playon = false; t.po = false; t.out_lost = false; t.decide_at = 0; t.hc = false;
 }
 // (the room's rules on the seated terms, whatever either game sent: both play the lobby's terms, whatever their build. A
 // modified game with no pool and a version with a Dural flag is seated on version terms the honest one adopts (its accepts
@@ -1047,7 +1059,7 @@ function r2_seat(r, now, reseat = false) {
 	if (as === null) return false;
 	t.token = random_hex(8); t.as = r2_ruled(r, as); t.n++;
 	t.match = { n: t.n, streak: t.streak, holder: t.holder };   // (the streak this match is played for: what's shown over it)
-	t.phase = 'CONNECTING'; t.deadline = now + R2.CONNECT_MS + R2.ENDING_MS; t.started = {}; t.reports = {}; t.reseated = reseat; t.lost = false; t.restart = false; t.playon = false; t.po = false; t.out_lost = false;
+	t.phase = 'CONNECTING'; t.hc = false; t.deadline = now + R2.CONNECT_MS + R2.ENDING_MS; t.started = {}; t.reports = {}; t.reseated = reseat; t.lost = false; t.restart = false; t.playon = false; t.po = false; t.out_lost = false;
 	t.wkey = random_hex(16); t.armed = false; t.arm = true;   // (armed by the object: v2_commit)
 	r.active = now;
 	return true;
@@ -1289,7 +1301,7 @@ function r2_connecting(r, mid, now, n) {
 	if (Number.isInteger(n) && n !== t.n) return 'stale';
 	if (t.phase !== 'CONNECTING') return null;
 	const hs = t.holder ? r2_side(r, t.holder) : null;
-	if (!hs || hs === side) t.deadline = Math.min(t.deadline, now + R2.CONNECT_MS);
+	if (!hs || hs === side) { t.deadline = Math.min(t.deadline, now + R2.CONNECT_MS); t.hc = true; }   // (hc: the challenger's game starts its session now, release)
 	return null;
 }
 // (a seated member's session connected: as often as it's said (a game says it again till it's heard), the same; n, if
@@ -1434,7 +1446,7 @@ function r2_view(r, mid, now, watch_on) {
 			seamless: m.caps.includes('cut1') && p.caps.includes('cut1'), ...(side === 'a' && t.armed && t.wkey ? { wkey: t.wkey } : {}) };
 	}
 	return { code: r.code, seq: r.seq || 0, room: { name: r.name, listed: r.listed, locked: r.locked, ready_ms: r.ready_ms, owner: r.owner === mid, ...(r.rules ? { rules: r.rules } : {}) },
-		table: { a: pub(t.a), b: pub(t.b), phase: t.phase, streak: t.streak, holder: r2_side(r, t.holder), n: t.n, last: t.last,
+		table: { a: pub(t.a), b: pub(t.b), phase: t.phase, streak: t.streak, holder: r2_side(r, t.holder), n: t.n, last: t.last, ...(t.phase === 'CONNECTING' ? { hc: !!t.hc } : {}),
 			match: t.match ? { n: t.match.n, streak: t.match.streak, holder: t.match.holder && r.members[t.match.holder] ? r.members[t.match.holder].who.name : '' } : null },
 		line: r.line.map(inl),
 		you: { mid, pos: side ? 0 : m.watcher ? -1 : r.line.indexOf(mid) + 1, ...(side ? { side } : {}), ...(m.watcher ? { watcher: true } : {}), seat, ready: !m.away },
@@ -1477,6 +1489,7 @@ async function room2_route(env, req, url, op) {
 		if (!b) return json({ error: 'bad' }, 400);
 		const me = who(b, req);
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
+		if (r2_build_old(env, b)) return r2_update(me);   // (an older build: no room made, told to update)
 		const ask = { me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), aid: await player_id(req, '#room', 3),
 			listed: b.listed === true, locked: b.listed === true && b.locked === true, room: room_name(b.room), ready_ms: r2_ready_ms(+b.ready_ms, R2.READY_MS), region: region_of(req), build: r2_build(b.build), ...(r2_rules(b.rules) ? { rules: r2_rules(b.rules) } : {}) };
 		// (Rooms 2 rooms made from one address a day (an IPv6 one by its /48), CREATES_PER_DAY (ROOMS2_CREATES_PER_DAY): each
@@ -1506,7 +1519,7 @@ async function room2_route(env, req, url, op) {
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
 		// (mid and mkey: the game's membership from before, a crash or a restart: taken back with its place if it's still a member)
 		const back = typeof b.mid === 'string' && typeof b.mkey === 'string' ? { mid: clean(b.mid, 16), mkey: clean(b.mkey, 64) } : {};
-		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), ...back }) });
+		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), ...back, old: r2_build_old(env, b) }) });
 	}
 	const b = await body_of(req), code = normal_code(b && b.code);
 	if (!b) return json({ error: 'bad' }, 400);
@@ -1837,6 +1850,7 @@ Object.assign(Room.prototype, {
 			if (terms(me, r.base) === null) return json({ error: 'version', host_version: r.base.version }, 412);
 			if (me.content !== r.content) return json({ error: 'rom' }, 412);
 			const was = b.mid && b.mkey ? this.v2_member(r, b) : null;
+			if (b.old === true && !was) return r2_update(me);   // (an older build new to the room: told to update; one already a member, its place kept)
 			if (was) {   // (its membership from before taken back, its place kept: a crash or a restart within its 30 s)
 				// (at the table, back with a version its opponent can't play (another build): out, its match forfeited, as one
 				// that can't play the one who stays is (r2_take); told so, as an older build is)

@@ -55,7 +55,7 @@ async function call(method, path, body, from = '198.51.100.1') {
 	return { status: r.status, body: j };
 }
 const C = '0123456789abcdef', V = 'v0.1.7-online-preview+host1';
-const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.' + (ipn % 200 + 1) + ':7700'], relay: '', pool: V, accepts: ['stage'], ...extra });
+const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.' + (ipn % 200 + 1) + ':7700'], relay: '', pool: V, accepts: ['stage'], rb: 6, ...extra });
 const obj = (code) => env.ROOMS.objs.get(code);
 const rec = (code) => (obj(code) ? obj(code).r : null);
 async function socket_for(m) {
@@ -343,6 +343,23 @@ thaw();
 	const at30 = show(A.code);
 	advance(20000); await alarm(A.code);
 	check('11c a pair that never connects: kept at 30 s, void at 50 s (the newcomer to the front, AWAY)', [at30, show(A.code), (rec(A.code).t.last || {}).why], ['CONNECTING PPP/QQQ [] s0', 'SOLO PPP/- [QQQ*] s0', 'connect']);
+}
+{   // (release, item 3) an older build (no rb, or under the lowest) refused a room: create, and entering as a new member;
+	// one already a member gathering its link again (its mid and mkey) kept
+	const old = await call('POST', '/v2/room/create', me('OLD', { rb: undefined }), next_ip());
+	const low = await call('POST', '/v2/room/create', me('LOW', { rb: 5 }), next_ip());
+	check('release 3 create: no rb, rb 5: 412 version, told to update, the latest named', [old.status, old.body.error, old.body.update, old.body.host_version, low.status],
+		[412, 'version', true, 'v0.1.23-alpha-beta2-hotfix6', 412]);
+	const A = await create('NEWB'), B = await enter(A.code, 'MEMB');
+	const e = await call('POST', '/v2/room/enter', { ...me('OLDE', { rb: undefined }), code: A.code }, next_ip());
+	const back = await call('POST', '/v2/room/enter', { ...me('MEMB', { rb: undefined }), code: A.code, mid: B.mid, mkey: B.mkey }, B.ip);
+	check('release 3 enter: an older new member refused, an existing member back with its mid kept', [e.status, e.body.error, e.body.update, back.status], [412, 'version', true, 200]);
+}
+{   // (release, item 4) hc: false while the holder's game isn't connecting yet, true once it says so (its ending over)
+	const A = await create('HHH'), B = await enter(A.code, 'CCC');
+	const hc0 = rec(A.code).t.hc;
+	await act(A, 'connecting', { n: rec(A.code).t.n });
+	check("release hc: false at the pair's start, true after the holder's connecting", [hc0, rec(A.code).t.hc], [false, true]);
 }
 {   // (hotfix 4) the holder says connecting (its ending over) at 10 s: void 25 s after that, not at 50
 	const A = await create('PPP'), B = await enter(A.code, 'QQQ');

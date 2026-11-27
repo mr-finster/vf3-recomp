@@ -1002,7 +1002,7 @@ int main(int argc, char **argv)
 			gm.select_row(c_go);
 		}
 #ifndef _WIN32
-		{   // TRY AGAIN after a create that failed: the room asked for with the form's rules again, never this player's saved ones
+		{   // TRY AGAIN after a create that failed: the room asked for with the form's rules again (kept as this player's since 28 Nov)
 			FakeLobby fl;
 			fl.answer = [](const std::string &) { return std::pair<int, std::string>{ 503, "{\"error\":\"busy\"}" }; };   // (no room made: it couldn't open)
 			check(fl.open(), "a lobby of the test's own (one that makes no room)");
@@ -1034,8 +1034,8 @@ int main(int argc, char **argv)
 			key(SDL_SCANCODE_RETURN);   // (TRY AGAIN)
 			poll_for(20000, [&] { return creates().size() >= 2 && !o.join_failure().empty(); });
 			const std::vector<std::string> both = creates();
-			check(both.size() == 2 && form_rules(both[1]) && !s.rule_side && s.rule_max == 0,
-			      ("TRY AGAIN after a create that failed: the form's rules again (side On, 2 players), not the saved ones (" + (both.size() == 2 ? both[1].substr(both[1].find("\"rules\"") == std::string::npos ? 0 : both[1].find("\"rules\""), 80) : std::to_string(both.size()) + " creates") + ")").c_str());
+			check(both.size() == 2 && form_rules(both[1]) && s.rule_side && s.rule_max == 2,   // (release: the form's rules kept as the player's, reno 28 Nov)
+			      ("TRY AGAIN after a create that failed: the form's rules again (side On, 2 players), kept as the player's too (" + (both.size() == 2 ? both[1].substr(both[1].find("\"rules\"") == std::string::npos ? 0 : both[1].find("\"rules\""), 80) : std::to_string(both.size()) + " creates") + ")").c_str());
 			o.stop();
 			o.forget_failure();
 			s.lobby = "none";
