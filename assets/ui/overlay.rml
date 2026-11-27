@@ -189,6 +189,7 @@
 		#vs .line.relay { color: #f2d14b; }
 		#vs .dot { display: inline-block; width: 14dp; height: 14dp; margin-right: 12dp; border-radius: 7dp; background-color: #8fe08a; }
 		#vs .line.relay .dot { background-color: #f2d14b; }
+		#vs .bar.one { padding-top: 58dp; }   /* (one line, no second under it: the line in the middle of the bar, where the two were) */
 		#vs .sub { margin-top: 10dp; font-size: 26dp; font-weight: 500; color: #d8ddf5; }
 	</style>
 </head>

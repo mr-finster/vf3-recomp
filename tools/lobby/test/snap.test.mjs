@@ -24,7 +24,7 @@ async function call(method, path, body, from = '198.51.100.1', country = 'KR') {
 	return { status: r.status, cache: r.headers.get('cache-control'), body: type.includes('json') ? await r.json() : new Uint8Array(await r.arrayBuffer()) };
 }
 const C = '0123456789abcdef', V = 'v0.1.7-online-preview+host1';
-const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: ['stage'], ...extra });
+const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.7:7700'], relay: '', pool: V, accepts: ['stage'], rb: 6, ...extra });
 const MAGIC = 0x31574656;
 function head(kind, match, extra) {
 	const b = new Uint8Array(14 + extra), v = new DataView(b.buffer);

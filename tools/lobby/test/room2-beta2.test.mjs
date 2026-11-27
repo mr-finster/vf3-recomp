@@ -29,7 +29,7 @@ async function call(method, path, body, from = '198.51.100.1') {
 	return out;
 }
 const C = '0123456789abcdef', V = 'v0.1.7-online-preview+host1';
-const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.' + (ipn % 200 + 1) + ':7700'], relay: '', pool: V, accepts: ['stage'], ...extra });
+const me = (name, extra = {}) => ({ game: 'vf3', version: V, content: C, name, cands: ['203.0.113.' + (ipn % 200 + 1) + ':7700'], relay: '', pool: V, accepts: ['stage'], rb: 6, ...extra });
 const old_game = (name, extra = {}) => ({ game: 'vf3', version: 'v0.1.7-online-preview', content: C, name, cands: ['203.0.113.8:7700'], relay: '', ...extra });
 const obj = (code) => env.ROOMS.objs.get(code);
 const rec = (code) => (obj(code) ? obj(code).r : null);

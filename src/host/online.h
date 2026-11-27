@@ -62,7 +62,7 @@ public:
 	enum class Step { none, getting_ready, opening, waiting, finding, searching, connecting };   // (searching: a random opponent)
 	// (tip: a toast, nothing more; watching: a watched match's first picture; called: a room's line has this player next,
 	// their ready check on: the match found chime and the window flashed, nothing shown)
-	struct Notice { enum Kind { joined, ended, refused, tip, watching, called, left_room } kind; tr::line text; };   // (left_room: a Rooms 2 room let this player go, or closed: said over whatever's on)
+	struct Notice { enum Kind { joined, ended, refused, tip, watching, called, left_room, watch_failed } kind; tr::line text; };   // (left_room: a Rooms 2 room let this player go, or closed: said over whatever's on)
 	// The match that ended last: what ended it, who and how long, for the Online page to show after it (and offer
 	// the same again)
 	struct LastMatch
@@ -245,6 +245,7 @@ public:
 	bool watching() const { return ph == Phase::watching; }
 	bool watching_quick() const { return watching() && watch_quick; }   // (a Quick match's: no room to play next in)
 	bool watch_showing() const { return watching() && watch_shown; }   // (its picture up: caught up)
+	bool watch_has_match() const { return watching() && spec != nullptr; }   // (a match being caught up with, or shown: not still looking for one)
 	std::string watch_status() const;   // (watching: how it's going, in words)
 	bool watch_between() const { return watching() && watch_ended(); }   // (the match watched is over: waiting for their next one)
 	int watch_progress() const;         // (catching up: 0-100)
@@ -451,6 +452,9 @@ private:
 	bool watch_ended() const;
 	uint32_t watch_frame_was = 0;       // (hotfix 4: a room watcher's frame shown, and when it last moved)
 	double watch_frame_at = 0;
+	uint32_t watch_catch_frame = 0;     // (release: a room's watch's frame caught up, and when it last moved: none for WATCH_GIVE_UP_MS, let go)
+	double watch_catch_at = 0;
+	static constexpr double WATCH_GIVE_UP_MS = 30000;
 	double catch_t0 = 0;                // (hotfix 5: a catch-up's start, its first frame, the passes the sound held it)
 	uint32_t catch_from = 0;
 	int catch_sound_held = 0;
@@ -516,6 +520,7 @@ private:
 	bool room2_unsure(double ms);   // (no room socket, the lobby's last word older than ms: true, and a poll asked at once)
 	bool room2_moving_on() const;
 	bool room2_win_sequence() const;
+	bool room2_wait_holder();
 	mutable double r2_local_out_at = 0;   // (the loser out on this game's own frames, the arcade's ending: room2_win_sequence)   // (decided, the arcade's KO, replay and win poses still on: the seat's changes wait)   // (this seat's decided match: the lobby calling the next in line, or about to: the rematch held)
 	bool rematch_coming() const;    // (a decided match's out player back in, or their Start pressed since: a rematch on its way)
 	void room2_next_cell(game_menu::net_cells &c) const;   // (the footer's: who plays next in the room)
@@ -578,6 +583,11 @@ std::string room2_streak_text(int n);
 std::string room2_wins_text(int n);
 // The room page's line: rows of it at most, as many as the page's height holds (15 at 720 dp, the least; a row more for
 // each row's height more: a taller window, 4:3, 16:10), and which of a line are shown in them: online_room.cpp
+// This build's number among the betas of one version (a hotfix's: the same version, its downloads replaced), told the
+// lobby with a Rooms 2 room's create and enter: an older build is refused rooms (its Quick match and the rest as ever),
+// and shown beside the version in the menu and the log
+constexpr int ROOMS_BUILD = 6;
+constexpr const char *BUILD_MARK = "hotfix 6";
 constexpr int ROOM2_LINE_ROWS = 15;
 int room2_line_fit(float page_h_dp);
 std::vector<int> room2_line_rows(int n, int pos, int rows);

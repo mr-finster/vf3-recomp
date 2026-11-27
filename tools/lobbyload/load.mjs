@@ -137,7 +137,7 @@ async function feed(wid, wkey, p1, p2, https) {
 	}
 	if (ws) ws.close();
 }
-const me = (n, extra = {}) => ({ game: GAME, version: 'lobbyload', content: '0123456789abcdef', name: n, cands: ['203.0.113.7:7700'], relay: '', pool: 'lobbyload', accepts: ['stage'], watchable: true, watch: true, qm_listed: true, ...extra });   // (qm_listed: its Quick matches listed, as a game with the setting On)
+const me = (n, extra = {}) => ({ game: GAME, version: 'lobbyload', content: '0123456789abcdef', name: n, cands: ['203.0.113.7:7700'], relay: '', pool: 'lobbyload', accepts: ['stage'], watchable: true, watch: true, qm_listed: true, rb: 99, ...extra });   // (qm_listed: its Quick matches listed, as a game with the setting On)
 async function room_pair(i) {
 	await sleep(rnd(5000));
 	const https = Math.random() < HTTPS, hn = name('H'), gn = name('G');

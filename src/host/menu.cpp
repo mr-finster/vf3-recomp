@@ -287,7 +287,7 @@ void game_menu::show_versus(const versus &v, double seconds)
 	const std::string rml = "<div class=\"fl left\">" + fl(v.left_country) + "</div><div class=\"pl left\">" + escape(v.left_label) + "</div><div class=\"nm left\">" + escape(v.left) + "</div>" + ft("left", v.left_fighter) +
 	               "<div class=\"fl right\">" + fl(v.right_country) + "</div><div class=\"pl right\">" + escape(v.right_label) + "</div><div class=\"nm right\">" + escape(v.right) + "</div>" + ft("right", v.right_fighter) +
 	               "<div class=\"badge\"><div>VS</div></div>"
-	               "<div class=\"bar\"><div class=\"line" + std::string(v.relay ? " relay" : "") + "\"><span class=\"dot\"></span>" + escape(v.line) + "</div>"
+	               "<div class=\"bar" + std::string(v.sub.empty() ? " one" : "") + "\"><div class=\"line" + std::string(v.relay ? " relay" : "") + "\"><span class=\"dot\"></span>" + escape(v.line) + "</div>"
 	               "<div class=\"sub\">" + escape(v.sub) + "</div></div>";
 	// (shown already: its time made longer and its words as they are now, never faded out and in again: one versus screen
 	// from a room's seat, or its catching up, to the match itself; the same words not laid out again)
