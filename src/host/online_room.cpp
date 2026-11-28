@@ -39,6 +39,11 @@ constexpr double WS_POLL_MS = 45000;     // (an open socket the lobby's said not
 constexpr double WS_DEAD_MS = 2 * WS_POLL_MS;   // (nothing on it this long, the poll's answer neither: dead, closed, polling meanwhile)
 constexpr double CONNECT_GIVEUP_MS = 30000;
 constexpr double WIN_SEQUENCE_MS = 25000;
+// (6d) the arcade's ending's allowance in the game's own time: 25 s of frames, however slowly they run (a slow machine, or
+// one loaded, ran 7 frames a second in the harness and the 25 s of the clock cut the ending a third of the way); the clock's
+// WIN_SEQUENCE_MAX_MS at most (a 13 frames a second machine: VF3s ending, 486 frames, in 37 s), within the lobby's ENDING_MS for the holder's connecting (60 s)
+constexpr uint32_t WIN_SEQUENCE_FRAMES = 1438;
+constexpr double WIN_SEQUENCE_MAX_MS = 55000;
 constexpr double HOLDER_WAIT_MS = 8000;   // (6b: a challenger's seat waits for the holder's "connecting" this long at most)
 constexpr bool AUTO_AWAY = false;   // (reno, 26 Nov: no AWAY but the player's own (the menu's SKIP THIS TURN))   // (the arcade's end after a decision: the KO, the replay, the win poses, ~8-12 s)   // (a seated session not going while the match is on: disconnect told then)
 constexpr double PLAYON_AWAY_MS = 20000;   // (a play-on's loser: their rematch's Start not pressed in this long, AWAY)
@@ -1206,7 +1211,7 @@ void Online::room2_decided()
 		m.out_tries++;
 		m.out_at = now + 5000;
 	}
-	if (decided && !m.decided_seen) m.decided_at = now;
+	if (decided && !m.decided_seen) { m.decided_at = now; m.decided_frame = session ? session->frame() : 0; }
 	if (decided) m.decided_seen = true;
 	else if (m.decided_seen) { m.decided_seen = false; m.touched = m.idle_away = m.playon_pressed = false; }   // (the next match on: afresh)
 	// (reno, 22 Nov: no CPU fighting in a room seat) Decided with someone READY and the lobby's word in (READY: the result
@@ -1263,7 +1268,8 @@ bool Online::room2_win_sequence() const
 	// game's own loser-out, never a fight against the computer meanwhile)
 	if (score.players_now() != 3 && r2_local_out_at <= 0) r2_local_out_at = now;
 	if (score.players_now() == 3) r2_local_out_at = 0;
-	return (score.players_now() == 3 || (score_conf.players() == 3 && now - r2_local_out_at < 2000)) && fight && now - r2->decided_at < WIN_SEQUENCE_MS;
+	return (score.players_now() == 3 || (score_conf.players() == 3 && now - r2_local_out_at < 2000)) && fight &&
+	       (now - r2->decided_at < WIN_SEQUENCE_MS || session->frame() - r2->decided_frame < WIN_SEQUENCE_FRAMES) && now - r2->decided_at < WIN_SEQUENCE_MAX_MS;
 }
 
 bool Online::room2_moving_on() const
