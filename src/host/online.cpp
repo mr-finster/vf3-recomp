@@ -1268,7 +1268,9 @@ void Online::watch_poll()
 		const uint32_t f = spec->frame();
 		if (f != watch_frame_was) { watch_frame_was = f; watch_frame_at = now; }
 		const bool stuck = watch_shown && now - watch_frame_at > 6000;
-		if ((r2->phase == "CONNECTING" && (!watch_shown || watch_ended())) || stuck) {   // (one shown runs to its end first)
+		// (6c: never one not shown yet: at a handover that's the next pair's match, its start on its way (the gate's VF2
+		// explore lost it so, and waited for good); a joiner's old match caught up behind the versus screen ends by itself)
+		if ((r2->phase == "CONNECTING" && watch_ended()) || stuck) {   // (one shown runs to its end first)
 			log_line("watching " + watch_code() + (stuck ? ": no frame for 6 s: let go" : ": the next pair connecting: the last match let go"));
 			stream_stop();
 			spec.reset();
@@ -3581,7 +3583,7 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 		} }, "r2.copy");
 	if (owner) settings = add({ tr::BUTTON_ROOM_SETTINGS, "", {}, {}, [&o, &s, &menu, changed] { menu.push(room2_settings_page(o, s, menu, changed)); } }, "r2.settings");
 	const int leave = add({ tr::BUTTON_LEAVE_ROOM, "", {}, {}, [&o, redo] { o.room2_leave(false); redo(); } }, "r2.leave");
-	p.start = room2_start_on_leave ? leave : ready >= 0 ? ready : join >= 0 ? join : leave;
+	p.start = room2_start_on_leave ? (watch >= 0 ? watch : leave) : ready >= 0 ? ready : join >= 0 ? join : leave;   // (opened by itself: never READY, 6c)
 	p.on_event = [&menu](const SDL_Event &e) { return closes(menu, e); };
 	p.own_note = true;   // (a note while it's open: in the line's column, where its help is, not over the page)
 	p.by_height = true;  // (the line as long as the window's height holds: made again for a taller or shorter one)

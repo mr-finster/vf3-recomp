@@ -4877,7 +4877,9 @@ int main(int argc, char **argv)
 				if (menu.ready() && !menu.is_open()) {   // (6b: a page the player has open (settings, a key being set) left as it is: the toast says it)
 					menu.open(main_page());
 					menu.select_row(online_row());
+					online_menu::room2_start_on_leave = true;   // (6c: WATCH selected to try again, never READY)
 					menu.push(online_page());
+					online_menu::room2_start_on_leave = false;
 				}
 				continue;
 			}
@@ -4969,7 +4971,9 @@ int main(int argc, char **argv)
 				} else if (menu.is_open() && !idle_menu_was && !idle_pushed && menu.depth() == 1 && !menu.capturing() && menu.ready()) {
 					idle_pushed = true;   // (Esc: the room's page at once, the menu under it; once a spell)
 					menu.select_row(online_row());
+					online_menu::room2_start_on_leave = true;   // (6c: not opened on READY: an Enter there would make this player AWAY)
 					menu.push(online_page());
+					online_menu::room2_start_on_leave = false;
 				}
 				if (!menu.is_open()) {
 					const bool two = im->has_a && im->has_b, seated = two && im->pos == 0;
