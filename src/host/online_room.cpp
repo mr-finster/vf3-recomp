@@ -388,6 +388,7 @@ void Online::room2_state(const Value &st)
 		m.seat.relay = seat["peer"]["relay"].str();
 		m.seat.n = num(seat["n"], 0, 1 << 30);
 	}
+	if (m.in_seat && m.seated && m.seat.token == m.played_token) m.played_n = m.n;   // (6g: the session's own match, a play-on's too)
 	if (m.settling && (!m.seated || m.seat.token != m.failed_token)) m.settling = false;   // (the failed seat over: back in the line, or another)
 	const bool was_on = m.ready_on && m.ready_you;
 	m.ready_on = rd.kind == Value::object;
@@ -1041,6 +1042,7 @@ void Online::room2_seat()
 	wkey = is_host ? m.seat.wkey : "";
 	m.played_token = m.seat.token;
 	m.seat_n = m.seat.n;
+	m.played_n = m.seat.n;
 	m.started_said = false;
 	m.started_n = -1;
 	m.result_armed = false;
@@ -1110,14 +1112,19 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 	const std::string who = opponent();
 	if (was_playing) {
 		const char *res = why == vfnet::Session::End::desync ? "desync" : moved ? nullptr : why == vfnet::Session::End::quit ? nullptr : "disconnect";
-		if (res && m.reported_n != m.n) {
-			m.reported_n = m.n;
-			room2_send("result", ",\"winner\":\"" + std::string(res) + "\",\"n\":" + std::to_string(m.n), true, m.n);
+		// (6g: told for the match this session played, never the room's n now: the loser's leave in the ending seats the next
+		// pair at once, its state here before the session's end; a disconnect stamped with that later n set reported_n to it
+		// and the holder never reported the match it then played (the QA's table stuck DECIDED, 15 min). An earlier match's
+		// result already sent, or the session's match not known: nothing)
+		const int sn = m.played_n >= 0 ? m.played_n : m.seat_n;
+		if (res && sn >= 0 && sn <= m.n && m.reported_n < sn) {
+			m.reported_n = sn;
+			room2_send("result", ",\"winner\":\"" + std::string(res) + "\",\"n\":" + std::to_string(sn), true, sn);
 		}
 		log("Rooms 2: the session with " + who + " ended: " + e.text + (res ? std::string(": result ") + res : moved ? ": the room's line moved on" : ""));
 		if (res) m.retry_token = m.played_token;
 		// (the line moved: the opponent made way, which is no "left the match": this side won and stays on, or lost and goes)
-		const bool won = (score.players() >> local_player()) & 1;
+		const bool won = m.won_n >= 0 && m.won_n == sn ? m.won_it : ((score.players() >> local_player()) & 1);
 		const tr::line moved_why = won ? tr::line(tr::ROOM2_WON_STAYS) : tr::line(tr::ROOM2_LOST_NEXT, { { "name", m.next_name() } });
 		ended(moved ? moved_why
 		      : why == vfnet::Session::End::opponent_quit ? tr::line(tr::OPPONENT_LEFT, { { "name", who } })
@@ -1154,6 +1161,8 @@ void Online::room2_decided()
 		m.result_armed = false;
 		room2_send("result", ",\"winner\":\"" + std::string(winner) + "\",\"n\":" + std::to_string(m.n), true, m.n);
 		const bool won = (in >> local_player()) & 1;
+		m.won_n = m.n;
+		m.won_it = won && in != 3;
 		// (the fighter they won with kept for their next seat, the select's input it was chosen with; lost, none)
 		sel_won_last = won && in != 3;
 		if (sel_won_last && sel_last.col >= 0) { sel_keep = sel_last; sel_keep_side = local_player(); }
@@ -1379,6 +1388,18 @@ void Online::room2_leave(bool keep_watching)
 	if (!r2->mid.empty()) {   // (the lobby told, not waited for: a match on is forfeited)
 		online_detail::goodbye(lobby_url("/v2/room/leave"), room2_body());   // (a quit waits a moment for it: Online::flush)
 		log("Rooms 2: left room " + room_code() + (keep_watching ? " (its matches still watched)" : ""));
+	} else if (r2_join && r2->step == 1) {
+		// (6g: left while its create or enter is on its way: the lobby makes the member all the same, a ghost holding a place
+		// (a seat) for 30 s. Its answer waited for on a thread of its own (the request's 10 s), the leave sent with it)
+		std::thread([f = r2_join, url = lobby_url("/v2/room/leave")] {
+			for (int i = 0; i < 1200 && !f->done.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			Value v;
+			if (!f->done.load() || f->reply.status != 200 || !vfnet::json::parse(f->reply.body, v)) return;
+			const std::string c = v["code"].str(), mid = v["mid"].str(), mkey = v["mkey"].str();
+			if (!online_detail::lobby_room_code(c) || !online_detail::lobby_key(mid, 0) || !online_detail::lobby_key(mkey, 32)) return;
+			online_detail::goodbye(url, "{\"code\":" + quote(c) + ",\"mid\":" + quote(mid) + ",\"mkey\":" + quote(mkey) + "}");
+		}).detach();
+		log("Rooms 2: left before the lobby's answer to entering: the leave sent once it comes");
 	}
 	const bool watching_now = ph == Phase::watching;
 	if (r2->in_seat) stop_activity();

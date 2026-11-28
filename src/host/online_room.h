@@ -157,6 +157,10 @@ struct RoomMember
 	std::string stuck_token;        // (and its token: the same seat stuck again told only after STUCK_AGAIN_MS)
 	double stuck_since = 0, stuck_told = 0;   // (seated, its token played, no session, the table PLAYING: since when; told when)
 	int seat_n = -1;                // (the match number the seat's session was started for: no state older unseats it)
+	int won_n = -1;                 // (6g: the match this game reported a result for, and whether this side won it: what the
+	bool won_it = false;            // line moving on says, not who's still in the game then (the winner gone in the ending))
+	int played_n = -1;              // (6g: the match number the seat's session is playing, the last state of its seat's: a later
+	                                // seat's n never the one a dead session's result is told for)
 	bool settling = false;          // (a seat's start failed: not between seats till the lobby's word on it (re-gathering waits))
 	bool started_said = false;      // (started sent for played_token)
 	int started_n = -1;             // (the match number started was last said for: a rematch's PLAYING said too, harmless)
