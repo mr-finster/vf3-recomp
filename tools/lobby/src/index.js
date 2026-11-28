@@ -1003,18 +1003,22 @@ const R2_MATCH = new Set(['CONNECTING', 'PLAYING', 'DECIDED']);
 const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
 // (a Rooms 2 room's creator's own version, its release's tag, as a game says it: v1.9.0, v0.1.23-alpha, a beta's
 // v0.1.23-alpha-beta1; else none. Told an older build that's given the room's code: "The host has v1.9.0-beta1")
-// (release) the build a game says it is among its version's betas (rb: its hotfix's number), and the lowest the rooms take:
-// an older build (none said, or lower) is refused a room's create, and entering one it isn't a member of already, as one
-// whose version can't play: "The host has <the latest>, you have <yours>" on its screen, the newest builds "This room
-// needs the latest version". Its Quick match, rooms as before and the rest: as ever. ROOMS2_MIN_BUILD: another lowest
-// (0: none refused)
-const R2_MIN_BUILD = 6;
-const R2_LATEST = { vf1: 'v1.9.0-beta2-hotfix6', vf2: 'v0.1.24-beta2-hotfix6', vf3: 'v0.1.23-alpha-beta2-hotfix6', vf3tb: 'v0.1.23-alpha-beta2-hotfix6' };
-function r2_build_old(env, b) {
-	const min = Number.isFinite(+(env && env.ROOMS2_MIN_BUILD)) && String(env.ROOMS2_MIN_BUILD).trim() !== '' ? +env.ROOMS2_MIN_BUILD : R2_MIN_BUILD;
+// (release) the build a game says it is among its version's betas (rb: its hotfix's number), and the lowest a room
+// takes: an older build (none said, or lower) is refused a room's create, and entering one it isn't a member of
+// already, as one whose version can't play ("The host has another version ... the newest, from the site" on its
+// screen; the newest builds "This room needs the latest version: please re-download it"). Its Quick match, rooms as
+// before and the rest: as ever. Off (0) unless set (reno, 28 Nov: on once every download is replaced, the kit's
+// min-build on): ROOMS2_MIN_BUILD for every game, ROOMS2_MIN_BUILD_VF1 / _VF2 / _VF3 for one (VF3's for Team Battle too)
+function r2_min_build(env, game) {
+	const num = (k) => { const v = env && env[k]; return v !== undefined && String(v).trim() !== '' && Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : null; };
+	const own = num('ROOMS2_MIN_BUILD_' + String(game || '').replace(/tb$/, '').toUpperCase());
+	return own !== null ? own : num('ROOMS2_MIN_BUILD') ?? 0;
+}
+function r2_build_old(env, b, game) {
+	const min = r2_min_build(env, game);
 	return min > 0 && !(Number.isInteger(b.rb) && b.rb >= min);
 }
-const r2_update = (me) => json({ error: 'version', update: true, host_version: R2_LATEST[me.game] || 'the-latest-version' }, 412);
+const r2_update = () => json({ error: 'version', update: true }, 412);   // (no version named: none the releases page shows, only "the newest")
 function r2_build(v) {
 	return typeof v === 'string' && /^v\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z][a-z0-9-]{0,39})?$/.test(v) ? v : '';
 }
@@ -1489,7 +1493,7 @@ async function room2_route(env, req, url, op) {
 		if (!b) return json({ error: 'bad' }, 400);
 		const me = who(b, req);
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
-		if (r2_build_old(env, b)) return r2_update(me);   // (an older build: no room made, told to update)
+		if (r2_build_old(env, b, me.game)) return r2_update();   // (an older build: no room made, told to update)
 		const ask = { me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), aid: await player_id(req, '#room', 3),
 			listed: b.listed === true, locked: b.listed === true && b.locked === true, room: room_name(b.room), ready_ms: r2_ready_ms(+b.ready_ms, R2.READY_MS), region: region_of(req), build: r2_build(b.build), ...(r2_rules(b.rules) ? { rules: r2_rules(b.rules) } : {}) };
 		// (Rooms 2 rooms made from one address a day (an IPv6 one by its /48), CREATES_PER_DAY (ROOMS2_CREATES_PER_DAY): each
@@ -1519,7 +1523,7 @@ async function room2_route(env, req, url, op) {
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
 		// (mid and mkey: the game's membership from before, a crash or a restart: taken back with its place if it's still a member)
 		const back = typeof b.mid === 'string' && typeof b.mkey === 'string' ? { mid: clean(b.mid, 16), mkey: clean(b.mkey, 64) } : {};
-		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), ...back, old: r2_build_old(env, b) }) });
+		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), ...back, old: r2_build_old(env, b, me.game) }) });
 	}
 	const b = await body_of(req), code = normal_code(b && b.code);
 	if (!b) return json({ error: 'bad' }, 400);
@@ -1850,7 +1854,7 @@ Object.assign(Room.prototype, {
 			if (terms(me, r.base) === null) return json({ error: 'version', host_version: r.base.version }, 412);
 			if (me.content !== r.content) return json({ error: 'rom' }, 412);
 			const was = b.mid && b.mkey ? this.v2_member(r, b) : null;
-			if (b.old === true && !was) return r2_update(me);   // (an older build new to the room: told to update; one already a member, its place kept)
+			if (b.old === true && !was) return r2_update();   // (an older build new to the room: told to update; one already a member, its place kept)
 			if (was) {   // (its membership from before taken back, its place kept: a crash or a restart within its 30 s)
 				// (at the table, back with a version its opponent can't play (another build): out, its match forfeited, as one
 				// that can't play the one who stays is (r2_take); told so, as an older build is)

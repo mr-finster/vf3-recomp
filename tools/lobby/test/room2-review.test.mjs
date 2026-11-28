@@ -344,16 +344,24 @@ thaw();
 	advance(20000); await alarm(A.code);
 	check('11c a pair that never connects: kept at 30 s, void at 50 s (the newcomer to the front, AWAY)', [at30, show(A.code), (rec(A.code).t.last || {}).why], ['CONNECTING PPP/QQQ [] s0', 'SOLO PPP/- [QQQ*] s0', 'connect']);
 }
-{   // (release, item 3) an older build (no rb, or under the lowest) refused a room: create, and entering as a new member;
-	// one already a member gathering its link again (its mid and mkey) kept
+{   // (release, item 3; 6b: off unless set) an older build (no rb, or under the lowest) refused a room when the lowest is
+	// set: create, and entering as a new member; one already a member gathering its link again (its mid and mkey) kept
+	const off = await call('POST', '/v2/room/create', me('OFF', { rb: undefined }), next_ip());
+	env.ROOMS2_MIN_BUILD = '6';
 	const old = await call('POST', '/v2/room/create', me('OLD', { rb: undefined }), next_ip());
 	const low = await call('POST', '/v2/room/create', me('LOW', { rb: 5 }), next_ip());
-	check('release 3 create: no rb, rb 5: 412 version, told to update, the latest named', [old.status, old.body.error, old.body.update, old.body.host_version, low.status],
-		[412, 'version', true, 'v0.1.23-alpha-beta2-hotfix6', 412]);
+	check('release 3 off by default (an older build makes a room); set to 6: no rb, rb 5: 412 version, told to update, no version named',
+		[off.status, old.status, old.body.error, old.body.update, old.body.host_version, low.status], [200, 412, 'version', true, undefined, 412]);
 	const A = await create('NEWB'), B = await enter(A.code, 'MEMB');
 	const e = await call('POST', '/v2/room/enter', { ...me('OLDE', { rb: undefined }), code: A.code }, next_ip());
 	const back = await call('POST', '/v2/room/enter', { ...me('MEMB', { rb: undefined }), code: A.code, mid: B.mid, mkey: B.mkey }, B.ip);
 	check('release 3 enter: an older new member refused, an existing member back with its mid kept', [e.status, e.body.error, e.body.update, back.status], [412, 'version', true, 200]);
+	env.ROOMS2_MIN_BUILD_VF3 = '0';
+	const own = await call('POST', '/v2/room/create', me('OWN', { rb: undefined }), next_ip());
+	env.ROOMS2_MIN_BUILD_VF3 = '7';
+	const six = await call('POST', '/v2/room/create', me('SIX'), next_ip());
+	check("release 3 a game's own lowest over the shared one: VF3 0 makes a room, VF3 7 refuses rb 6", [own.status, six.status], [200, 412]);
+	delete env.ROOMS2_MIN_BUILD; delete env.ROOMS2_MIN_BUILD_VF3;
 }
 {   // (release, item 4) hc: false while the holder's game isn't connecting yet, true once it says so (its ending over)
 	const A = await create('HHH'), B = await enter(A.code, 'CCC');

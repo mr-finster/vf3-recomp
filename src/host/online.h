@@ -245,7 +245,8 @@ public:
 	bool watching() const { return ph == Phase::watching; }
 	bool watching_quick() const { return watching() && watch_quick; }   // (a Quick match's: no room to play next in)
 	bool watch_showing() const { return watching() && watch_shown; }   // (its picture up: caught up)
-	bool watch_has_match() const { return watching() && spec != nullptr; }   // (a match being caught up with, or shown: not still looking for one)
+	bool watch_has_match() const { return watching() && spec != nullptr; }
+	bool watch_still(double ms) const { return watching() && watch_shown && spec && now - watch_frame_at > ms; }   // (6b: its picture shown, no new frame this long)   // (a match being caught up with, or shown: not still looking for one)
 	std::string watch_status() const;   // (watching: how it's going, in words)
 	bool watch_between() const { return watching() && watch_ended(); }   // (the match watched is over: waiting for their next one)
 	int watch_progress() const;         // (catching up: 0-100)
@@ -454,6 +455,7 @@ private:
 	double watch_frame_at = 0;
 	uint32_t watch_catch_frame = 0;     // (release: a room's watch's frame caught up, and when it last moved: none for WATCH_GIVE_UP_MS, let go)
 	double watch_catch_at = 0;
+	bool dsp_near = false;              // (release 6b: this catch-up within 600 frames of the live point once: the DSP on from then)
 	static constexpr double WATCH_GIVE_UP_MS = 30000;
 	double catch_t0 = 0;                // (hotfix 5: a catch-up's start, its first frame, the passes the sound held it)
 	uint32_t catch_from = 0;
@@ -623,4 +625,5 @@ std::string clean_room(const std::string &s);
 std::string clean_code(const std::string &s);
 
 extern int test_create_extra;   // (menutest: made-up rule rows more on Create room's form)
+extern bool room2_start_on_leave;   // (6b: the room's page opened by itself, alone at the table: LEAVE ROOM selected, not READY)
 } // namespace online_menu

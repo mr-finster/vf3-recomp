@@ -170,6 +170,7 @@ public:
 	// (and how many of them the sound board has still to run: a watcher catching up waits for it past UNHEARD_AHEAD
 	// (Online::step), so its board is a from-the-start watcher's when the picture's up; 0 none waiting)
 	std::function<size_t()> midi_unheard_waiting;
+	std::function<void(bool)> dsp_skip;   // (6b: a catch-up far from the live point: the sound board's DSP skipped, the host's scsp)
 	static constexpr size_t UNHEARD_AHEAD = 120;
 
 	bool begin(const std::vector<uint8_t> &blob) override;

@@ -39,6 +39,7 @@ constexpr double WS_POLL_MS = 45000;     // (an open socket the lobby's said not
 constexpr double WS_DEAD_MS = 2 * WS_POLL_MS;   // (nothing on it this long, the poll's answer neither: dead, closed, polling meanwhile)
 constexpr double CONNECT_GIVEUP_MS = 30000;
 constexpr double WIN_SEQUENCE_MS = 25000;
+constexpr double HOLDER_WAIT_MS = 8000;   // (6b: a challenger's seat waits for the holder's "connecting" this long at most)
 constexpr bool AUTO_AWAY = false;   // (reno, 26 Nov: no AWAY but the player's own (the menu's SKIP THIS TURN))   // (the arcade's end after a decision: the KO, the replay, the win poses, ~8-12 s)   // (a seated session not going while the match is on: disconnect told then)
 constexpr double PLAYON_AWAY_MS = 20000;   // (a play-on's loser: their rematch's Start not pressed in this long, AWAY)
 constexpr double BANNER_MS = 4000;       // (a moment's banner over the game)
@@ -880,7 +881,7 @@ void Online::room2_regather()
 // (release, reno: "let the replay play a bit longer") a challenger seated from the line waits to start its session till
 // the holder's game says it's connecting (its arcade ending over: the lobby's hc), 25 s at most: what it was watching runs
 // on meanwhile (the match's end, its replay), never the versus screen over it the whole ending. A lobby without hc, the
-// holder's own seat, one staying at the table, or a seat seen 25 s: no wait
+// holder's own seat, one staying at the table, or a seat seen HOLDER_WAIT_MS (6b: 8 s, not the ending's 25): no wait
 bool Online::room2_wait_holder()
 {
 	RoomMember &m = *r2;
@@ -888,9 +889,9 @@ bool Online::room2_wait_holder()
 	if (m.wait_token != m.seat.token) {
 		m.wait_token = m.seat.token;
 		m.wait_since = now;
-		log("Rooms 2: seated; the holder's game not connecting yet (its ending): this one waits for it, 25 s at most");
+		log("Rooms 2: seated; the holder's game not connecting yet (its ending): this one waits for it, " + std::to_string(int(HOLDER_WAIT_MS / 1000)) + " s at most");
 	}
-	return now - m.wait_since < WIN_SEQUENCE_MS;
+	return now - m.wait_since < HOLDER_WAIT_MS;
 }
 
 // What to do now, by the lobby's last word and what's on

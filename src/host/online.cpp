@@ -1255,6 +1255,7 @@ void Online::watch_poll()
 		snap_old = -1;
 		watch_shown = false;
 		watch_gone = false;
+		dsp_near = false;
 		watch_got = 0;
 		watch_got_at = spec_at = now;
 		over_at = 0;
@@ -1297,6 +1298,7 @@ void Online::watch_poll()
 		}
 	}
 	if (!spec) {
+		if (adapter.dsp_skip) adapter.dsp_skip(false);   // (no catch-up: the DSP as ever)
 		if (!r2 && now - watch_since > 120000) watch_failed(tr::line(tr::WATCH_NONE_STARTED, { { "code", watch_code() } }));
 		return;
 	}
@@ -2169,6 +2171,7 @@ void Online::stop()
 // match's end said already, ended(); quit_reason: the session's quit's, QUIT_NEXT_IN_LINE when a room's seat changes)
 void Online::stop_activity(bool said, uint8_t quit_reason)
 {
+	if (adapter.dsp_skip) adapter.dsp_skip(false);   // (a watch's catch-up over, whatever comes next)
 	listed_as.clear();
 	if (room && ph != Phase::playing && st == Step::connecting) log_line("stopped while connecting: " + room->report(mask));
 	if (rooms && st == Step::searching && !ticket.empty()) {   // (out of the queue: no one's matched with a game gone)
@@ -2505,6 +2508,18 @@ bool Online::step(uint16_t input)
 			while (adapter.midi_unheard_waiting() > ahead && std::chrono::steady_clock::now() < until) std::this_thread::sleep_for(std::chrono::microseconds(500));
 			if (adapter.midi_unheard_waiting() > ahead) { catch_sound_held++; return false; }
 		}
+		// (release 6b, reno: the catch-up faster: the sound board's DSP skipped while the frames run unseen are more than 600
+		// (and the sound's lag) from the live point; from there on it runs, so the sound at the live point is the same, sample
+		// for sample, as a from-the-start watcher's (tools/vf3watchsound's check). Once near, kept on for this match)
+		{
+			const double ahead = double(vf3net::Adapter::UNHEARD_AHEAD);
+			bool skip = false;
+			if (catching && !watch_shown) {
+				if (spec->total() > 0 && double(spec->total()) <= double(spec->frame()) + 600 + ahead) dsp_near = true;
+				skip = !dsp_near && double(spec->total()) > double(spec->frame()) + 600 + ahead;
+			}
+			if (adapter.dsp_skip) adapter.dsp_skip(skip);
+		}
 		// (hotfix 5: how long a catch-up takes, logged once it's live)
 		if (!watch_shown && !catch_t0) { catch_t0 = now; catch_from = spec->frame(); catch_sound_held = 0; }
 		const int ran = spec->tick(&shown, catching ? 40.0 : 10.0);
@@ -2569,7 +2584,12 @@ bool Online::step(uint16_t input)
 	// before the deciding KO and at the select; the two playing on (nobody READY), a rematch as ever
 	// (from the KO till the session ends: the lobby's PLAYING, then DECIDED once the other game's report is in (its own may
 	// be later: on a slow link the gap was seconds, and a mashed Start in it gave the rematch's select), then READY)
-	const bool r2_ko_hold = r2_play && r2_beaten && (r2->next_ready() || room2_moving_on() || r2->phase == "READY") && (r2->phase == "PLAYING" || r2->phase == "DECIDED" || r2->phase == "READY") &&
+	// (6b, the gate's VF2 loser_mashes: the lobby already seating the next pair (CONNECTING, this player back in the line)
+	// while this session still plays the winner's ending: the loser's Start held then too, never a rematch the arcade
+	// starts with both in after the lobby moved on)
+	const bool r2_moved_on = r2->pos != 0 || r2->phase == "CONNECTING";
+	const bool r2_ko_hold = r2_play && r2_beaten && (r2->next_ready() || room2_moving_on() || r2->phase == "READY" || r2_moved_on) &&
+	                        (r2->phase == "PLAYING" || r2->phase == "DECIDED" || r2->phase == "READY" || r2->phase == "CONNECTING") &&
 	                        !vf3net::in_select(board);
 	// (a game without the room's socket (refused, a proxy) hears the lobby only when it asks, every 4 s at the table: someone
 	// READY just before the KO isn't known yet. So the beaten player's Start, from the deciding KO but at the select,
@@ -2914,6 +2934,7 @@ namespace online_menu {
 
 // (Create room's rules list: this many rows at most shown, each this high (screen.rcss .crow); more scroll in its box)
 constexpr int CREATE_RULES_SHOWN = 6, CREATE_ROW_DP = 44;
+bool room2_start_on_leave = false;
 int test_create_extra = 0;   // (menutest: this many made-up rule rows more on Create room's form, its list past its column)
 
 namespace {
@@ -3480,7 +3501,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 // ---- a Rooms 2 room's own page (online_room.h): the table, the line in order, this player's place; watch or not,
 // leave the line (still watching), leave the room; the creator's settings ----
 
-// The creator's: listed or not, the ready check's time, closing the room
+// The creator's: listed or not, the room's rules, closing the room
 menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<void()> changed)
 {
 	menu_page p{ tr::ROOM2_SETTINGS, "", {} };
@@ -3494,7 +3515,7 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		[&o] { return std::string(o.room2() && o.room2()->listed ? tr::ON : tr::OFF); },
 		[&o, put](int) { if (RoomMember *m = const_cast<RoomMember *>(o.room2())) { m->listed = !m->listed; put(); } } });
 	// (the room's rules as the lobby has them (as made till its first word; a lobby without them: this player's saved
-	// ones); each change the room's with that one changed, to the lobby at once (sent again if it fails). Random and custom fighters not shown till Customize comes: nothing plays it yet)
+	// ones); each change the room's with that one changed, to the lobby at once (sent again if it fails; one it refuses, or given up: the lobby's own shown again, online_room.cpp). Random and custom fighters not shown till Customize comes: nothing plays it yet)
 	struct ruled { bool side, dural, stage; int max; bool change; };
 	auto now = [&o, &s] {
 		const RoomMember *m = o.room2();
@@ -3560,7 +3581,7 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 		} }, "r2.copy");
 	if (owner) settings = add({ tr::BUTTON_ROOM_SETTINGS, "", {}, {}, [&o, &s, &menu, changed] { menu.push(room2_settings_page(o, s, menu, changed)); } }, "r2.settings");
 	const int leave = add({ tr::BUTTON_LEAVE_ROOM, "", {}, {}, [&o, redo] { o.room2_leave(false); redo(); } }, "r2.leave");
-	p.start = ready >= 0 ? ready : join >= 0 ? join : leave;
+	p.start = room2_start_on_leave ? leave : ready >= 0 ? ready : join >= 0 ? join : leave;
 	p.on_event = [&menu](const SDL_Event &e) { return closes(menu, e); };
 	p.own_note = true;   // (a note while it's open: in the line's column, where its help is, not over the page)
 	p.by_height = true;  // (the line as long as the window's height holds: made again for a taller or shorter one)

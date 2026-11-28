@@ -158,6 +158,7 @@
 #include "version.h"      // VF3_VERSION, VF3_DATE (made by the Makefile from git)
 #include "update_check.h"
 #include "online.h"
+#include "../sound/scsp.h"   // (g_scsp_dsp_skip)
 #include "present_rate.h"
 #include "links.h"
 #include "text.h"
@@ -4764,6 +4765,7 @@ int main(int argc, char **argv)
 	online.adapter.midi_out = [&](const std::vector<uint8_t> &b) { late_midi.insert(late_midi.end(), b.begin(), b.end()); };
 	online.adapter.midi_unheard = [&](const std::vector<uint8_t> &b) { game.put_unheard(b); };   // (a watcher's frames caught up: Game::unheard)
 	online.adapter.midi_unheard_waiting = [&] { return game.unheard_waiting(); };
+	online.adapter.dsp_skip = [](bool on) { g_scsp_dsp_skip.store(on, std::memory_order_relaxed); };   // (6b: online.cpp's catch-up)
 	bool match_on = false;
 	const bool room2_spam = getenv("VF3_ROOM2_SPAM_START") != nullptr;   // (tests: Start pressed over and over in a Rooms 2 room, whatever's on)
 	bool room2_shot = false;   // (VF3_ROOM2_SHOT: the window, the ready check's banner on it)
@@ -4872,8 +4874,7 @@ int main(int argc, char **argv)
 				menu.toast(n.text.str(), 8);
 				fprintf(stderr, "online: %s\n", Online::log_masked(n.text.en()).c_str());
 				menu.hide_versus();
-				if (menu.ready()) {
-					if (menu.is_open()) menu.close();
+				if (menu.ready() && !menu.is_open()) {   // (6b: a page the player has open (settings, a key being set) left as it is: the toast says it)
 					menu.open(main_page());
 					menu.select_row(online_row());
 					menu.push(online_page());
@@ -4934,43 +4935,49 @@ int main(int argc, char **argv)
 		game.hud_room2 = match_on && online.in_room2();
 		if (online.in_room2()) { if (match_on && !online.playing()) end_seat(); }   // (a room's seat or watched match over: still in the room)
 		else if ((match_on && !online.playing()) || (nvram_away && !online.playing() && !online.starting())) end_match();   // (ended, left, or never got going)
-		{   // (release, items 5 and 7) in a room, nothing of it on here (no seat starting or on, nothing watched): never a still
-			// picture that looks stuck (P1 keeps the board still in a room). After a match of the room here, its page after a
-			// moment ("Waiting for a challenger" alone at the table, the line, WATCH, Leave room); the menu closed (or never
-			// opened: a room just made over the player's own game), the room's own screen over the board: the two at the
-			// table, or this player waiting for a challenger, the room's code, Esc for its page (the menu, Online). Opened
-			// here and the room's match back on (watched, seated): closed again
+		{   // (release, items 5 and 7; 6b) in a room, nothing of it on here (no seat starting or on, nothing watched): never a
+			// still picture that looks stuck (P1 keeps the board still in a room). Alone at the table after a match here: the
+			// room's page after a moment ("Waiting for a challenger"), LEAVE ROOM selected (never READY: a mashing player's A
+			// would turn it off); never between YOU LOST and the next versus (R-50), nor while a watch is coming. The menu
+			// closed (or never opened: a room just made over the player's own game), the room's own screen over the board:
+			// this player waiting for a challenger, the two at the table, or "Your turn" connecting (a challenger seated,
+			// waiting for the holder's game, room2_wait_holder); the room's code, Esc for its page (once a spell: then the
+			// menu as ever, Settings and Controls a press away). Opened here and the room's match back on: closed again
 			static uint64_t idle_since = 0;
-			static bool idle_paged = false, idle_opened = false, idle_menu_was = false;
+			static bool idle_paged = false, idle_opened = false, idle_menu_was = false, idle_pushed = false;
 			const RoomMember *im = online.room2();
 			const bool idle = online.in_room2() && online.phase() == Online::Phase::off && im && im->have_state;
+			const bool alone = idle && im->pos == 0 && (im->has_a != im->has_b);   // (at the table, nobody to play)
 			if (!idle) {
 				if (idle_opened && menu.is_open() && menu.depth() <= 2 && menu.top_name() == tr::P_ONLINE.c_str() && !menu.capturing() &&
 				    (online.watching() || online.starting() || online.playing())) menu.close();
 				idle_since = 0;
-				idle_paged = idle_opened = false;
+				idle_paged = idle_opened = idle_pushed = false;
 			} else {
 				if (!idle_since) idle_since = SDL_GetTicks();
-				if (!idle_paged && nvram_away && SDL_GetTicks() - idle_since > 3000 && menu.ready()) {
+				if (!idle_paged && alone && nvram_away && SDL_GetTicks() - idle_since > 3000 && menu.ready()) {
 					idle_paged = true;
 					if (!menu.is_open()) {
-						idle_opened = true;
-						fprintf(stderr, "online: Rooms 2: nothing of the room on here: its page\n");
+						idle_opened = idle_pushed = true;
+						fprintf(stderr, "online: Rooms 2: alone at the table: the room's page\n");
 						menu.open(main_page());
 						menu.select_row(online_row());
+						online_menu::room2_start_on_leave = true;   // (LEAVE ROOM selected, not READY)
 						menu.push(online_page());
+						online_menu::room2_start_on_leave = false;
 					}
-				} else if (menu.is_open() && !idle_menu_was && menu.depth() == 1 && !menu.capturing() && menu.ready()) {
-					menu.select_row(online_row());   // (Esc: the room's page at once, the menu under it)
+				} else if (menu.is_open() && !idle_menu_was && !idle_pushed && menu.depth() == 1 && !menu.capturing() && menu.ready()) {
+					idle_pushed = true;   // (Esc: the room's page at once, the menu under it; once a spell)
+					menu.select_row(online_row());
 					menu.push(online_page());
 				}
 				if (!menu.is_open()) {
-					const bool two = im->has_a && im->has_b, mine = im->pos == 0;
-					const std::string left = im->has_a ? im->a.name : im->has_b ? im->b.name : std::string(), right = two ? (im->has_b ? im->b.name : std::string()) : std::string("?");
+					const bool two = im->has_a && im->has_b, seated = two && im->pos == 0;
+					const std::string left = im->has_a ? im->a.name : std::string("?"), right = im->has_b ? im->b.name : std::string("?");
 					menu.show_versus({ tr::VS_PLAYER_1, left, tr::VS_PLAYER_2, right,
-					                   two ? (mine ? std::string(tr::ROOM2_CHIP_YOUR_TURN) : std::string()) : std::string(tr::ROOM2_WAITING),
+					                   seated ? std::string(tr::ROOM2_CHIP_YOUR_TURN) + " \xC2\xB7 " + std::string(tr::ST_CONNECTING_OPPONENT) : two ? std::string() : std::string(tr::ROOM2_WAITING),
 					                   tr::fill(tr::ROOM2_CODE, { { "code", online.room_code() } }) + "  \xC2\xB7  " + std::string(tr::ROOM2_IDLE_HINT), false,
-					                   two || im->has_a ? (im->has_a ? im->a.country : im->b.country) : std::string(), two ? im->b.country : std::string() }, 1.0);
+					                   im->has_a ? im->a.country : std::string(), im->has_b ? im->b.country : std::string() }, 1.0);
 				}
 			}
 			idle_menu_was = menu.is_open();
@@ -5028,9 +5035,11 @@ int main(int argc, char **argv)
 		// notice's card come and gone between the room's matches: one versus screen from the seat to the fight)
 		const bool r2_next_vs = r2m && online.in_room2() && r2m->has_a && r2m->has_b && (r2m->phase == "CONNECTING" || r2m->phase == "PLAYING") &&
 		                        !interrupted && (online.starting() || (online.waiting() && r2m->in_seat) || online.watch_between() ||
-		                                         (online.watching() && !online.watch_showing()));
+		                                         (online.watching() && !online.watch_showing()) ||
+		                                         (online.watching() && r2m->phase == "CONNECTING" && online.watch_still(700)));
 		// (release: a watched match shown runs on while the next pair connects, its ending and replay seen (reno: "let the
-		// replay play a bit longer"); one over or stuck is let go, online.cpp's watch_poll, the versus screen then)
+		// replay play a bit longer"); 6b: its frames stopped (side a's stream ends at the loser's out), the versus screen over
+		// it at once, hotfix 4's cover, never a still picture till the 6 s let-go)
 		static uint64_t r2_vs_since = 0;   // (its line says how it's going only after a moment: a quick start never shows "catching up")
 		if (!r2_next_vs) r2_vs_since = 0;
 		else if (!r2_vs_since) r2_vs_since = SDL_GetTicks();
