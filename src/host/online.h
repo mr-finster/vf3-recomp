@@ -625,5 +625,5 @@ std::string clean_room(const std::string &s);
 std::string clean_code(const std::string &s);
 
 extern int test_create_extra;   // (menutest: made-up rule rows more on Create room's form)
-extern bool room2_start_on_leave;   // (6b: the room's page opened by itself, alone at the table: LEAVE ROOM selected, not READY)
+extern bool room2_start_on_leave;   // (6b/6c: the room's page opened by itself: WATCH selected (a match on), else LEAVE ROOM; never READY)
 } // namespace online_menu
