@@ -336,13 +336,13 @@ thaw();
 	advance(26000); await alarm(A.code);
 	check('8 held, neither started in 25 s: void as a new pair (the newcomer to the front, AWAY)', [show(A.code), (rec(A.code) && rec(A.code).t.last || {}).why], ['SOLO AAA/- [BBB*] s0', 'connect']);
 }
-{   // (round 11c) a new pair that truly can't connect: still seated at 30 s (the holder's ending allowed for), void at 50 s
-	// (hotfix 4: 25 s and the ending's 25, when the holder never says connecting)
+{   // (round 11c) a new pair that truly can't connect: still seated at 30 s (the holder's ending allowed for), void at 85 s
+	// (hotfix 4: 25 s and the ending's, 60 since 6d, when the holder never says connecting)
 	const A = await create('PPP'), B = await enter(A.code, 'QQQ');
 	advance(31000); await alarm(A.code);
 	const at30 = show(A.code);
-	advance(20000); await alarm(A.code);
-	check('11c a pair that never connects: kept at 30 s, void at 50 s (the newcomer to the front, AWAY)', [at30, show(A.code), (rec(A.code).t.last || {}).why], ['CONNECTING PPP/QQQ [] s0', 'SOLO PPP/- [QQQ*] s0', 'connect']);
+	advance(55000); await alarm(A.code);
+	check('11c a pair that never connects: kept at 30 s, void at 85 s (6d: the ending 60 s) (the newcomer to the front, AWAY)', [at30, show(A.code), (rec(A.code).t.last || {}).why], ['CONNECTING PPP/QQQ [] s0', 'SOLO PPP/- [QQQ*] s0', 'connect']);
 }
 {   // (release, item 3; 6b: off unless set) an older build (no rb, or under the lowest) refused a room when the lowest is
 	// set: create, and entering as a new member; one already a member gathering its link again (its mid and mkey) kept
@@ -463,7 +463,7 @@ const last = (code) => JSON.stringify(rec(code).t.last);
 	advance(3100); await alarm(A.code);
 	const seated = show(A.code);
 	await act(G, 'started');   // (said, never connected)
-	advance(55500); await alarm(A.code);
+	advance(85500); await alarm(A.code);
 	check('F1 a challenger says started alone: it goes back to the front, the holder keeps the table and its streak', [seated, show(A.code), rec(A.code).t.last.why], ['CONNECTING AAA/GRF [BBB] s2', 'CONNECTING AAA/BBB [GRF*] s2', 'connect']);
 }
 {   // F1: a challenger's started alone isn't counted against the holder (its 3 in a row)
@@ -809,7 +809,7 @@ const raw_act = (m, op, extra = {}) => raw('POST', '/v2/room/' + op, { code: m.c
 	await act(A, 'started');
 	const before = Bm.state.seq;
 	hold_arm(true);
-	advance(56000);
+	advance(56000); rec(A.code).t.deadline = Date.now() - 1;   // (6d: past the pair's connect deadline, 85 s now, its members still heard)
 	const t0 = real_now();
 	await obj(A.code).alarm();
 	const took = real_now() - t0;
@@ -827,7 +827,7 @@ const raw_act = (m, op, extra = {}) => raw('POST', '/v2/room/' + op, { code: m.c
 	const X = await create('XXX'), Y = await enter(X.code, 'YYY'), Z = await enter(X.code, 'ZZZ');
 	await act(X, 'started');
 	hold_arm(true);
-	advance(56000);
+	advance(56000); rec(X.code).t.deadline = Date.now() - 1;   // (6d: past the pair's connect deadline, 85 s now, its members still heard)
 	await obj(X.code).alarm();
 	hold_arm(false);   // (only that one held)
 	await new Promise((ok) => setTimeout(ok, 5500)); await settle();

@@ -974,7 +974,7 @@ const R2 = {
 	MEMBERS_MAX: 34,          // (the table's two and a line of QUEUE_MAX)
 	PER_ADDRESS: 8,           // (members of one room from one address, an IPv6 one by its /64: a LAN party's, not a script's line)
 	CONNECT_MS: 25000,        // (a new pair's both "started" within this from the holder's "connecting" (its arcade ending over), hotfix 4)
-	ENDING_MS: 25000,         // (and the holder's ending, 25 s at most, before it: a holder that never says connecting, an older game's)
+	ENDING_MS: 60000,         // (and the holder's ending before it, 55 s at most (6d: 25 s of the game's frames, a slow machine's longer): a holder that never says connecting, an older game's)
 	DECIDE_MS: 25000,         // (the other result within this of the first: a game says its own again 3 s, 9 and 21 s after the first time
 	                          // till it's taken, so one lost on the way still counts; under GONE_MS, so a decided match is settled by its
 	                          // report before a game that closed as it was decided is let go)
