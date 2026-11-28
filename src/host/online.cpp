@@ -2687,7 +2687,14 @@ bool Online::step(uint16_t input)
 			sel_phase = 2;
 			sel_ends++;
 			const int got = sel_fighter(me);
-			if (sel_playing) log_line(got == sel_keep.fighter ? "Rooms 2: the winner's fighter kept: " + std::to_string(got)
+			// (6e: the fighter byte is the outfit itself, whichever side (13 on: the second outfit; player 1 by Start held,
+			// player 2 without), so a holder moved from player 2 to player 1 keeps it by Start held, and does (the harness's
+			// lock_side). But two on one fighter never wear one outfit: the ROM won't confirm a pick of the outfit the other
+			// player's on (their cursor resting there counts: player 2's starts on column 5), and once they've picked it, gives
+			// the other. The fighter kept then, the outfit the game's, as VF2 says it: the gate's "NOT kept: 3, not 16", a
+			// challenger on 16 already)
+			const bool mirror = got >= 0 && got < 26 && sel_keep.fighter >= 0 && got != sel_keep.fighter && got % 13 == sel_keep.fighter % 13 && sel_fighter(me ^ 1) == sel_keep.fighter;
+			if (sel_playing) log_line(got == sel_keep.fighter || mirror ? "Rooms 2: the winner's fighter kept: " + std::to_string(got) + (mirror ? " (the outfit the game's: the opponent has " + std::to_string(sel_keep.fighter) + ", the same fighter)" : "")
 			                                                    : "Rooms 2: the winner's fighter NOT kept: " + std::to_string(got) + ", not " + std::to_string(sel_keep.fighter));
 			if (sel_recording && sel_now.col >= 0) {
 				sel_now.fighter = got;
