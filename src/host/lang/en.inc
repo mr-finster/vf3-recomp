@@ -385,7 +385,7 @@ T(ROOM2_RULE_CHANGE, "Winner may change character")   // (Room settings: a rule 
 T(ROOM2_RULE_CHANGE_HELP, "On: the winner picks again at each new challenger's select. Off: the winner keeps the fighter they won with, as in the arcade. It applies from the next new challenger on; a rematch between the same two plays as in the arcade.")
 T(ROOM2_RULES_OWNER_ONLY, "Only the room's creator can change its rules.")
 T(ROOM2_WATCH_FAILED, "Couldn't load the match.")
-T(ROOM2_NEEDS_UPDATE, "This room needs the latest version — please update.")
+T(ROOM2_NEEDS_UPDATE, "This room needs the latest version: please re-download it.")
 T(ROOM2_IDLE_HINT, "Esc: the room's page")
 T(ROOM2_RULE_DURAL, "Dural")
 T(ROOM2_RULE_DURAL_HELP, "Off: Dural isn't on the select in this room's matches, whoever has her on.")

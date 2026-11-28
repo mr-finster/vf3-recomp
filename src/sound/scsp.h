@@ -9,6 +9,9 @@
 // for the MIDI link the Model 2 main board talks to the sound board through.
 #pragma once
 #include "scspdsp.h"
+#include <atomic>
+// (a watcher catching up unheard, far from the live point: the DSP skipped, scsp.cpp; set by online.cpp only)
+extern std::atomic<bool> g_scsp_dsp_skip;
 #include <cmath>
 #include <cstdlib>
 #include <functional>

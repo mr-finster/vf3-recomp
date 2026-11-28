@@ -34,6 +34,10 @@
 
 // TODO : Envelope/LFO times are based on 44100Hz case?
 #include "scsp.h"
+#include <algorithm>
+#include <atomic>
+#include <iterator>
+std::atomic<bool> g_scsp_dsp_skip{ false };   // (scsp.h)
 
 #define COMBINE_DATA(varptr) (*(varptr) = (*(varptr) & ~mem_mask) | (data & mem_mask))
 
@@ -1297,7 +1301,12 @@ void scsp_device::DoMasterSamples(int samples)
 #endif
 		}
 
-		m_DSP.Step();
+		// (a late watcher's catch-up, unheard and far from the live point: the DSP (the reverb) not run, its counter
+		// kept going and its outputs cleared, as the prototype measured: the DSP on again for the last 600 frames
+		// (online.cpp), the sound at the live point the same, sample for sample, as from the start's. The rest of the
+		// board as ever)
+		if (!g_scsp_dsp_skip.load(std::memory_order_relaxed)) m_DSP.Step();
+		else if (!m_DSP.Stopped) { std::fill(std::begin(m_DSP.EFREG), std::end(m_DSP.EFREG), 0); --m_DSP.DEC; std::fill(std::begin(m_DSP.MIXS), std::end(m_DSP.MIXS), 0); }
 
 		if (m_group_gains) {   // the effects' leveller: its gain for the next sample
 			const float l = float(fxl >> 2) / 32768, r = float(fxr >> 2) / 32768;
