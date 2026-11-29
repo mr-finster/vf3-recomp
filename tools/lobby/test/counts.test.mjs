@@ -85,7 +85,9 @@ const host = async (p, extra = {}) => ({ ...(await call('POST', '/v1/host', { ..
 const join = (code, p, extra = {}) => call('POST', '/v1/join', { ...p, code, ...extra }, p.from);
 
 // ---- the mix ----
-const truth = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0 }, watching = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0 }, listed = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0 };
+// (VF4's five sets: counted as games of their own, none of them here (test/vf4.test.mjs has them): 0 each)
+const VF4 = { vf4: 0, vf4cart: 0, vf4evo: 0, vf4evoct: 0, vf4tuned: 0 };
+const truth = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0, ...VF4 }, watching = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0, ...VF4 }, listed = { vf1: 0, vf2: 0, vf3: 0, vf3tb: 0 };
 const keep = [];   // (rooms whose hosts go on saying they're there, and the lines' players asking again)
 // VF3 (Revision D): 2 new builds and an older one searching
 for (const p of [vf3('SEEK1'), vf3('SEEK2', { pool: V3 }), vf3_old('OLDSEEK')]) { await searching(p); truth.vf3++; }
@@ -152,7 +154,8 @@ check('the mix: the rooms list, by game (the Online page\'s tabs)', { vf1: rooms
 // ---- the games' "N online" by Quick match (POST /v1/random/count): the game's players, as the Online page has them ----
 // (asked as each game's builds ask: a new build and an older one of each; VF3 and Team Battle each their own)
 const askers = { vf1: [vf1('ASK1'), vf1('ASK16', { watchable: true, pool: '', accepts: [] })], vf2: [vf2('ASK2'), vf2_old('ASK2OLD')],
-	vf3: [vf3('ASK3'), vf3_old('ASK3OLD')], vf3tb: [tb('ASKTB'), tb('ASKTBOLD', { version: 'v0.1.7-online-preview', pool: undefined, accepts: undefined })] };
+	vf3: [vf3('ASK3'), vf3_old('ASK3OLD')], vf3tb: [tb('ASKTB'), tb('ASKTBOLD', { version: 'v0.1.7-online-preview', pool: undefined, accepts: undefined })],
+	...Object.fromEntries(Object.keys(VF4).map((g) => [g, [{ game: g, version: 'vf4-online-9', content: C, name: 'ASK4', cands: ['203.0.113.7:7700'], relay: '', from: addr() }, { game: g, version: 'vf4-online-6', content: C, name: 'ASK4OLD', cands: ['203.0.113.7:7700'], relay: '', from: addr() }]])) };
 const random_count = async (p) => { const r = await call('POST', '/v1/random/count', p, p.from); return [r.status, r.body]; };
 const shape = ([status, b]) => status === 200 && b && Object.keys(b).join() === 'players' && Number.isInteger(b.players) && b.players >= 0;
 {
@@ -197,14 +200,14 @@ for (let s = 5; s <= 12 * 60; s += 5) {
 	}
 }
 d = await online();
-check('12 minutes on: only the rooms that stay (host, the one playing, the line); everyone else gone', total(d), { vf1: 3, vf2: 0, vf3: 7, vf3tb: 0 });
+check('12 minutes on: only the rooms that stay (host, the one playing, the line); everyone else gone', total(d), { vf1: 3, vf2: 0, vf3: 7, vf3tb: 0, ...VF4 });
 // their lines leave (stop asking): gone from the count within a minute and a half, the rooms' players still there
 for (let s = 0; s < 90; s += 15) { advance(15000); for (const { h } of keep) await call('POST', '/v1/hold', { code: h.code, key: h.key }, h.from); }
 d = await online();
-check('the lines gone quiet: no longer counted', [total(d), d.games.vf3.queued], [{ vf1: 2, vf2: 0, vf3: 4, vf3tb: 0 }, 0]);
+check('the lines gone quiet: no longer counted', [total(d), d.games.vf3.queued], [{ vf1: 2, vf2: 0, vf3: 4, vf3tb: 0, ...VF4 }, 0]);
 // and everyone gone without a word: nothing left after the longest any of it is kept
 advance(11 * 60000);
 d = await online();
-check('everyone gone: 0 everywhere, no watchers', [total(d), Object.values(d.games).map((c) => c.watching)], [{ vf1: 0, vf2: 0, vf3: 0, vf3tb: 0 }, [0, 0, 0, 0]]);
+check('everyone gone: 0 everywhere, no watchers', [total(d), Object.values(d.games).map((c) => c.watching)], [{ vf1: 0, vf2: 0, vf3: 0, vf3tb: 0, ...VF4 }, [0, 0, 0, 0, 0, 0, 0, 0, 0]]);
 console.log(fails ? fails + ' FAILED' : 'all passed');
 process.exit(fails ? 1 : 0);

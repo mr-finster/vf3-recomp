@@ -11,7 +11,8 @@ files.push('room2-beta2.test.mjs');   // (Rooms beta2: the room's rules, the nam
 files.push('room2-pair.test.mjs');   // (6h: the same two whose session never starts, not seated together again and again)
 const quiet = process.argv.includes('--quiet');   // (only the failures and the summary)
 const failed = [];
-files.push('snap.test.mjs');   // (watching's snapshots: their own line, so the list above can grow apart)
+files.push('snap.test.mjs');
+files.push('vf4.test.mjs');   // (VF4 Recomp's five sets: each meets only its own, counted under its own key)   // (watching's snapshots: their own line, so the list above can grow apart)
 for (const f of files) {
 	const code = await new Promise((done) => {
 		const p = spawn(process.execPath, [fileURLToPath(new URL('./' + f, import.meta.url)), lobby], { stdio: ['ignore', 'pipe', 'pipe'] });

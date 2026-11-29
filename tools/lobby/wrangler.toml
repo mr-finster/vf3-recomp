@@ -1,4 +1,4 @@
-# The lobby for VF1, VF2 and VF3 Recomp's online play (tools/lobby/README.md: setting it up)
+# The lobby for VF1, VF2, VF3 and VF4 Recomp's online play (tools/lobby/README.md: setting it up)
 name = "vf-lobby"
 main = "src/index.js"
 compatibility_date = "2026-10-01"
