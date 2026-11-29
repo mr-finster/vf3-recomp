@@ -1170,7 +1170,7 @@ std::string Online::watch_status() const
 	switch (spec->state()) {
 	case vfnet::watch::Spectator::State::waiting:
 	case vfnet::watch::Spectator::State::starting: return tr::WATCH_STARTING;
-	case vfnet::watch::Spectator::State::catching_up: return tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(watch_progress()) } });
+	case vfnet::watch::Spectator::State::catching_up: return spec->total() ? tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(watch_progress()) } }) : std::string(tr::WATCH_STARTING);   // (6h: no 0% before its frames are known)
 	case vfnet::watch::Spectator::State::buffering: return tr::WATCH_BUFFERING;
 	case vfnet::watch::Spectator::State::over: return tr::WATCH_BETWEEN;
 	default: return tr::WATCH_ON;
@@ -1194,6 +1194,13 @@ int Online::watch_step() const
 	case vfnet::watch::Spectator::State::catching_up: return watch_shown ? 3 : 2;
 	default: return watch_shown ? 3 : 2;
 	}
+}
+
+// (6h, reno's test: "Catching up 0%" on the room's versus screen with the watched match over, or the next one's frames not
+// come yet: a percentage only while its frames are being run to the live one; else what the watch is doing, said)
+bool Online::watch_catching() const
+{
+	return spec && spec->state() == vfnet::watch::Spectator::State::catching_up && spec->total() > 0 && !watch_ended();
 }
 
 int Online::watch_progress() const

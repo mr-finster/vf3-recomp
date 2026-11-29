@@ -5045,13 +5045,20 @@ int main(int argc, char **argv)
 		// replay play a bit longer"); 6b: its frames stopped (side a's stream ends at the loser's out), the versus screen over
 		// it at once, hotfix 4's cover, never a still picture till the 6 s let-go)
 		static uint64_t r2_vs_since = 0;   // (its line says how it's going only after a moment: a quick start never shows "catching up")
-		if (!r2_next_vs) r2_vs_since = 0;
+		static int r2_vs_pct = -1;   // (6h: the highest "Catching up n%" this versus screen has said: never lower after it, reno's 80, 90, 95, then 0%)
+		if (!r2_next_vs) { r2_vs_since = 0; r2_vs_pct = -1; }
 		else if (!r2_vs_since) r2_vs_since = SDL_GetTicks();
 		// (hotfix 2, foops: a watcher in the line who opened the room page saw it flash: the versus screen set again each frame
 		// under it. One owner: the room page while it's open, the versus screen down meanwhile)
 		if (r2_next_vs && menu.is_open()) menu.hide_versus();
 		else if (r2_next_vs) {
-			const std::string how = online.watching() && (online.watch_has_match() || r2m->phase == "PLAYING") && !online.watch_showing() && !online.watch_between() ? tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(online.watch_progress()) } })   // (hotfix 5: from WATCH on, 0% up)
+			// (6h: the percentage only while catching up for real, and never down on one versus screen: a joiner's catch-up of the
+			// match over (the lobby's frames of it run out) then the next pair's, from its own start, said as getting the match till
+			// it's past the last said or shown; else the watch's own words: getting the match, its start, over)
+			const int pct = online.watching() && online.watch_catching() && !online.watch_showing() ? online.watch_progress() : -1;
+			if (pct > 0 && pct >= r2_vs_pct) r2_vs_pct = pct;   // (0%: no frame run yet, said as getting the match)
+			const std::string how = pct > 0 && pct >= r2_vs_pct ? tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(pct) } })
+			                       : pct >= 0 ? std::string(tr::WATCH_GETTING)   // (hotfix 5: from WATCH on)
 			                       : SDL_GetTicks() - r2_vs_since < 3000 && !online.watching() ? std::string() : online.watching() ? online.watch_status() : online.status();
 			menu.show_versus({ tr::VS_PLAYER_1, r2m->a.name, tr::VS_PLAYER_2, r2m->b.name, how, online.watching() ? std::string(tr::WATCHING_HOW_TO_STOP) : std::string(),
 			                   false, r2m->a.country, r2m->b.country }, 1.0);
