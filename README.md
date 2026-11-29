@@ -303,14 +303,34 @@ takes over once it's found. After the match, **New opponent** looks again.
 
 1. Both: Menu > **Online**. The first time, it asks your name (up to 10 letters, shown under your energy bar,
    with your country's flag).
-2. One player: **HOST**. It shows a room code like `FR7-W25` (**Copy code** puts it on the clipboard): send it to
-   the other player.
-3. The other: **JOIN**, and type the code (or paste it). It joins by itself at the 6th letter; the steps on the screen
-   show how far it's got. Once you're both in, the game starts at its title screen: both press Start.
+2. One player: **Create room**: a name, **Listed in Rooms** (On: anyone can see it in the Rooms list and join; Off:
+   only players with its code) and the room's rules (it starts with the ones you used last). The room's page shows its
+   code, like `FR7-W25`: **Copy code** puts it on the clipboard, send it to your friends.
+3. The others: **Enter code** and type or paste it (it joins by itself at the 6th letter), or **JOIN** on the room's
+   row in the Rooms list.
+4. The first one in plays the room's creator at once. Everyone after waits in **the line**: **WATCH** on the room's
+   page shows the match on. The room's page (Online, while you're in the room) shows the table, the winner's wins in a
+   row, the room's rules and the line in order, the same for everyone, with READY or AWAY by each name. Alone in the
+   room, it says Waiting for a challenger.
 
 On a controller the code and name screens show letters to pick with A (X deletes, Y pastes); on a keyboard just type.
-In a match, whoever loses is told to press Start for a rematch (as in the arcade, the winner plays on against the
-computer until they do). After leaving a match, **Play again** keeps the same code: the host opens it again and the other player joins it by itself.
+
+- **The winner stays on**, their wins in a row shown over their energy bar ("2 WINS"); the winner's ending (KO,
+  replay, win pose) plays out, then the loser goes to the back of the line. While a match is on, the next one sees
+  **YOU PLAY AFTER THIS MATCH**; when it ends, **GET READY** counts 3 and seats them by itself. **READY NOW** sits
+  down at once; **SKIP THIS TURN** (the menu) lets this turn go to the next one, keeping your place (AWAY). Two who couldn't connect twice in a
+  row aren't seated together again for a few minutes.
+- **READY: ON / OFF** on the room's page: Off (AWAY) keeps your place while the others play; On again and you play
+  next. If nobody in the line is READY, the two at the table play on (the loser presses Start for a rematch).
+- **LEAVE LINE** keeps you in the room, watching; **JOIN THE LINE** puts you back at the end. **LEAVE ROOM** leaves
+  it: the room carries on without you, its creator too. The creator has **ROOM SETTINGS**: Listed in Rooms, Winner may
+  change side, Winner may change character, Dural, Random and custom fighters, Players in the room, Challenger picks
+  the stage, and **Close the room**. A change counts from the next pair seated.
+- **Rooms hold on.** If the online service restarts, the room and everyone's place in it are still there a moment
+  later. If your game crashes, start it again within 30 seconds and enter the same code: you get your place back.
+- A room needs v0.1.23-alpha or later on both sides: a friend on an older version who's given its code is told to get
+  the newest. **RANDOM** (Quick match) plays everyone. There, whoever loses is told to press Start for a rematch (as
+  in the arcade, the winner plays on against the computer until they do).
 
 The games connect to each other directly whenever they can; when a network won't let them (phones' 5G, some
 office, school and hotel networks), the match goes through a relay (Cloudflare's) instead, automatically. The

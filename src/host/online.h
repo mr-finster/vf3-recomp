@@ -590,9 +590,9 @@ std::string room2_wins_text(int n);
 // each row's height more: a taller window, 4:3, 16:10), and which of a line are shown in them: online_room.cpp
 // This build's number among the betas of one version (a hotfix's: the same version, its downloads replaced), told the
 // lobby with a Rooms 2 room's create and enter: an older build is refused rooms (its Quick match and the rest as ever),
-// and shown beside the version in the menu and the log
+// and its mark (a hotfix's) shown beside the version in the menu and the log (none: nothing shown)
 constexpr int ROOMS_BUILD = 6;
-constexpr const char *BUILD_MARK = "hotfix 6";
+constexpr const char *BUILD_MARK = "";   // (a release: none; a hotfix of it: "hotfix 1", shown in brackets)
 constexpr int ROOM2_LINE_ROWS = 15;
 int room2_line_fit(float page_h_dp);
 std::vector<int> room2_line_rows(int n, int pos, int rows);
