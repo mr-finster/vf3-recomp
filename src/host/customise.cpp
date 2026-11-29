@@ -689,8 +689,8 @@ menu_page page(Host &h)
 		}
 		else if (is_part(cat)) {
 			// two columns (down the first, then the second): "03  Lau", the first row the fighter's own; a head that
-			// doesn't go on this body dimmed
-			const int rows = (HEADS_N + 1) / 2, rh = 26, cw = 188;
+			// doesn't go on this body dimmed (13 rows of 23 dp: the list's 300, its last row clear of the info bar's line)
+			const int rows = (HEADS_N + 1) / 2, rh = 23, cw = 188;
 			r += "<div class=\"cu-list tight\">";
 			for (int t = 0; t < HEADS_N; t++) {
 				const int col = t / rows, rw = t % rows;
@@ -766,6 +766,31 @@ menu_page page(Host &h)
 			what = E(NAMES[f]) + " · " + E(slot_name(sel - SLOT)), where = std::to_string(sel - SLOT + 1) + " / " + std::to_string(looks::SLOTS);
 		else if (sel == OPTIONS)
 			what = E(NAMES[f]) + " · " + E(slot_name(profile().active[size_t(f)])) + " · " + E(tr::CU_OPTIONS);
+		else if (sel >= CAT && sel < CAT + CATS) {
+			// (a category: what of it is worn, counted as its column counts: the part worn out of the 24 costumes, the
+			// colour rows changed out of 3, the outfit out of 2, the moves' fighter out of the others)
+			const int c = sel - CAT;
+			what = E(CAT_NAME[c]);
+			auto of = [](int n, int all) { return std::to_string(n) + " / " + std::to_string(all); };
+			if (is_part(c)) {
+				int t = 0;
+				for (int k = 0; k < HEADS_N; k++) if (is_on(c, k)) { t = k; break; }
+				what += " · " + (t == 0 ? E(head_name(t)) : two(t) + "  " + E(head_name(t))) + " <span class=\"cu-onword\">" + E(tr::CU_ON) + "</span>";
+				where = of(t, HEADS_N - 1);
+			} else if (c == C_COLOURS) {
+				int set = 0;
+				for (int k = 0; k < COLOURS; k++) set += colour_of(l, k) != 0;
+				where = of(set, COLOURS);
+			} else if (c == C_OUTFIT) {
+				const tr::text NAME[OUTFITS] = { tr::CU_OUTFIT_OWN, tr::CU_TYPE_A, tr::CU_TYPE_B };
+				const int t = int(l.outfit) + 1;
+				what += " · " + E(NAME[std::clamp(t, 0, OUTFITS - 1)]);
+				where = of(t, OUTFITS - 1);
+			} else {
+				what += " · " + E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves));
+				where = of(moves_index(l, f), int(movesets(f).size()) - 1);
+			}
+		}
 		else {
 			what = E(NAMES[f]);
 			const int set = (l.clothes != 0) + (l.skin != 0) + (l.hair != 0) + (l.outfit >= 0) + (l.moves >= 0);
