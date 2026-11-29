@@ -1198,6 +1198,11 @@ int Online::watch_step() const
 
 // (6h, reno's test: "Catching up 0%" on the room's versus screen with the watched match over, or the next one's frames not
 // come yet: a percentage only while its frames are being run to the live one; else what the watch is doing, said)
+uint32_t Online::watch_behind() const
+{
+	return spec && spec->total() > spec->frame() ? spec->total() - spec->frame() : 0;
+}
+
 bool Online::watch_catching() const
 {
 	return spec && spec->state() == vfnet::watch::Spectator::State::catching_up && spec->total() > 0 && !watch_ended();

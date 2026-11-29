@@ -5051,8 +5051,10 @@ int main(int argc, char **argv)
 		// replay play a bit longer"); 6b: its frames stopped (side a's stream ends at the loser's out), the versus screen over
 		// it at once, hotfix 4's cover, never a still picture till the 6 s let-go)
 		static uint64_t r2_vs_since = 0;   // (its line says how it's going only after a moment: a quick start never shows "catching up")
-		static int r2_vs_pct = -1;   // (6h: the highest "Catching up n%" this versus screen has said: never lower after it, reno's 80, 90, 95, then 0%)
-		if (!r2_next_vs) { r2_vs_since = 0; r2_vs_pct = -1; }
+		static int r2_vs_pct = -1;   // (6h: the highest "Catching up n%" said for this match's catch-up: never lower after it, reno's 80, 90, 95, then 0%)
+		static uint64_t r2_vs_match = 0;   // (the match it's for: a new match's catch-up counts from its own start)
+		static bool r2_vs_short = false;   // (that match's catch-up a few seconds' worth when it began: no percentage, its picture in a moment)
+		if (!r2_next_vs) { r2_vs_since = 0; r2_vs_pct = -1; r2_vs_match = 0; r2_vs_short = false; }
 		else if (!r2_vs_since) r2_vs_since = SDL_GetTicks();
 		// (hotfix 2, foops: a watcher in the line who opened the room page saw it flash: the versus screen set again each frame
 		// under it. One owner: the room page while it's open, the versus screen down meanwhile)
@@ -5061,9 +5063,18 @@ int main(int argc, char **argv)
 			// (6h: the percentage only while catching up for real, and never down on one versus screen: a joiner's catch-up of the
 			// match over (the lobby's frames of it run out) then the next pair's, from its own start, said as getting the match till
 			// it's past the last said or shown; else the watch's own words: getting the match, its start, over)
-			const int pct = online.watching() && online.watch_catching() && !online.watch_showing() ? online.watch_progress() : -1;
-			if (pct > 0 && pct >= r2_vs_pct) r2_vs_pct = pct;   // (0%: no frame run yet, said as getting the match)
-			const std::string how = pct > 0 && pct >= r2_vs_pct ? tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(pct) } })
+			// (12: the lobby's count grows with the live match as it's caught up, so frame/total dips a little at each answer: the
+			// highest said stays up (never "Getting the match..." back and forth), till this match's watch is over or another's begins)
+			const bool catching = online.watching() && online.watch_has_match() && !online.watch_showing() && !online.watch_between();
+			const int pct = catching && online.watch_catching() ? online.watch_progress() : -1;
+			if (pct >= 0 && online.watch_match_id() != r2_vs_match) {
+				r2_vs_match = online.watch_match_id();
+				r2_vs_pct = -1;
+				r2_vs_short = online.watch_behind() < 300;   // (5 s of frames: the next pair's match just begun, or a moment behind: "1%" then the picture said as getting it)
+			}
+			if (pct > r2_vs_pct && pct > 0 && !r2_vs_short) r2_vs_pct = pct;   // (0%: no frame run yet, said as getting the match)
+			const bool said = catching && r2_vs_pct > 0 && online.watch_match_id() == r2_vs_match;
+			const std::string how = said ? tr::fill(tr::WATCH_CATCHING_UP, { { "pct", std::to_string(r2_vs_pct) } })
 			                       : pct >= 0 ? std::string(tr::WATCH_GETTING)   // (hotfix 5: from WATCH on)
 			                       : SDL_GetTicks() - r2_vs_since < 3000 && !online.watching() ? std::string() : online.watching() ? online.watch_status() : online.status();
 			menu.show_versus({ tr::VS_PLAYER_1, r2m->a.name, tr::VS_PLAYER_2, r2m->b.name, how, online.watching() ? std::string(tr::WATCHING_HOW_TO_STOP) : std::string(),
@@ -5689,7 +5700,7 @@ int main(int argc, char **argv)
 					stage_pick_say(said, wait_s);
 					left = std::max(left, stage_pick.countdown(p));
 				}
-				if (online.phase() == Online::Phase::off) stage_pick_left = left;
+				stage_pick_left = left;   // (every frame not a match's (online's own set in its loop): a session ended mid-countdown, a room's next seat or a search after it, never left saying "Dural's stage in N")
 				team_mode_sync();
 				// The arcade's test menu (RAM 0x102002, the profile's test_menu, is 4 while it's up; 0 at the attract, a fight, the boot): Down
 				// moves (the service button) and Start selects (the test button), any pad or key, as VF1's and VF2's;
