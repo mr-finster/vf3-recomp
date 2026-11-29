@@ -137,10 +137,10 @@ table.rooms { width: 100%; border-collapse: collapse; table-layout: fixed; backg
 .rooms th.on.up .sorter::after { content: " \25B4"; }
 .rooms td { height: 52px; padding: 0 12px; font-size: 17px; line-height: 1.2; border-top: 1px solid var(--line); vertical-align: middle; }
 .rooms .num { text-align: right; padding-right: 32px; }
-/* (the columns' widths set, so none takes all the room left: Status as wide as two names and a score, Watching beside it) */
-.rooms .c-room { width: 22%; } .rooms .c-game { width: 8%; } .rooms .c-host { width: 18%; } .rooms .c-watch { width: 104px; } .rooms .act { width: 124px; }
-.rooms.one .c-room { width: 29%; } .rooms.one .c-host { width: 21%; }
-.rooms td.c-room, .rooms td.c-host { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* (the columns' widths set, so none takes all the room left: Status, who's there (a room's host, a match's two), the rest) */
+.rooms .c-room { width: 26%; } .rooms .c-game { width: 8%; } .rooms .c-watch { width: 104px; } .rooms .act { width: 124px; }
+.rooms.one .c-room { width: 34%; }
+.rooms td.c-room { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rooms td.c-status { white-space: nowrap; overflow: hidden; }
 .rooms td.c-watch { color: var(--row); }
 .rooms td.act { text-align: right; white-space: nowrap; }
@@ -149,7 +149,6 @@ table.rooms { width: 100%; border-collapse: collapse; table-layout: fixed; backg
 .rname { color: var(--ink); }
 .qm { display: inline-flex; align-items: center; height: 22px; padding: 2px 8px 0; border: 1px solid var(--line-2); border-radius: var(--r-s); font-size: 13px; line-height: 1; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
 .game { font-size: 15px; color: var(--muted); white-space: nowrap; }
-.dash { color: var(--muted); }
 .st { white-space: nowrap; }
 .st .dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; vertical-align: 1px; }
 .st .live .dot { background: var(--green); }
@@ -164,12 +163,12 @@ table.rooms { width: 100%; border-collapse: collapse; table-layout: fixed; backg
 .r2sub { display: block; margin-top: 2px; white-space: normal; font-size: 13px; line-height: 1.15; font-weight: 500; letter-spacing: 0.04em; color: var(--muted); }
 .r2sub b { font-weight: 700; font-style: italic; color: var(--gold); }
 .st .vs { font-size: 15px; font-style: normal; font-weight: 500; color: var(--muted); }
-.st .r2t { display: flex; align-items: center; }   /* (the table: the names in their slots while there's room, narrower when not) */
-.st .r2t.one { flex-wrap: wrap; row-gap: 2px; }   /* (one at the table: "waiting for a challenger" under the name when it can't be beside) */
-.st .r2t .dot { flex: none; }
-.st .r2t .p { flex: 0 1 140px; min-width: 3em; width: auto; }
-.st .r2t .sc { flex: none; }
-.st .r2t.one .p { flex: 0 1 auto; max-width: 140px; }   /* (one at the table: the name as long as it is, then the line's own) */
+.st .seats { display: flex; align-items: center; }   /* (the table: the names in their slots while there's room, narrower when not) */
+.st .seats.one { flex-wrap: wrap; row-gap: 2px; }   /* (one at the table: "waiting for a challenger" under the name when it can't be beside) */
+.st .seats .dot { flex: none; }
+.st .seats .p { flex: 0 1 140px; min-width: 3em; width: auto; }
+.st .seats .sc { flex: none; }
+.st .seats.one .p { flex: 0 1 auto; max-width: 140px; }   /* (one at the table: the name as long as it is, then the line's own) */
 .st .chal { flex: 1 1 8em; margin-left: 10px; white-space: normal; font-size: 15px; line-height: 1.1; color: var(--muted); font-weight: 500; }
 .rooms.two .act { width: 232px; }
 @media (max-width: 1100px) {   /* (not room for both side by side: one over the other) */
@@ -177,9 +176,9 @@ table.rooms { width: 100%; border-collapse: collapse; table-layout: fixed; backg
 	.rooms tr.r2 td.act .btn { display: flex; margin-left: auto; }
 	.rooms tr.r2 td.act .btn + .btn { margin-top: 6px; }
 	.rooms tr.r2 td.act { padding-top: 8px; padding-bottom: 8px; }
-	.st .r2t { flex-wrap: wrap; row-gap: 2px; }   /* (the table's two as long as their names, the second under when they can't be side by side) */
-	.st .r2t .p { flex: 0 1 auto; max-width: 140px; }
-	.st .r2t .sc { width: auto; padding: 0 8px; }
+	.st .seats { flex-wrap: wrap; row-gap: 2px; }   /* (the table's two as long as their names, the second under when they can't be side by side) */
+	.st .seats .p { flex: 0 1 auto; max-width: 140px; }
+	.st .seats .sc { width: auto; padding: 0 8px; }
 }
 .act .btn + .btn { margin-left: 8px; }
 .act .btn { display: inline-flex; align-items: center; justify-content: center; min-width: 88px; height: 34px; padding: 2px 14px 0; border-radius: var(--r-m); cursor: pointer; text-decoration: none;
@@ -251,25 +250,17 @@ table.rooms.last { border-radius: 0 0 var(--r-m) var(--r-m); }
 	.rooms td { display: block; width: auto !important; height: auto; border: 0; padding: 0; font-size: 16px; }
 	.rooms td.c-room { grid-column: 1; grid-row: 1; font-size: 17px; }
 	.rooms td.c-game { grid-column: 2; grid-row: 1; text-align: right; }
-	.rooms td.c-host { grid-column: 1; grid-row: 2; color: var(--row); }
-	.rooms tr.quick td.c-host { display: none; }
-	.rooms tr.quick td.c-status { grid-row: 2; }
-	.rooms tr.quick td.act { grid-row: 2; }   /* (beside its status, under the game's name) */
-	.rooms.one tr.quick td.act { grid-row: 1 / span 2; }   /* (one game's tab: no game's name there) */
-	.rooms td.c-status { grid-column: 1; grid-row: 3; font-size: 16px; }
+	.rooms td.c-status { grid-column: 1; grid-row: 2; font-size: 16px; white-space: normal; }
 	.st .p { width: auto; max-width: 110px; }
 	.st .sc { width: 40px; }
 	.rooms td.c-watch { display: none; }
-	.rooms td.act { grid-column: 2; grid-row: 2 / span 2; align-self: center; width: auto; padding: 0; }
+	.rooms td.act { grid-column: 2; grid-row: 2; align-self: center; width: auto; padding: 0; }   /* (beside its status, under the game's name) */
+	.rooms.one td.act { grid-row: 1 / span 2; }   /* (one game's tab: no game's name there) */
 	.act .btn { min-width: 80px; }
 	.rooms tr.how { display: block; }
 	tr.how td { display: block; padding: 12px; }
-	.rooms td.c-meta { display: block; grid-column: 1 / span 2; grid-row: 4; font-size: 13px; color: var(--muted); font-weight: 500; }
-	.rooms tr.r2 td.c-host { display: none; }   /* (the table's two in its status) */
-	.rooms tr.r2 td.c-status { grid-row: 2; white-space: normal; }
-	.rooms tr.r2 td.act { grid-row: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0; }
-	.rooms.one tr.r2 td.act { grid-row: 1 / span 2; }
-	.rooms tr.r2 td.c-meta { grid-row: 3; }
+	.rooms td.c-meta { display: block; grid-column: 1 / span 2; grid-row: 3; font-size: 13px; color: var(--muted); font-weight: 500; }
+	.rooms tr.r2 td.act { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
 	.act .btn + .btn, .rooms tr.r2 td.act .btn + .btn { margin-left: 0; margin-top: 0; }
 	.rooms tr.empty { display: block; }
 	.rooms .empty td { display: block; padding: 32px 16px; }
@@ -316,11 +307,9 @@ const EN = {
 	one_room: "1 room",
 	col_room: "Room",
 	col_game: "Game",
-	col_host: "Host",
 	col_status: "Status",
 	col_watching: "Watching",
 	quick_tag: "Quick match",
-	open: "Open",
 	join: "JOIN",
 	watch: "WATCH",
 	get_code: "GET CODE",
@@ -390,11 +379,9 @@ const TR = {
 		one_room: "방 1개",
 		col_room: "방",
 		col_game: "게임",
-		col_host: "방장",
 		col_status: "상태",
 		col_watching: "관전",
 		quick_tag: "퀵 매치",
-		open: "대기 중",
 		join: "참가",
 		watch: "관전",
 		get_code: "코드 보기",
@@ -462,11 +449,9 @@ const TR = {
 		one_room: "1ルーム",
 		col_room: "ルーム",
 		col_game: "ゲーム",
-		col_host: "ホスト",
 		col_status: "状態",
 		col_watching: "観戦",
 		quick_tag: "クイックマッチ",
-		open: "募集中",
 		join: "参加",
 		watch: "観戦",
 		get_code: "コード",
@@ -534,11 +519,9 @@ const TR = {
 		one_room: "1 个房间",
 		col_room: "房间",
 		col_game: "游戏",
-		col_host: "房主",
 		col_status: "状态",
 		col_watching: "观战",
 		quick_tag: "快速匹配",
-		open: "等待中",
 		join: "加入",
 		watch: "观战",
 		get_code: "获取代码",
@@ -606,11 +589,9 @@ const TR = {
 		one_room: "1 個房間",
 		col_room: "房間",
 		col_game: "遊戲",
-		col_host: "房主",
 		col_status: "狀態",
 		col_watching: "觀戰",
 		quick_tag: "快速配對",
-		open: "等待中",
 		join: "加入",
 		watch: "觀戰",
 		get_code: "取得代碼",
@@ -678,11 +659,9 @@ const TR = {
 		one_room: "1 sala",
 		col_room: "Sala",
 		col_game: "Juego",
-		col_host: "Anfitrión",
 		col_status: "Estado",
 		col_watching: "Viendo",
 		quick_tag: "Partida rápida",
-		open: "Abierta",
 		join: "ENTRAR",
 		watch: "VER",
 		get_code: "CÓDIGO",
@@ -750,11 +729,9 @@ const TR = {
 		one_room: "1 sala",
 		col_room: "Sala",
 		col_game: "Jogo",
-		col_host: "Anfitrião",
 		col_status: "Status",
 		col_watching: "Assistindo",
 		quick_tag: "Partida rápida",
-		open: "Aberta",
 		join: "ENTRAR",
 		watch: "ASSISTIR",
 		get_code: "CÓDIGO",
@@ -822,11 +799,9 @@ const TR = {
 		one_room: "1 salon",
 		col_room: "Salon",
 		col_game: "Jeu",
-		col_host: "Hôte",
 		col_status: "Statut",
 		col_watching: "Public",
 		quick_tag: "Match rapide",
-		open: "Ouvert",
 		join: "REJOINDRE",
 		watch: "VOIR",
 		get_code: "CODE",
@@ -894,11 +869,9 @@ const TR = {
 		one_room: "1 комната",
 		col_room: "Комната",
 		col_game: "Игра",
-		col_host: "Хост",
 		col_status: "Статус",
 		col_watching: "Зрители",
 		quick_tag: "Быстрый матч",
-		open: "Открыта",
 		join: "ВОЙТИ",
 		watch: "СМОТРЕТЬ",
 		get_code: "КОД",
@@ -966,11 +939,9 @@ const TR = {
 		one_room: "1 Raum",
 		col_room: "Raum",
 		col_game: "Spiel",
-		col_host: "Host",
 		col_status: "Status",
 		col_watching: "Zuschauer",
 		quick_tag: "Schnelles Match",
-		open: "Offen",
 		join: "BEITRETEN",
 		watch: "ANSEHEN",
 		get_code: "CODE",
@@ -1038,11 +1009,9 @@ const TR = {
 		one_room: "1 stanza",
 		col_room: "Stanza",
 		col_game: "Gioco",
-		col_host: "Host",
 		col_status: "Stato",
 		col_watching: "Spettatori",
 		quick_tag: "Partita rapida",
-		open: "Aperta",
 		join: "ENTRA",
 		watch: "GUARDA",
 		get_code: "CODICE",
@@ -1110,11 +1079,9 @@ const TR = {
 		one_room: "1 pokój",
 		col_room: "Pokój",
 		col_game: "Gra",
-		col_host: "Host",
 		col_status: "Status",
 		col_watching: "Widzowie",
 		quick_tag: "Szybki mecz",
-		open: "Otwarty",
 		join: "DOŁĄCZ",
 		watch: "OGLĄDAJ",
 		get_code: "KOD",
@@ -1182,11 +1149,9 @@ const TR = {
 		one_room: "1 oda",
 		col_room: "ODA",
 		col_game: "OYUN",
-		col_host: "KURUCU",
 		col_status: "DURUM",
 		col_watching: "İZLEYEN",
 		quick_tag: "HIZLI MAÇ",
-		open: "Açık",
 		join: "KATIL",
 		watch: "İZLE",
 		get_code: "KOD",
@@ -1387,7 +1352,6 @@ function room2(r, watch) {
 }
 const SORTS = {
 	room: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
-	host: (a, b) => (a.p1.name < b.p1.name ? -1 : a.p1.name > b.p1.name ? 1 : 0),
 	// (open rooms first, those near the viewer first, newest first; then the matches, the most watched first)
 	status: (a, b) => (b.state === "waiting") - (a.state === "waiting") || (a.state === "waiting" ? (b.region === you) - (a.region === you) || a.since - b.since : b.watchers - a.watchers || a.since - b.since),
 	watch: (a, b) => b.watchers - a.watchers,
@@ -1540,7 +1504,7 @@ function th(label, key, cls) {
 	h.addEventListener("click", (e) => { if (e.target === h) b.click(); });   // (the whole head, as before)
 	return h;
 }
-const cols = () => (view.game === "all" ? 6 : 5);   // (the table's columns: the Game column only on All games)
+const cols = () => (view.game === "all" ? 5 : 4);   // (the table's columns: the Game column only on All games)
 function render_rooms() { held = false; with_focus(draw_rooms); }
 // (a poll doesn't move the rooms under the mouse: they're drawn again once it leaves the table, so a click lands on
 // the room it was aimed at)
@@ -1556,7 +1520,7 @@ function draw_rooms() {
 	t.classList.toggle("one", view.game !== "all");
 	t.classList.toggle("two", !mobile && shown().some((r) => r.v2 && r.watch && LINKS_R2[r.game]));   // (JOIN and WATCH side by side: a wider last column)
 	const head = t.appendChild(el("thead")).appendChild(el("tr"));
-	head.append(th(T.col_room, "room", "c-room"), th(T.col_game, "", "c-game"), th(T.col_host, "host", "c-host"), th(T.col_status, "status", "c-status"), th(T.col_watching, "watch", "num c-watch"), th("", "", "act"));
+	head.append(th(T.col_room, "room", "c-room"), th(T.col_game, "", "c-game"), th(T.col_status, "status", "c-status"), th(T.col_watching, "watch", "num c-watch"), th("", "", "act"));
 	const body = t.appendChild(el("tbody"));
 	const list = shown();
 	if (!list.length) {
@@ -1589,26 +1553,19 @@ function draw_rooms() {
 			}
 		}
 		const g = el("td", "c-game game", game_of(r.game).short);
-		const host = el("td", "c-host");
-		if (r.quick || r.v2) host.appendChild(el("span", "dash", "\u2014"));   // (no host to speak of: the two players are in Status)
-		else host.appendChild(named(r.p1));
 		const st = el("td", "c-status st");
 		if (r.state === "playing") {
-			const live = st.appendChild(el("span", "live" + (r.v2 ? " r2t" : "")));
+			const live = st.appendChild(el("span", "live seats"));
 			live.appendChild(el("i", "dot"));
 			live.appendChild(named(r.p1, "p"));
 			live.appendChild(el("span", "sc", r.score ? r.score[0] + "\u2013" + r.score[1] : "\u2013"));
 			live.appendChild(named(r.p2, "p"));
-		} else if (r.v2) {   // (the table: one waiting for a challenger, or the two about to play)
-			const w = st.appendChild(el("span", "wait r2t" + (r.p2 ? "" : " one")));
+		} else {   // (who's there: a room's host or a Rooms 2 room's one at the table, waiting for a challenger; or its two about to play)
+			const w = st.appendChild(el("span", "wait seats" + (r.p2 ? "" : " one")));
 			w.appendChild(el("i", "dot"));
 			w.appendChild(named(r.p1, "p"));
 			if (r.p2) { w.appendChild(el("span", "sc vs", T.r2_vs)); w.appendChild(named(r.p2, "p")); }
 			else w.appendChild(el("span", "chal", T.r2_waiting));
-		} else {
-			const w = st.appendChild(el("span", "wait"));
-			w.appendChild(el("i", "dot"));
-			w.appendChild(document.createTextNode(T.open));
 		}
 		const watch = el("td", "c-watch num", r.watchers || "");
 		const act = el("td", "act");
@@ -1630,7 +1587,7 @@ function draw_rooms() {
 		}
 		const k = key + "|" + what;
 		const meta = el("td", "c-meta", (r.state === "playing" && r.watchers ? fill(T.n_watching, { n: r.watchers }) : "") + minutes(r.since));
-		tr.append(name, g, host, st, watch, act, meta);
+		tr.append(name, g, st, watch, act, meta);
 		if (view.open.has(k)) {
 			const td = body.appendChild(el("tr", "how")).appendChild(el("td"));
 			td.colSpan = cols();
