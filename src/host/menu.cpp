@@ -246,9 +246,9 @@ void game_menu::set_notice(const std::string &title, const std::string &sub, con
 	place_note(true);
 }
 
-void game_menu::set_banner(const std::string &title, const std::string &sub, const std::string &button)
+void game_menu::set_banner(const std::string &title, const std::string &sub, const std::string &button, bool high)
 {
-	const std::string key = title + "\n" + sub + "\n" + button;
+	const std::string key = title + "\n" + sub + "\n" + button + (high ? "\nhigh" : "");
 	if (!m->overlay || key == m_banner) return;
 	m_banner = key;
 	// (the key's name in the middle of its box: Barlow sets capitals below a line's middle, and a sign like the
@@ -259,6 +259,7 @@ void game_menu::set_banner(const std::string &title, const std::string &sub, con
 		               (button.empty() ? "" : "<span class=\"button\"><span class=\"k" + std::string(sign ? " sign" : "") + "\">" + escape(button) + "</span></span>") + "</div>" +
 		               (sub.empty() ? "" : "<div class=\"sub\">" + escape(sub) + "</div>") + "</div>");
 		e->SetProperty("visibility", title.empty() ? "hidden" : "visible");
+		e->SetClass("high", high);
 	}
 }
 

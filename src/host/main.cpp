@@ -698,7 +698,7 @@ struct settings
 	int arcade_coin = -2;   // the arcade way's coin setting, while the PC way's FREE PLAY replaces it (-1 none to give back, -2 none kept yet)
 	std::string roms_folder;
 	int dural = 0;      // Dural on the select (a cheat): 0 off, else on (1-3, from when it was per player)
-	int dural_stage = 0;   // Dural's stage (a cheat, issues #22, #36, #50): the way, dural_stage::Method (0 off; 1 Start + any button, v0.1.22's On)
+	int dural_stage = dural_stage::DEFAULT;   // Dural's stage (a cheat, issues #22, #36, #50): the way, dural_stage::Method (0 off; v0.1.23 on: Start + Guard / Punch)
 	bool random_order = false;   // Revision D's CPU opponents in a random order (issue #30; offline only)
 	bool debug_mode = false;     // Arcade settings > Debug mode, the arcade's own (Model3::debug_mode; offline only, issue #37)
 	std::string language = "auto";   // Game > Language: auto (the system's), or a language's code (tr::choice_key)
@@ -782,7 +782,8 @@ struct settings
 		if (auto it = kv.find("game"); it != kv.end() && m3::find_profile(it->second.c_str())) game = it->second;
 		num("cheat_dural", dural, 0, 3);
 		num("cheat_dural_stage", dural_stage, 0, 7);
-		dural_stage = dural_stage::method_of(dural_stage);   // (2, v0.1.15's Start, is 1: Start + any button)
+		dural_stage = dural_stage::method_of(dural_stage);   // (1, v0.1.22's Start + any button, and 2, v0.1.15's Start: Start + Guard / Punch;
+		                                                    // no key, the default: before v0.1.23 Off was left out, so Off players have it on once)
 		flag("arcade_random_order", random_order);
 		flag("cheat_debug_mode", debug_mode);
 		if (auto it = kv.find("online_name"); it != kv.end()) online.name = online_menu::clean_name(it->second);
@@ -920,7 +921,7 @@ struct settings
 		if (!roms_folder.empty()) fprintf(f, "roms_folder = %s\n", roms_folder.c_str());
 		if (!game.empty()) fprintf(f, "game = %s\n", game.c_str());
 		if (dural) fprintf(f, "cheat_dural = %d\n", dural);
-		if (dural_stage) fprintf(f, "cheat_dural_stage = %d\n", dural_stage);
+		fprintf(f, "cheat_dural_stage = %d\n", dural_stage);   // (Off too: no key is the default, on)
 		if (random_order) fprintf(f, "arcade_random_order = 1\n");
 		if (debug_mode) fprintf(f, "cheat_debug_mode = 1\n");
 		fprintf(f, "team_battle_1v1 = %d\n", int(tb_one));
@@ -3899,12 +3900,10 @@ int main(int argc, char **argv)
 			return b == dural_stage::GUARD ? tr::CTL_GUARD : b == dural_stage::PUNCH ? tr::CTL_PUNCH : b == dural_stage::KICK ? tr::CTL_KICK : tr::CTL_ESCAPE;
 		};
 		p.items.push_back({ tr::C_DURAL_STAGE,
-			ds == dural_stage::OFF ? std::string(tr::C_DURAL_STAGE_OFF_HELP) : ds == dural_stage::START_BUTTON ? std::string(tr::C_DURAL_STAGE_HELP) :
-			ds == dural_stage::START_GUARD_PUNCH ? std::string(tr::C_DURAL_STAGE_GP_HELP) : tr::fill(tr::C_DURAL_STAGE_BUTTON_HELP, { { "button", button_name(ds_button) } }),
+			ds == dural_stage::OFF ? std::string(tr::C_DURAL_STAGE_OFF_HELP) : ds == dural_stage::START_GUARD_PUNCH ? std::string(tr::C_DURAL_STAGE_GP_HELP) : tr::fill(tr::C_DURAL_STAGE_BUTTON_HELP, { { "button", button_name(ds_button) } }),
 			[&, button_name] {
 				const int m = dural_stage::method_of(cfg.dural_stage);
-				return m == dural_stage::OFF ? std::string(tr::OFF) : m == dural_stage::START_BUTTON ? std::string(tr::C_DURAL_STAGE_START) :
-				       m == dural_stage::START_GUARD_PUNCH ? std::string(tr::C_DURAL_STAGE_START_GP) : button_name(dural_stage::method_button(m));
+				return m == dural_stage::OFF ? std::string(tr::OFF) : m == dural_stage::START_GUARD_PUNCH ? std::string(tr::C_DURAL_STAGE_START_GP) : button_name(dural_stage::method_button(m));
 			},
 			[&](int d) {
 				constexpr int n = int(std::size(dural_stage::METHODS));
@@ -4768,6 +4767,9 @@ int main(int argc, char **argv)
 	online.adapter.dsp_skip = [](bool on) { g_scsp_dsp_skip.store(on, std::memory_order_relaxed); };   // (6b: online.cpp's catch-up)
 	bool match_on = false;
 	const bool room2_spam = getenv("VF3_ROOM2_SPAM_START") != nullptr;   // (tests: Start pressed over and over in a Rooms 2 room, whatever's on)
+	// (what it says on the stage screen itself, a banner (Cheats > Dural's stage, dural_stage::Picker): a Dural pick's seconds left, -1 none; "not this time" till then)
+	std::atomic<int> stage_pick_left{ -1 };
+	std::atomic<uint64_t> stage_pick_not_now{ 0 };   // (SDL_GetTicks)
 	bool room2_shot = false;   // (VF3_ROOM2_SHOT: the window, the ready check's banner on it)
 	std::string story_shot;    // (VF3_TEST_STORY: the window to build/<this>.png after this pass's drawing)
 	int story_acts = 0;        // (VF3_TEST_STORY_AT's actions done: a menu it opened or closed not closed by VF3_TEST_STORY)
@@ -5031,6 +5033,10 @@ int main(int argc, char **argv)
 		// next, nothing tacked on between the room's matches)
 		else if (r2_banner == 3) menu.set_banner(tr::ROOM2_YOURE_NEXT);
 		else if (r2_banner == 5 && r2m) menu.set_banner(room2_streak_text(r2m->streak), tr::fill(tr::ROOM2_FORFEIT, { { "name", r2_name } }));
+		// (Cheats > Dural's stage: a pick waiting for its second online, counted down on the stage screen; none left for it)
+		else if (const int n = stage_pick_left.load(); n > 0 && !menu.is_open())
+			menu.set_banner(tr::fill(tr::DURAL_STAGE_IN, { { "n", std::to_string(n) } }), tr::DURAL_STAGE_IN_SUB, "", true);
+		else if (stage_pick_not_now.load() > SDL_GetTicks() && !menu.is_open()) menu.set_banner(tr::DURAL_STAGE_NOT_NOW, tr::DURAL_STAGE_NOT_NOW_SUB, "", true);
 		else menu.set_banner(press ? std::string(tr::BANNER_PRESS) : wait ? tr::fill(tr::BANNER_WAITING_FOR, { { "name", online.opponent() } }) : "",
 		                     wait == 2 ? std::string(tr::BANNER_TO_PRESS_START) : wait == 3 ? std::string(tr::BANNER_FOR_REMATCH) : wait == 4 ? std::string(tr::BANNER_TO_PRESS_REMATCH) : "", press ? start_button() : "");
 		if (menu.is_open() && online.in_room2()) menu.set_banner("");   // (a Rooms 2 room's banners never over the menu's buttons: its page says the same)
@@ -5643,15 +5649,17 @@ int main(int argc, char **argv)
 		}
 		// Cheats > Dural's stage: what the pick does, said
 		auto stage_pick_say = [&](dural_stage::Picker::Said said, int wait_s) {
+			if (said == dural_stage::Picker::picked_stage) {   // (the log: what was picked, by the stage's number)
+				fprintf(stderr, "Dural's stage: the game picked stage %d (%s)\n", wait_s, wait_s >= 32 ? "the VF3 version" : wait_s >= 16 ? "the Dural version" : "the plain stage");
+				return;
+			}
 			if (said) fprintf(stderr, "Dural's stage: %s\n", said == dural_stage::Picker::waiting ? ("the pick in " + std::to_string(wait_s) + " s").c_str() :
 			                  said == dural_stage::Picker::no_version ? "the stage screen never gives this stage's Dural version" :
 			                  said == dural_stage::Picker::vf3_version ? "the cave's VF3 version (Team Battle's: its Dural look)" : "not this time (online: no second left for it)");
-			if (said == dural_stage::Picker::waiting && wait_s > 0)
-				menu.toast(tr::fill(tr::DURAL_STAGE_WAIT, { { "n", std::to_string(wait_s) } }));
-			else if (said == dural_stage::Picker::no_version) menu.toast(tr::DURAL_STAGE_NONE, 6);
+			// (a wait, and not this time: on the stage screen, the banner's, big; the rest a toast)
+			if (said == dural_stage::Picker::no_version) menu.toast(tr::DURAL_STAGE_NONE, 6);
 			else if (said == dural_stage::Picker::vf3_version) menu.toast(tr::DURAL_STAGE_TB_CAVE, 6);
-			else if (said == dural_stage::Picker::not_this_time)
-				menu.toast(tr::DURAL_STAGE_NOT_NOW, 6);
+			else if (said == dural_stage::Picker::not_this_time) stage_pick_not_now = SDL_GetTicks() + 4000;
 		};
 		// the inputs the game reads during a frame, set before it starts (or its first half)
 		auto frame_inputs = [&](hotkey &hk, InputScript::Actions &act, bool &left_test) {
@@ -5672,13 +5680,16 @@ int main(int argc, char **argv)
 				mix(c.punch, script_ctl.punch, live.punch); mix(c.kick, script_ctl.kick, live.kick);
 				mix(c.guard, script_ctl.guard, live.guard); mix(c.escape, script_ctl.escape, live.escape);
 				stage_pick.trigger = cfg.dural_stage;
-				for (int p = 0; p < 2; p++) {   // (Cheats > Dural's stage: the picker's inputs; offline, the byte set if need be)
+				int left = -1;
+				for (int p = 0; p < 2; p++) {   // (Cheats > Dural's stage: the picker's inputs; offline, the byte set: picked at once)
 					dural_stage::Picker::Said said;
 					int wait_s;
 					const uint16_t in = dural_stage::word(c, p), out = stage_pick.filter(board, p, in, 0, true, said, wait_s);
 					if (out != in) dural_stage::set(c, p, out);
 					stage_pick_say(said, wait_s);
+					left = std::max(left, stage_pick.countdown(p));
 				}
+				if (online.phase() == Online::Phase::off) stage_pick_left = left;
 				team_mode_sync();
 				// The arcade's test menu (RAM 0x102002, the profile's test_menu, is 4 while it's up; 0 at the attract, a fight, the boot): Down
 				// moves (the service button) and Start selects (the test button), any pad or key, as VF1's and VF2's;
@@ -5751,7 +5762,8 @@ int main(int argc, char **argv)
 					int wait_s;
 					bits = stage_pick.filter(board, online.local_player(), bits, online.delay_now(), false, said, wait_s);
 					stage_pick_say(said, wait_s);
-				}
+					stage_pick_left = stage_pick.countdown(online.local_player());
+				} else stage_pick_left = -1;
 				game.builder.widen = std::max(1.0f, float(picture_aspect()) * 0.75f) * 1.05f;
 				game.builder.cull_off = fc.on;
 				const uint64_t te = SDL_GetTicksNS();
