@@ -8,6 +8,7 @@ const files = ['pairing.test.mjs', 'watch.test.mjs', 'ws-over.test.mjs', 'switch
 files.push('room2.test.mjs');   // (Rooms 2, /v2/room/*: its truth table and rotation)
 files.push('room2-review.test.mjs');   // (Rooms 2: the review's findings before it went live, a test each)
 files.push('room2-beta2.test.mjs');   // (Rooms beta2: the room's rules, the name filter's HEADS)
+files.push('room2-pair.test.mjs');   // (6h: the same two whose session never starts, not seated together again and again)
 const quiet = process.argv.includes('--quiet');   // (only the failures and the summary)
 const failed = [];
 files.push('snap.test.mjs');   // (watching's snapshots: their own line, so the list above can grow apart)

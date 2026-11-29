@@ -331,6 +331,13 @@ void Online::room2_state(const Value &st)
 	m.last_result = last_v["result"].str();
 	m.last_why = last_v["why"].str();
 	m.last_winner = last_v["winner"].str();
+	m.last_twice = last_v["twice"].kind == Value::boolean && last_v["twice"].b;
+	{   // (6h: kept from the one at the table a while (the two never connected, twice): said once in the log, each time it starts)
+		const std::string bar = you["bar"].kind == Value::object ? online_menu::clean_name(you["bar"]["name"].str()) : std::string();
+		if (bar != m.bar_name && !bar.empty())
+			log("Rooms 2: passed over in the line while " + bar + " is at the table (the two couldn't connect twice in a row), " + std::to_string(int(num(you["bar"]["ms"], 0, 10000000) / 1000)) + " s at most");
+		m.bar_name = bar;
+	}
 	m.line.clear();
 	for (const Value &w : st["line"].items) m.line.push_back(who_of(w));
 	const int was_pos = m.pos;
@@ -420,8 +427,14 @@ void Online::room2_state(const Value &st)
 	// seat and AWAY): said, with how to play again. Only then: never for a READY asked that the lobby hadn't taken yet
 	(void)was_on;
 	if (had_state && new_last && was_pos == 0 && m.pos != 0 && m.last_result == "void" && m.last_why == "connect" && !m.lobby_ready && !m.test) {
-		log("Rooms 2: the lobby set this player AWAY (its session didn't start in time)");
-		notices.push_back({ Notice::tip, tr::line(tr::ROOM2_SET_AWAY) });
+		log("Rooms 2: the lobby set this player AWAY (its session didn't start in time)" + std::string(m.last_twice ? "; the second time in a row with " + online_menu::clean_name(peer_name) + ": the two kept apart a while" : ""));
+		notices.push_back({ Notice::tip, m.last_twice ? tr::line(tr::ROOM2_PAIR_BARRED, { { "name", online_menu::clean_name(peer_name) } }) : tr::line(tr::ROOM2_SET_AWAY) });
+	}
+	// (6h) the one who stays, the same two's second void (connect) in a row: told the next in line plays them (the lobby keeps
+	// the other off this table a while), never seated against them again at once
+	if (had_state && new_last && was_pos == 0 && m.pos == 0 && m.last_result == "void" && m.last_why == "connect" && m.last_twice && !m.test) {
+		log("Rooms 2: couldn't connect with " + online_menu::clean_name(peer_name) + " twice in a row: the lobby keeps the two apart a while");
+		notices.push_back({ Notice::tip, tr::line(tr::ROOM2_PAIR_BARRED_STAY, { { "name", online_menu::clean_name(peer_name) } }) });
 	}
 	// a seat's watch key, come after its seat (the lobby arms the Watch first): this side's match sent from now
 	if (m.in_seat && m.seated && m.seat.token == m.played_token && is_host && wkey.empty() && !m.seat.wkey.empty()) {
