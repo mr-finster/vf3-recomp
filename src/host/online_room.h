@@ -65,6 +65,8 @@ struct RoomMember
 	std::string phase = "EMPTY", holder;   // (holder: the streak's side, "a" or "b", "" none)
 	int streak = 0, n = 0;
 	std::string last_result, last_why, last_winner;   // (how the last match ended: a, b, draw, forfeit, void)
+	bool last_twice = false;   // (6h: a void (connect) for the same two the second time in a row: the lobby keeps them apart a while)
+	std::string bar_name;      // (6h: the one the lobby keeps this player from (you.bar): passed over in the line while they're at the table)
 	int last_n = -1;
 	std::vector<Who> line;
 	int pos = -1;                   // (0 at the table, 1.. in the line, -1 not known yet or a watcher)

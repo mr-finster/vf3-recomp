@@ -998,6 +998,8 @@ const R2 = {
 	CONNECT_BACK: 2,          // (a member whose new pair didn't start this many times in a row (blamed each time): to the back, not the front)
 	HOLDER_FAILS: 3,          // (a streak's holder whose new pairs didn't start this many times in a row, each blamed on the newcomer:
 	                          // the holder's the one who can't play, unseated itself the next time)
+	PAIR_FAILS: 2,            // (6h: the same two whose session didn't start this many times in a row: not seated together again for
+	PAIR_BAR_MS: 180000,      // PAIR_BAR_MS, while the one who stays is at the table and neither's addresses change (r2_barred))
 };
 const R2_MATCH = new Set(['CONNECTING', 'PLAYING', 'DECIDED']);
 const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
@@ -1090,13 +1092,34 @@ function r2_rematch(r, now) {
 }
 // The first READY member in line (AWAY ones passed over, their places kept): the next to play, or null
 function r2_next(r) {
-	return r.line.find((x) => r.members[x] && !r.members[x].away) || null;
+	return r.line.find((x) => r.members[x] && !r.members[x].away && !r2_barred(r, x)) || null;
+}
+// (6h, reno's 3-player test: a challenger whose game never reached the holder's, seated again every time it turned READY
+// again, the room spinning on 25 s voids, match after match) The same two whose new session didn't start PAIR_FAILS times in
+// a row (r.pf, nothing started between): r.bar {x: the one unseated, y: the one who stayed, until, the two's addresses}. x is
+// passed over in the line while y is at the table, till until, or either's addresses change (its link gathered again, or
+// entered again): the next READY member plays y meanwhile; x READY waits its turn against someone else. Both told
+// (table.last.twice; you.bar for x). Older games: as a member passed over (their AWAY note as before)
+// (its addresses' IPs and whether it has a relay: a link gathered again only as a game does after a failed start (a new
+// port, the same network) changes nothing; a new network, or a relay got at last, lets the bar go)
+const r2_ip = (a) => String(a).replace(/:\d+$/, '');
+const r2_addr = (m) => (m ? JSON.stringify([[...new Set((Array.isArray(m.who.cands) ? m.who.cands : []).map(r2_ip))].sort(), !!m.who.relay]) : '');
+function r2_barred(r, x) {
+	const b = r.bar, t = r.t;
+	return !!(b && b.x === x && (t.a === b.y || t.b === b.y) && t.a !== x && t.b !== x);
+}
+// (the bar let go: its time up, the one who stayed gone from the table, either's addresses changed, either gone)
+function r2_bar_over(r, now) {
+	const b = r.bar, t = r.t;
+	if (!b) return false;
+	const X = r.members[b.x], Y = r.members[b.y];
+	return now >= b.until || !X || !Y || (t.a !== b.y && t.b !== b.y) || r2_addr(X) !== b.ax || r2_addr(Y) !== b.ay;
 }
 function r2_call(r, now, mid) {   // (GET READY: the next to play, unless one is already: a READY member ahead of them who just came back waits their turn)
 	if (!r.ready) r.ready = { mid, deadline: now + R2.GET_READY_MS };
 }
 // (what members are told of: the table, the line, who's getting ready, the members, READY or AWAY, watching or not)
-const r2_sig = (r) => JSON.stringify([r.t, r.line, r.ready, Object.entries(r.members).map(([k, m]) => k + (m.away ? '*' : '') + (m.watcher ? 'w' : ''))]);
+const r2_sig = (r) => JSON.stringify([r.t, r.line, r.ready, r.bar ? r.bar.x : '', Object.entries(r.members).map(([k, m]) => k + (m.away ? '*' : '') + (m.watcher ? 'w' : ''))]);
 // Where the table goes from here, nothing pending: a match on stays on; after one (READY, both still seated) the next
 // READY member got ready (3 s, then seated), or the two play on (nobody ready in line: as an empty line); one seated: the
 // next READY member seated at once, or SOLO; none: the first READY member in line takes the table, or EMPTY
@@ -1259,9 +1282,9 @@ function r2_away(r, mid, now, out_n = null) {
 	return null;
 }
 // The seated side that can't play this pair (AWAY, or its session never started) back to the front of the line, AWAY
-function r2_unseat(r, side, why, now) {
+function r2_unseat(r, side, why, now, extra = null) {
 	const t = r.t, mid = t[side], m = r.members[mid];
-	t.last = { result: 'void', why, n: t.n };
+	t.last = { result: 'void', why, n: t.n, ...(extra || {}) };
 	t[side] = null;
 	if (t.holder === mid) { t.holder = null; t.streak = 0; }
 	t.phase = 'SOLO';
@@ -1288,13 +1311,24 @@ function r2_connect_failed(r, now) {
 		t.hf = { mid: H, n: t.n, count };
 		if (count >= R2.HOLDER_FAILS) { side = holder; t.hf = null; }
 	}
-	r2_unseat(r, side, 'connect', now);
+	// (6h: the same two again and again: barred from each other a while, PAIR_FAILS in a row)
+	const key = [t.a, t.b].sort().join(' ');
+	r.pf = r.pf && r.pf.key === key ? { key, count: r.pf.count + 1 } : { key, count: 1 };
+	let twice = null;
+	if (t.a && t.b && r.pf.count >= R2.PAIR_FAILS) {
+		const x = t[side], y = t[r2_other(side)];
+		r.bar = { x, y, until: now + R2.PAIR_BAR_MS, ax: r2_addr(r.members[x]), ay: r2_addr(r.members[y]) };
+		r.pf = null;
+		twice = { twice: true };
+	}
+	r2_unseat(r, side, 'connect', now, twice);
 }
 // (both said started: the match on, a result within PLAYING_MAX_MS; their failures to start forgotten)
 function r2_on(r, now) {
 	const t = r.t;
 	t.phase = 'PLAYING'; t.restart = false; t.playon = false; t.deadline = now + R2.PLAYING_MAX_MS; t.hf = null;
 	for (const x of [t.a, t.b]) if (r.members[x]) r.members[x].connect_fails = 0;
+	r.pf = null;   // (6h: the two did start: their failures in a row over)
 	r.active = now;
 }
 // (hotfix 4: a seated member's game starting its session: the holder's (or either, no holder), its ending over, so the
@@ -1416,6 +1450,7 @@ function r2_won(r, side, raise, last, now) {
 const r2_moved = (r) => JSON.stringify([r.t, r.ready, r.line]);
 function r2_due(r, now, alive) {
 	let changed = false;
+	if (r.bar && r2_bar_over(r, now)) { r.bar = null; r2_advance(r, now); changed = true; }   // (6h: the two may be seated together again)
 	for (let i = 0; i < 200; i++) {
 		const t = r.t, was = r2_moved(r);
 		if (r.ready && now >= r.ready.deadline) { if (r.members[r.ready.mid]) r2_take(r, r.ready.mid, now); else { r.ready = null; r2_advance(r, now); } }   // (GET READY's 3 s up: seated)
@@ -1453,7 +1488,8 @@ function r2_view(r, mid, now, watch_on) {
 		table: { a: pub(t.a), b: pub(t.b), phase: t.phase, streak: t.streak, holder: r2_side(r, t.holder), n: t.n, last: t.last, ...(t.phase === 'CONNECTING' ? { hc: !!t.hc } : {}),
 			match: t.match ? { n: t.match.n, streak: t.match.streak, holder: t.match.holder && r.members[t.match.holder] ? r.members[t.match.holder].who.name : '' } : null },
 		line: r.line.map(inl),
-		you: { mid, pos: side ? 0 : m.watcher ? -1 : r.line.indexOf(mid) + 1, ...(side ? { side } : {}), ...(m.watcher ? { watcher: true } : {}), seat, ready: !m.away },
+		you: { mid, pos: side ? 0 : m.watcher ? -1 : r.line.indexOf(mid) + 1, ...(side ? { side } : {}), ...(m.watcher ? { watcher: true } : {}), seat, ready: !m.away,
+			...(r.bar && r.bar.x === mid && r2_barred(r, mid) ? { bar: { name: r.members[r.bar.y].who.name, ms: Math.max(0, r.bar.until - now) } } : {}) },
 		watchers: Object.values(r.members).filter((x) => x.watcher).length,
 		ready: r.ready ? { pos: r.line.indexOf(r.ready.mid) + 1, deadline_ms: Math.max(0, r.ready.deadline - now), you: r.ready.mid === mid } : null,
 		watch: watch_on ? r.wid : '' };
@@ -1641,6 +1677,7 @@ Object.assign(Room.prototype, {
 		let next = now + 30000;   // (a socket's silence looked at every 30 s)
 		for (const [mid, m] of Object.entries(r.members)) if (!this.v2_socket(mid)) next = Math.min(next, m.seen + R2.GONE_MS + 500);
 		if (r.ready) next = Math.min(next, r.ready.deadline);
+		if (r.bar) next = Math.min(next, r.bar.until);   // (6h: the two barred from each other: looked at when it's up)
 		if ((r.t.phase === 'CONNECTING' || r.t.phase === 'DECIDED' || r.t.phase === 'PLAYING') && r.t.deadline) next = Math.min(next, r.t.deadline);
 		if (r.t.phase === 'DECIDED' && r.t.decide_at > now) next = Math.min(next, r.t.decide_at);   // (a lone report: looked at then, and every 30 s after)
 		if (r.empty_since) next = Math.min(next, r.empty_since + R2.EMPTY_MS);

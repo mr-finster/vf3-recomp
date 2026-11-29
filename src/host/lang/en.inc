@@ -420,6 +420,8 @@ T(ROOM2_CHIP_TABLE, "AT THE TABLE")   // (the same: playing, or waiting at the t
 T(ROOM2_FIRST_PLAYS, "The first one to join plays you at once.")   // (the room page: the one alone at the table)
 T(ROOM2_READY_NOTE, "READY: you play as soon as it's your turn. AWAY: you keep your place; the READY ones go first.")   // (the room page, under the panes)
 T(ROOM2_SET_AWAY, "Your match didn't start in time: you're AWAY. Turn READY on to play.")   // (a note over the game: the lobby set AWAY, the match never got going)
+T(ROOM2_PAIR_BARRED, "You and {name} couldn't connect twice in a row: you're AWAY. With READY on you'll play someone else first, or {name} again in a few minutes.")   // (6h: a note over the game: the lobby's void for the same two the second time in a row, this player unseated: the two kept apart a while)
+T(ROOM2_PAIR_BARRED_STAY, "You and {name} couldn't connect twice in a row: the next in line plays you.")   // (6h: the same, to the one who stays at the table)
 T(ROOM2_AWAY_SAID, "AWAY: you keep your place in line. READY: ON on the room page to play.")   // (a note over the game: SKIP THIS TURN chosen while getting ready)
 T(NOTICE_DROPPED, "The connection dropped. Holding the match for {n} s...")
 T(NOTICE_CARRIES_ON, "It carries on from right here if it comes back")
