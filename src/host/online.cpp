@@ -2601,7 +2601,7 @@ bool Online::step(uint16_t input)
 	// (6b, the gate's VF2 loser_mashes: the lobby already seating the next pair (CONNECTING, this player back in the line)
 	// while this session still plays the winner's ending: the loser's Start held then too, never a rematch the arcade
 	// starts with both in after the lobby moved on)
-	const bool r2_moved_on = r2->pos != 0 || r2->phase == "CONNECTING";
+	const bool r2_moved_on = r2 && (r2->pos != 0 || r2->phase == "CONNECTING");   // (no room member in a Quick match or a code's room: r2 null)
 	const bool r2_ko_hold = r2_play && r2_beaten && (r2->next_ready() || room2_moving_on() || r2->phase == "READY" || r2_moved_on) &&
 	                        (r2->phase == "PLAYING" || r2->phase == "DECIDED" || r2->phase == "READY" || r2->phase == "CONNECTING") &&
 	                        !vf3net::in_select(board);
