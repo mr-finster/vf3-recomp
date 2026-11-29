@@ -4113,7 +4113,8 @@ int main(int argc, char **argv)
 	int preview_w = 0, preview_h = 0, preview_said = -1;
 	uint64_t preview_seq = 0;
 	std::vector<uint32_t> preview_px;
-	float preview_zoom = 1, preview_pan = 0, preview_side = 0, preview_down = 0;
+	float preview_zoom = 1, preview_mid = 0.5f, preview_side = 0, preview_down = 0;
+	float preview_shown = 0.75f, preview_seen = 0.75f, preview_middle = 0.5f;   // (Customize's: the parts of the picture the box and the window show, the fighter's middle in it)
 	// (VF3_RECORD_MENU with VF3_RECORD, a menu's footage: the screen's clock, the story's and the preview's frames the
 	// recording's own, a picture each pass; set below, where the recording is)
 	const bool rec_menu = getenv("VF3_RECORD") && getenv("VF3_RECORD_MENU");
@@ -4142,11 +4143,16 @@ int main(int argc, char **argv)
 		for (const auto &x : steps) st.push_back({ x.in, x.frames });
 		preview->demo(st);
 	};
-	cu.camera = [&](float yaw, float d, float h) {   // (nearer than 1.6: the picture enlarged instead, moved up or down by the height)
-		preview_zoom = d < 1.6f ? 1.6f / d : 1;
-		preview_pan = h;
-		if (preview) preview->camera(yaw, std::max(d, 1.6f), 0);
+	// (nearer than PICTURE_AT the 3D camera stays there and the picture's enlarged instead, the height the point of it at
+	// the box's middle (0 its top, 1 its foot), so the head and the shoes are always there to be seen: VF4 Recomp's)
+	cu.camera = [&](float yaw, float d, float h) {
+		preview_zoom = d < customise::PICTURE_AT ? customise::PICTURE_AT / d : 1;
+		preview_mid = h;
+		if (preview) preview->camera(yaw, std::max(d, customise::PICTURE_AT), 0);
 	};
+	cu.shown = [&] { return preview_shown; };
+	cu.seen = [&] { return preview_seen; };
+	cu.middle = [&] { return preview_middle; };
 	cu.status = [&] {
 		if (!preview) return 3;
 		switch (preview->state()) {
@@ -4226,13 +4232,22 @@ int main(int argc, char **argv)
 			if (st < 2) draw_spinner(r, fx, box.y + box.h * 0.43f, spin_r, spin_w);
 			return;
 		}
-		// the picture as large as covers the window (its pixels the arcade's: 4:3 drawn 4:3), then nearer than 1.6
-		// enlarged round the fighter, moved up or down
+		// the picture as large as covers the window (its pixels the arcade's: 4:3 drawn 4:3), then nearer than
+		// PICTURE_AT enlarged round the fighter, the point of it the height names at the box's middle, never leaving a
+		// gap at an edge
 		const float pw = float(preview_h) * 4 / 3;
 		const float cover = std::max(whole.w / pw, whole.h / preview_h) * preview_zoom;
 		const float dw = pw * cover, dh = preview_h * cover;
-		const float px = pw / 2.0f * (1 + preview_side), py = preview_h / 2.0f * (1 - preview_down);
-		float dx = fx - px * cover, dy = fy - py * cover + preview_pan * (dh - whole.h) / 2;
+		const float px = pw / 2.0f * (1 + preview_side);
+		float dx = fx - px * cover, dy = fy - preview_mid * dh;
+		if (static const bool tl = getenv("VF3_TEST_CU_LOG") != nullptr; tl) {   // (tests: Customize's views as drawn)
+			static float said = -1, said_z = -1;
+			if (said != preview_mid || said_z != preview_zoom) {
+				said = preview_mid, said_z = preview_zoom;
+				fprintf(stderr, "(test) picture: box %.0f,%.0f %.0fx%.0f zoom %.2f mid %.3f shown %.3f seen %.3f middle %.3f dh %.0f dy %.0f\n", box.x, box.y, box.w, box.h,
+				        preview_zoom, preview_mid, preview_shown, preview_seen, preview_middle, dh, std::clamp(dy, whole.h - dh, 0.0f));
+			}
+		}
 		dx = std::clamp(dx, whole.w - dw, 0.0f);
 		dy = std::clamp(dy, whole.h - dh, 0.0f);
 		const SDL_FRect dst{ dx, dy, dw, dh };
@@ -4263,6 +4278,8 @@ int main(int argc, char **argv)
 			const float y = std::clamp(-((fy - (whole.h - preview_h * c1) / 2) / (preview_h * c1) * 2 - 1), -0.9f, 0.9f);
 			if (x != preview_side || y != preview_down) { preview_side = x, preview_down = y; preview->across(x, y); }
 			preview->shape(whole.w / std::max(1.0f, whole.h));
+			// (Customize's views: the box's and the window's share of the picture's height, the fighter's middle in it)
+			preview_shown = box.h / (preview_h * c1), preview_seen = whole.h / (preview_h * c1), preview_middle = (1 - y) / 2;
 		}
 		if (st < 2) {   // (a change on its way: the last picture dimmed lightly, a spinner over it, so it never looks stuck)
 			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);
@@ -4277,8 +4294,6 @@ int main(int argc, char **argv)
 	};
 	auto game_page = [&] {
 		menu_page p{ tr::P_GAME, "", {} };
-		if (!nvram_away) start_preview();   // (its boot under way, so it's ready, or nearly, by the time Customize opens)
-		p.items.push_back({ tr::G_CUSTOMISE, tr::G_CUSTOMISE_HELP, {}, {}, [&] { open_customise(); } });
 		for (int pl = 0; pl < 2; pl++)   // (whose saved looks each player wears)
 			p.items.push_back({ pl ? tr::G_LOOKS_P2 : tr::G_LOOKS_P1, tr::G_LOOKS_HELP,
 				[&, pl] { return book.profiles[size_t(book.player[size_t(pl)])].name; },
@@ -4976,7 +4991,7 @@ int main(int argc, char **argv)
 		if (cfg.practice_fighter == practice::DURAL && !cfg.dural) { prac_dural = true; reset_game(); }   // (her spot on the select)
 		prac.phase = practice_state::STARTING; prac.dummy.kind = cfg.practice_dummy;
 	}
-	auto online_row = [&] { return (board.profile->settings.at ? 5 : 4) + (practice_allowed() ? 1 : 0); };   // (the main page's Online row: Arcade settings and Practice before it when there)
+	auto online_row = [&] { return (board.profile->settings.at ? 6 : 5) + (practice_allowed() ? 1 : 0); };   // (the main page's Online row: Customize after Game, Arcade settings and Practice before it when there)
 	// a newer release out, to be said: the check on, nothing online going on (never in or around a match)
 	auto update_out = [&] {
 		return update_check::AVAILABLE && cfg.update_check && update_check::newer(cfg.update_tag, VF3_VERSION) && update_check::page_ok(cfg.update_url, "vf3-recomp") &&
@@ -4996,6 +5011,10 @@ int main(int argc, char **argv)
 		p.items.push_back({ tr::P_DISPLAY, tr::M_DISPLAY_HELP, {}, {}, [&] { menu.push(display_page()); } });
 		p.items.push_back({ tr::P_SOUND, tr::M_SOUND_HELP, {}, {}, [&] { menu.push(sound_page()); } });
 		p.items.push_back({ tr::P_GAME, tr::M_GAME_HELP, {}, {}, [&] { menu.push(game_page()); } });
+		// (Customize a row of its own after Game, VF4 Recomp's; its fighter booted unseen while the menu's open, offline,
+		// so it's ready, or nearly, when it's chosen)
+		if (online.phase() == Online::Phase::off) start_preview();
+		p.items.push_back({ tr::G_CUSTOMISE, tr::G_CUSTOMISE_HELP, {}, {}, [&] { open_customise(); } });
 		if (board.profile->settings.at)   // (where the program keeps them known)
 			p.items.push_back({ tr::M_ARCADE, tr::M_ARCADE_HELP, {}, {},
 								[&] { if (arcade_before.empty()) arcade_before = arcade_bytes(); menu.push(arcade_page()); } });
@@ -6014,8 +6033,7 @@ int main(int argc, char **argv)
 				else if (w == "customize") {   // (Game > Customize opened over the game)
 					if (menu.is_open()) menu.close();
 					menu.open(main_page());
-					menu.push(game_page());
-					open_customise();
+					open_customise();   // (from the main page, its row after Game)
 				} else if (w.rfind("cu:", 0) == 0) {   // (cu:FIGHTER:CATEGORY: the screen on that fighter and category)
 					int f = 0, c = 0;
 					sscanf(w.c_str() + 3, "%d:%d", &f, &c);
@@ -6131,6 +6149,14 @@ int main(int argc, char **argv)
 			if (e.type == SDL_EVENT_WINDOW_ENTER_FULLSCREEN || e.type == SDL_EVENT_WINDOW_LEAVE_FULLSCREEN) {
 				menu.refresh();
 				if (!hidden && SDL_GetKeyboardFocus() != win) SDL_RaiseWindow(win);   // (the move to a new Space can lose it)
+			}
+			// (F11 and Alt+Enter with the menu open too, unless it's waiting for a key: Alt+Enter was its Enter; and F, as VF4
+			// Recomp's, Customize's screen too, unless a name or a colour's being typed)
+			if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat && menu.is_open() && !menu.capturing()
+			    && (e.key.scancode == SDL_SCANCODE_F11 || (e.key.scancode == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))
+			        || (e.key.scancode == SDL_SCANCODE_F && !(e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_ALT | SDL_KMOD_GUI)) && !menu.typing()))) {
+				set_fullscreen(!is_fullscreen());
+				continue;
 			}
 			if (menu.handle_event(e)) continue;
 			if (fc.on && e.type == SDL_EVENT_MOUSE_MOTION && fc_grabbed) { fc_mouse[0] += e.motion.xrel; fc_mouse[1] += e.motion.yrel; }

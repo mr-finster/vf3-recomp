@@ -122,6 +122,8 @@ public:
 
 	bool is_open() const { return m_open; }
 	bool capturing() const { return bool(m_capture); }   // (a key or a name being typed: every key its)
+	bool typing() const;                  // (or a screen with a text field: its letters typed, not keys)
+	bool over_row() const;                // the pointer is over a row (a screen's on_event: a click there is the row's)
 	void open(menu_page root);            // opens at this page
 	void close();
 	void push(menu_page p);               // a sub-page

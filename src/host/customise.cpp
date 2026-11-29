@@ -107,16 +107,62 @@ const Steps MOVES_DEMO = { { 0, 20 }, { F, 26 }, { 0, 6 }, { P, 3 }, { 0, 5 }, {
 // enlarged: the face, the hands), that close view moved up and down with the stick, U and M or a drag, back with R3 or Home
 struct Cam
 {
-	float yaw = 135, dist = 2.8f, height = 0;
+	float yaw = 135, dist = 2.8f, height = 0.5f;   // (height: the point of the picture at the box's middle, 0 its top, 1 its foot)
 	void clamp()
 	{
 		yaw = std::fmod(std::fmod(yaw, 360.0f) + 360.0f, 360.0f);
 		dist = std::clamp(dist, 0.6f, 4.2f);
-		height = std::clamp(height, -1.0f, 1.0f);
+		height = std::clamp(height, 0.0f, 1.0f);
 	}
 	bool operator!=(const Cam &o) const { return yaw != o.yaw || dist != o.dist || height != o.height; }
 };
 Cam cam, cam_sent{ -1, -1, -1 };
+// Each fighter's eyes over their lowest model (their ankles: where look_preview measures a fighter's span from), in the
+// Ready stance, in their own spans (the preview's unit: each fighter's parts' places' height), by fighter number:
+// measured in the preview's own pictures (the rows of their eyes against the fighter's middle, MIDDLE over the ankles,
+// from PICTURE_AT), then put right by the Head view's (each one's eyes against the line 0.40 down the box)
+constexpr float EYES[looks::FIGHTERS] = { 0.761f, 0.716f, 0.693f, 0.750f, 0.767f, 0.687f, 0.756f, 0.750f, 0.903f, 0.739f, 0.739f, 0.835f, 0.700f };
+float eyes_over_floor(int f) { return EYES[f >= 0 && f < looks::FIGHTERS ? f : 0]; }
+float shown = 0.75f, seen = 0.75f, middle = 0.5f;   // (the host's: the parts of the picture's height the box and the window show; the fighter's middle in it)
+// A view of fighter f, VF4's: enlarged z28 times what's seen from 2.8 (dist 2.8 / z28), the point `over` the ankles at
+// `down` of the way down the box. The picture's made from PICTURE_AT, where that point's at v (the fighter's middle at
+// `middle`; the picture's whole height SPAN_VIEW x the distance / seen spans), enlarged PICTURE_AT / dist; the point at
+// the box's middle (the camera's height) is v less the way from the middle to `down`, in the picture shown
+Cam view(float yaw, float z28, float over, float down)
+{
+	Cam c;
+	c.yaw = yaw;
+	c.dist = 2.8f / z28;
+	const float z = std::max(1.0f, PICTURE_AT / c.dist);
+	const float v = middle - (over - MIDDLE) * seen / (SPAN_VIEW * std::max(c.dist, PICTURE_AT));
+	c.height = std::clamp(v - (down - 0.5f) * shown / z, 0.0f, 1.0f);
+	return c;
+}
+// Each category's own view (VF4's table, CUSTOMIZE-SPEC.md's), the camera moved there quickly (eased, a quarter of a
+// second) when the category or the fighter changes: the head close on the face, the eyes at the same place for every
+// fighter; the upper body from the head; the lower body the legs and shoes, the floor at the same place; colors and the
+// outfit the whole fighter. Each fighter fills the views alike: enlarged by G over their eyes' height, the head's by its
+// square root (heads differ less than heights). Moves: the whole fighter from PICTURE_AT, nothing enlarged (the
+// demonstration walks in, dashes and lunges). The player's own turning or zoom takes over till the next change; Home
+// and R3 go back to the category's view
+Cam framing(int c, int f)
+{
+	const float eyes = eyes_over_floor(f), g = 0.73f / eyes, gh = std::sqrt(g);
+	switch (c) {
+	case C_HEAD: return view(135, 1.93f * gh, eyes, 0.40f);
+	case C_UPPER: return view(135, 1.81f * g, eyes, 0.17f);
+	case C_LOWER: return view(115, 1.6f * g, 0, 0.90f);
+	case C_MOVES: return view(135, 2.8f / PICTURE_AT, MIDDLE, 0.5f);
+	default: return view(135, 1.0f * g, 0, 0.84f);   // (colors, the outfit)
+	}
+}
+Cam cam_goal;
+bool easing = false;
+bool easing_reset = false;   // (the ease is Reset's, asked for: the player's held keys don't cancel it)
+int cam_cat = -1, cam_fighter = -1;   // (the category and fighter whose view was last gone to)
+float cam_shown = 0, cam_seen = 0, cam_middle = 0;  // (and the host's measures then: the box's size changed, the view's worked out again)
+void ease_to(const Cam &g, bool reset = false) { cam_goal = g; easing = true; easing_reset = reset; }
+void steered() { if (!easing_reset) easing = false; }   // (the player's own move)
 SDL_FRect cam_box{};
 bool dragging = false;
 bool held_j = false, held_l = false, held_i = false, held_k = false, held_u = false, held_m = false;
@@ -154,9 +200,10 @@ void steer(float dt)
 			}
 		SDL_free(ids);
 	}
+	if (turn != 0 || zoom != 0 || rise != 0) steered();
 	cam.yaw -= turn * 120 * dt;
 	cam.dist += zoom * 1.6f * dt;
-	cam.height += rise * 0.9f * dt;
+	cam.height -= rise * 0.45f * dt;
 	cam.clamp();
 }
 
@@ -334,7 +381,7 @@ menu_page page(Host &h)
 	// Custom on a colour's row: a colour of the player's own, typed as hex (begun from the one set)
 	auto custom = [&h, look, send](int k) {
 		std::string from;
-		if (const uint32_t c = colour_of(look(), k)) from = hex6(c);
+		if (const uint32_t c = colour_of(look(), k); c && chip_of(c, k) < 0) from = hex6(c);   // (none of one's own yet: empty, VF4's)
 		h.menu.push(online_menu::hex_page(h.menu, tr::CU_CUSTOM_TITLE, tr::CU_CUSTOM_SUB, from,
 		                                  [&h, look, send, k](const std::string &t, std::string &problem) {
 			                                  if (t.size() != 6) { problem = tr::CU_HEX_SIX; return false; }
@@ -465,15 +512,17 @@ menu_page page(Host &h)
 		};
 		switch (e.type) {
 		case SDL_EVENT_MOUSE_BUTTON_DOWN:
-			if (e.button.button == SDL_BUTTON_LEFT && in_box(e.button.x, e.button.y)) { dragging = true; return true; }
+			// (not on a row over the picture, the stage's: a click there is the row's)
+			if (e.button.button == SDL_BUTTON_LEFT && in_box(e.button.x, e.button.y) && !h.menu.over_row()) { dragging = true; return true; }
 			break;
 		case SDL_EVENT_MOUSE_BUTTON_UP:
 			if (dragging) { dragging = false; return true; }
 			break;
 		case SDL_EVENT_MOUSE_MOTION:
 			if (dragging) {
+				steered();
 				cam.yaw -= e.motion.xrel * 0.4f;
-				cam.height += e.motion.yrel * 0.006f;
+				cam.height -= e.motion.yrel * 0.003f;   // (dragged up: the picture goes up with the hand)
 				cam.clamp();
 				return true;
 			}
@@ -481,7 +530,7 @@ menu_page page(Host &h)
 		case SDL_EVENT_MOUSE_WHEEL: {
 			float mx = 0, my = 0;
 			SDL_GetMouseState(&mx, &my);
-			if (in_box(mx, my)) { cam.dist -= e.wheel.y * 0.25f; cam.clamp(); return true; }
+			if (in_box(mx, my)) { steered(); cam.dist -= e.wheel.y * 0.25f; cam.clamp(); return true; }
 			break;
 		}
 		case SDL_EVENT_KEY_DOWN: case SDL_EVENT_KEY_UP: {
@@ -491,11 +540,15 @@ menu_page page(Host &h)
 			if (k) { *k = e.type == SDL_EVENT_KEY_DOWN; return true; }
 			break;
 		}
+		case SDL_EVENT_WINDOW_FOCUS_LOST:   // (a key let go in another window never comes here: none held now)
+			held_j = held_l = held_i = held_k = held_u = held_m = false;
+			dragging = false;
+			return false;
 		default: break;
 		}
 		if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
 			switch (e.gbutton.button) {
-			case SDL_GAMEPAD_BUTTON_RIGHT_STICK: cam = Cam{}; return true;
+			case SDL_GAMEPAD_BUTTON_RIGHT_STICK: ease_to(framing(cat, fighter()), true); return true;
 			case SDL_GAMEPAD_BUTTON_LEFT_SHOULDER: step_fighter(-1); return true;
 			case SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER: step_fighter(+1); return true;
 			case SDL_GAMEPAD_BUTTON_BACK: step_stage(+1); return true;
@@ -516,7 +569,7 @@ menu_page page(Host &h)
 			case SDLK_DELETE:
 				if (const int sel = h.menu.selected(); sel >= TILE && sel < TILE + TILES) { remove(sel - TILE); h.menu.refresh(); return true; }
 				return false;
-			case SDLK_HOME: cam = Cam{}; return true;
+			case SDLK_HOME: ease_to(framing(cat, fighter()), true); return true;
 			case SDLK_TAB: step_stage(e.key.mod & SDL_KMOD_SHIFT ? -1 : +1); return true;
 			default: return false;
 			}
@@ -532,7 +585,27 @@ menu_page page(Host &h)
 			const bool demo = cat == C_MOVES && hover == 0;
 			if (demo != demo_on && h.demo) { h.demo(demo ? MOVES_DEMO : Steps{}); demo_on = demo; }
 		}
-		if (cam_last && now > cam_last) steer(std::min(0.1f, float(now - cam_last) / 1e9f));
+		const float dt = cam_last && now > cam_last ? std::min(0.1f, float(now - cam_last) / 1e9f) : 0;
+		if (h.shown) shown = h.shown();
+		if (h.seen) seen = h.seen();
+		if (h.middle) middle = h.middle();
+		// (a new category or fighter: its view; the box's measures changed while at a view (or on the way): worked out again)
+		if (cat != cam_cat || fighter() != cam_fighter ||
+		    ((std::fabs(shown - cam_shown) > 0.005f || std::fabs(seen - cam_seen) > 0.005f || std::fabs(middle - cam_middle) > 0.005f) && (easing || !(cam != cam_goal)))) {
+			cam_cat = cat, cam_fighter = fighter(), cam_shown = shown, cam_seen = seen, cam_middle = middle;
+			ease_to(framing(cat, cam_fighter));
+		}
+		if (dt > 0) steer(dt);
+		if (easing && dt > 0) {   // (most of the way in 0.25 s: 1 - e^-12t; the yaw the short way round)
+			const float k = 1 - std::exp(-12 * dt);
+			const float turn = std::fmod(std::fmod(cam_goal.yaw - cam.yaw, 360.0f) + 540.0f, 360.0f) - 180;
+			cam.yaw += turn * k;
+			cam.dist += (cam_goal.dist - cam.dist) * k;
+			cam.height += (cam_goal.height - cam.height) * k;
+			if (std::fabs(turn) < 0.2f && std::fabs(cam_goal.dist - cam.dist) < 0.002f && std::fabs(cam_goal.height - cam.height) < 0.002f)
+				cam = cam_goal, easing = easing_reset = false;
+			cam.clamp();
+		}
 		cam_last = now;
 		cam_box = box;
 		if (cam != cam_sent && h.camera) { h.camera(cam.yaw, cam.dist, cam.height); cam_sent = cam; }
@@ -720,6 +793,11 @@ menu_page page(Host &h)
 	if (h.demo) h.demo({});
 	demo_on = false;
 	cam_sent = Cam{ -1, -1, -1 };
+	if (h.shown) shown = h.shown();
+	if (h.seen) seen = h.seen();
+	if (h.middle) middle = h.middle();
+	cam = framing(cat, fighter()), cam_cat = cat, cam_fighter = fighter(), easing = easing_reset = false;   // (opened: straight to the category's view)
+	cam_goal = cam, cam_shown = shown, cam_seen = seen, cam_middle = middle;   // (that view the goal: worked out again as the box's real size comes)
 	cam_last = 0;
 	dragging = false;
 	held_j = held_l = held_i = held_k = held_u = held_m = false;

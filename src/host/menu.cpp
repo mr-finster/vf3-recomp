@@ -96,8 +96,15 @@ struct menu_listener : Rml::EventListener
 		if (ev.GetId() == Rml::EventId::Click) {
 			const menu_item &it = menu->m_stack.back().items[size_t(i)];
 			const Rml::Element *t = ev.GetTargetElement();
-			if (it.activate) menu->activate();
-			else if (it.change) menu->click_change(t && t->IsClassSet("back") ? -1 : +1);   // (the "<": down)
+			// (a row with both, Customize's stage and profile: its arrows step it, the rest of it is its button (VF4
+			// Recomp's); a step with no value to see an end by, a screen's own, which wraps itself)
+			const bool arrow = t && t->IsClassSet("tri");
+			const int dir = t && t->IsClassSet("back") ? -1 : +1;   // (the "<": down)
+			if (it.change && (arrow || !it.activate)) {
+				if (it.value) menu->click_change(dir);
+				else menu->change(dir);
+			}
+			else if (it.activate) menu->activate();
 		}
 	}
 };
@@ -773,6 +780,19 @@ void game_menu::replace(menu_page p, int sel)
 	const menu_page &q = m_stack.back();
 	m_sel = sel >= 0 && sel < int(q.items.size()) && !q.items[sel].info ? sel : first_selectable(q);
 	if (m_open) build();
+}
+
+bool game_menu::typing() const
+{
+	return m_capture || (m_open && on_screen() && !m_stack.empty() && m_stack.back().text);
+}
+
+bool game_menu::over_row() const
+{
+	if (!m || !m->ctx || !m_mouse_seen) return false;
+	for (Rml::Element *e = m->ctx->GetElementAtPoint(Rml::Vector2f(float(m_mouse_x), float(m_mouse_y))); e; e = e->GetParentNode())
+		if (e->IsClassSet("row")) return !e->IsClassSet("info");
+	return false;
 }
 
 void game_menu::refresh()

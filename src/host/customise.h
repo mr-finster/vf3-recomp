@@ -13,6 +13,17 @@
 
 namespace customise {
 
+// The picture's own camera distance (VF4's units, look_preview's: 2.8 the whole fighter): nearer than this, the 3D camera
+// stays here and the picture's enlarged instead, so a close view keeps the head and the shoes there to be seen; from
+// this far there's room over the tallest head for the head views to put every fighter's eyes at one height (VF4
+// Recomp's 3.6)
+inline constexpr float PICTURE_AT = 3.6f;
+// The preview's own measures (look_preview::draw), in a fighter's spans (their parts' places' height, 5th to 95th of a
+// hundred, from their lowest: about the ankles): the point it puts at the box's middle, MIDDLE over the lowest; and the
+// picture's whole height at a camera distance of 1 with all of it shown, SPAN_VIEW spans (measured in its pictures:
+// from PICTURE_AT a 16:9 window shows 2.14 spans, the middle 0.46 over the ankles)
+inline constexpr float MIDDLE = 0.46f, SPAN_VIEW = 0.446f;
+
 struct Host
 {
 	game_menu &menu;
@@ -21,7 +32,12 @@ struct Host
 	std::function<void(int fighter, const looks::Look &look)> show;   // what the picture's to show (a fighter number)
 	std::function<int()> status;                                  // the picture: 0 none yet, 1 loading, 2 showing, 3 none to be had
 	std::function<void(SDL_Renderer *, const SDL_FRect &)> picture;
-	std::function<void(float yaw, float distance, float height)> camera;   // the picture's camera (customise_preview.h)
+	// the picture's camera (customise_preview.h): nearer than PICTURE_AT the 3D camera stays there and the picture's
+	// enlarged PICTURE_AT / distance; height: the point of the picture at the box's middle, 0 its top, 1 its foot
+	std::function<void(float yaw, float distance, float height)> camera;
+	std::function<float()> shown;    // the part of the picture's height the box shows, unenlarged
+	std::function<float()> seen;     // the part of the picture's height the window shows, unenlarged (its 4:3 covers a wider one)
+	std::function<float()> middle;   // where the fighter's middle (MIDDLE over their lowest) is in the picture, 0 its top, 1 its foot
 	// the stage behind the fighter (the game's stage numbers; empty: none to choose), the one shown, and a change to it
 	std::vector<int> stages;
 	int stage = 0;
