@@ -343,7 +343,7 @@ void pages(game_menu &gm, int w, int h)
 		{ A_DIFFICULTY, A_DIFFICULTY_HELP, A_EASY }, { A_DIFFICULTY, A_DIFFICULTY_HELP, A_NORMAL }, { A_DIFFICULTY, A_DIFFICULTY_HELP, A_HARD },
 		{ A_STAGE_SELECT, A_STAGE_SELECT_HELP, A_VARIABLE }, { A_STAGE_SELECT, A_STAGE_SELECT_HELP, A_FULL }, { A_CPU_ORDER, A_CPU_ORDER_HELP, A_RANDOM },
 		{ A_COUNTRY, A_COUNTRY_HELP, A_JAPAN }, { A_COUNTRY, A_COUNTRY_HELP, A_USA }, { A_COUNTRY, A_COUNTRY_HELP, A_ASIA } });
-	page_shots(gm, w, h, "pages_cheats.png", P_CHEATS, { { C_DURAL, C_DURAL_HELP, on }, { C_DURAL_STAGE, C_DURAL_STAGE_HELP, C_DURAL_STAGE_START } });
+	page_shots(gm, w, h, "pages_cheats.png", P_CHEATS, { { C_DURAL, C_DURAL_HELP, on }, { C_DURAL_STAGE, C_DURAL_STAGE_GP_HELP, C_DURAL_STAGE_START_GP } });
 	page_shots(gm, w, h, "pages_cheats_ways.png", P_CHEATS, {   // (Dural's stage: each way's value and help)
 		{ C_DURAL_STAGE, C_DURAL_STAGE_OFF_HELP, off }, { C_DURAL_STAGE, F(C_DURAL_STAGE_BUTTON_HELP, { { "button", std::string(CTL_GUARD) } }), CTL_GUARD },
 		{ C_DURAL_STAGE, F(C_DURAL_STAGE_BUTTON_HELP, { { "button", std::string(CTL_ESCAPE) } }), CTL_ESCAPE },
@@ -391,7 +391,7 @@ void pages(game_menu &gm, int w, int h)
 	}
 	// the toasts (bottom right): each of the longest
 	for (const std::string &t : { fill(CPU_NOTICE_CUT, { { "why", CPU_WHY_NO_DRIVER }, { "todo", CPU_TODO_OTHER_DRIVER } }), std::string(SETUP_HELD),
-	                              fill(DURAL_STAGE_WAIT, { { "n", "12" } }), std::string(DURAL_STAGE_NOT_NOW), fill(SETUP_DONE_BOTH, { { "player", "1" }, { "other", "2" } }),
+	                              fill(SETUP_DONE_BOTH, { { "player", "1" }, { "other", "2" } }),
 	                              std::string(CTL_RESET_FORGOTTEN), std::string(SETUP_STEAM), std::string(LINK_IS_TEAM_BATTLE),
 	                              fill(UPD_TOAST, { { "v", "0.1.23-alpha" } }) }) {
 		gm.toast(t);
@@ -1582,6 +1582,11 @@ int main(int argc, char **argv)
 	shot("waiting_start.png", w, h);
 	gm.set_banner(tr::BANNER_PRESS, tr::BANNER_FOR_REMATCH, "OPTIONS");
 	shot("rematch.png", w, h);
+	// (Cheats > Dural's stage: a pick waiting online, counted down on the stage screen; none left for it)
+	gm.set_banner(tr::fill(tr::DURAL_STAGE_IN, { { "n", "12" } }), tr::DURAL_STAGE_IN_SUB, "", true);
+	shot("dural_stage_in.png", w, h);
+	gm.set_banner(tr::DURAL_STAGE_NOT_NOW, tr::DURAL_STAGE_NOT_NOW_SUB, "", true);
+	shot("dural_stage_not_now.png", w, h);
 	gm.set_banner(tr::BANNER_PRESS, tr::BANNER_FOR_REMATCH, "+");   // (a pad's Start as the Deck names it: one sign, in the middle of its box)
 	shot("rematch_plus.png", w, h);
 	// Rooms 2's banners over the game: the ready check's countdown, you're next, a new challenger, the loser's

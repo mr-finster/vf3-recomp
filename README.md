@@ -203,7 +203,7 @@ game's own camera), with the game's plain colour above and below it.
   matches are always first to 3, whatever the rounds to win (vs player) here.
   **Stage select** has the arcade's own options by name: **Off** (each two-player match on the game's next stage,
   starting from a random one) or **Challenger** (the challenger picks the stage, so on every rematch
-  the loser picks, as Japanese arcades had it; the stage's Dural version is easiest with Menu > Cheats > Dural's stage, in the way you choose). Team Battle also lists **Variable** and **Full**, the arcade's own, not yet known (no stage screen seen between two players).
+  the loser picks, as Japanese arcades had it; the stage's Dural version: hold Start and press Guard, Menu > Cheats > Dural's stage, on by default). Team Battle also lists **Variable** and **Full**, the arcade's own, not yet known (no stage screen seen between two players).
   **Stage select**'s Variable and Full were never seen to show a stage screen between two players. **CPU opponents'
   order** is offline only: online never plays the computer.
   **Debug mode** (issue #37, offline only): the arcade's hidden debug mode without its code: the CPU load, polygons, hits and damage on the screen; in a fight, P2 Guard held and P2 Start pause the game, P1 Start then runs a frame at a time, P1 Start with P2 Start held goes on.
@@ -252,21 +252,20 @@ get a stage's Dural version every time. The arcade gives it only to the picker h
 screen's timer (a count kept since power-on decides which), so its own trick (Start held while confirming, or till the
 timer runs out) gives Team Battle's VF3 version of the stage most times and the Dural one about 1 time in 17. The ways:
 
-- **Off**: the arcade's own.
-- **Start + any button** (as v0.1.22-alpha): hold Start and confirm with Punch, Kick, Guard or Escape for the Dural
-  version; hold Start till the timer runs out for the stage as VF3 had it, every time (where the end would have been
-  Dural's, it picks a second early); a button without Start is the plain stage.
+- **Start + Guard / Punch** (#36; on by default from v0.1.23-alpha, and what v0.1.22-alpha's Start + any button became):
+  hold Start and press Guard for the Dural version, Punch for the VF3 version every time (the press is held for you, at
+  most about a second, past the one second that would have made it Dural's); a button alone, or Start with Kick or
+  Escape, is the plain stage (Start let go for you first). Start held till the timer runs out stays the arcade's.
 - **Guard**, **Punch**, **Kick** or **Escape** (as v0.1.16 to v0.1.21 had Guard): confirm with that button, Start held
   or not, for the Dural version. The other buttons and Start stay the arcade's: hold Start and confirm with another
   button for the VF3 version (or Dural's, by the arcade's luck), or hold it till the timer runs out.
-- **Start + Guard / Punch** (#36): a button alone is the plain stage; hold Start and press Guard for the Dural version,
-  Punch for the VF3 version every time (the press is held for you, at most about a second, past the one second that
-  would have made it Dural's). Start with Kick or Escape, or till the timer runs out, stays the arcade's.
+- **Off**: the arcade's own (a settings.ini from before v0.1.23-alpha had Off as no setting at all: it's on once).
 
-For the Dural version the cheat holds Start for you and makes the pick at the right second, at once or up to about 12 s
-later. Offline it always works. Online it's only your inputs, so your opponent needs nothing (any version) and sees the
-same stage, but about a third of the Dural picks have no second left for it: the stage is then the arcade's (a notice
-says so). The arcade's stage screen never gives the Dural version of two stages, the cave and Aoi's river, and the
+For the Dural version the cheat holds Start for you and makes the pick at the right second. Offline that's at once, every
+time (the count set for the second it is). Online it's only your inputs, so your opponent needs nothing (any version)
+and sees the same stage: the pick waits for the right second, up to about 12 s, counted down on the stage screen
+("Dural's stage in 7"), and about a third of the Dural picks have no second left for it: the stage is then the
+arcade's (the screen says so). The arcade's stage screen never gives the Dural version of two stages, the cave and Aoi's river, and the
 cheat leaves those to the game too (issue #36), but for Team Battle's cave: its VF3 version, which the cheat picks
 there, looks the same as its Dural version. (The 1 vs 1 opening's daytime Great Wall is the Great Wall's VF3 version, the
 one Start gives; the stages the screen never offers, two test rooms and a second subway, only a change to the game's
