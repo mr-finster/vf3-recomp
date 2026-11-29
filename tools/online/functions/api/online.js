@@ -38,10 +38,30 @@ const NAME = /^[A-Z0-9 .!?-]{1,10}$/, ROOM = /^[A-Z0-9 .!?'-]{1,16}$/, CODE = /^
 function who(p) {
 	return p && typeof p === 'object' && typeof p.name === 'string' && NAME.test(p.name) ? { name: p.name, country: typeof p.country === 'string' && /^[A-Z]{2}$/.test(p.country) ? p.country : '' } : null;
 }
+// (a Rooms 2 room, v: 2: its table's two (a seat empty: null), the winner's streak, its line, no p1 or code of its own;
+// its code and its match's watch code under room2, none for a locked room; the watch code, score and round only while
+// a match is on and watching's on)
+const PHASES = ['EMPTY', 'SOLO', 'READY', 'CONNECTING', 'PLAYING', 'DECIDED'];
+function room2(r, watch) {
+	const seats = Array.isArray(r.table) ? [0, 1].map((i) => who(r.table[i])) : [null, null];
+	if (!seats[0] && !seats[1]) return null;
+	if (r.state !== 'waiting' && r.state !== 'playing') return null;
+	const locked = r.locked === true, r2 = r.room2 && typeof r.room2 === 'object' ? r.room2 : {};
+	const code = !locked && CODE.test(r2.code) ? r2.code : '';
+	if (!code && !locked) return null;   // (no way in: not listed)
+	const playing = r.state === 'playing' && !!seats[0] && !!seats[1];
+	const wcode = watch && playing && code && CODE.test(r2.watch) ? r2.watch : '';
+	const score = Array.isArray(r.score) && r.score.length === 2 ? r.score.map((x) => Math.min(count(x), 99)) : null;
+	return { v: 2, game: r.game, state: playing ? 'playing' : 'waiting', name: typeof r.name === 'string' && ROOM.test(r.name) ? r.name : '', locked, region: REGION.test(r.region) ? r.region : '',
+		since: count(r.since), older: r.older === true, table: seats, streak: Math.min(count(r.streak), 9999), line: Math.min(count(r.line), 99), ready: Math.min(count(r.ready), 99),
+		phase: PHASES.includes(r.phase) ? r.phase : '', watchers: watch ? count(r.watchers) : 0,
+		...(watch && playing && score ? { score, round: Math.min(count(r.round), 99) } : {}), ...(code ? { room2: { code, ...(wcode ? { watch: wcode } : {}) } } : {}) };
+}
 function rooms(list, watch) {
 	const out = [];
 	for (const r of Array.isArray(list) ? list : []) {
 		if (out.length >= MAX_ROOMS || !r || typeof r !== 'object' || !GAMES.includes(r.game)) continue;
+		if (r.v === 2) { const x = room2(r, watch); if (x) out.push(x); continue; }
 		const p1 = who(r.p1), locked = r.locked === true;
 		const base = { game: r.game, name: typeof r.name === 'string' && ROOM.test(r.name) ? r.name : '', locked, region: REGION.test(r.region) ? r.region : '', since: count(r.since),
 			older: r.older === true, queue: Math.min(count(r.queue), 99), watchers: count(r.watchers), ...(!locked && CODE.test(r.code) ? { code: r.code } : {}) };
