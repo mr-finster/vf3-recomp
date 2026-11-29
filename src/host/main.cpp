@@ -1904,7 +1904,7 @@ int main(int argc, char **argv)
 	sysinfo::tune();
 	fast_thread();
 	const std::string system = sysinfo::describe();
-	fprintf(stderr, "Virtua Fighter 3 Recomp %s (%s) (%s, online %s) on %s\n", VF3_VERSION, BUILD_MARK, VF3_DATE, vf3net::online_version(VF3_VERSION).c_str(), system.c_str());
+	fprintf(stderr, "Virtua Fighter 3 Recomp %s%s%s%s (%s, online %s) on %s\n", VF3_VERSION, *BUILD_MARK ? " (" : "", BUILD_MARK, *BUILD_MARK ? ")" : "", VF3_DATE, vf3net::online_version(VF3_VERSION).c_str(), system.c_str());
 	// a Steam Deck, with Steam (its SteamDeck variable) or not (its APU: the LCD model's 0405, the OLED's 0932)
 	const bool deck = getenv("SteamDeck") || system.find("Custom APU 0405") != std::string::npos || system.find("Custom APU 0932") != std::string::npos;
 	if (deck && !getenv("SteamDeck")) fprintf(stderr, "a Steam Deck (its APU), started without Steam\n");
@@ -3401,7 +3401,7 @@ int main(int argc, char **argv)
 	game_menu &menu = *menu_owner;
 	if (!menu.init(win, ren, find_assets()))
 		fprintf(stderr, "no menu: its files (assets/ui) weren't found\n");
-	menu.set_footer(std::string("Virtua Fighter 3 Recomp ") + VF3_VERSION + " (" + BUILD_MARK + ")" + (*VF3_DATE ? std::string(" \u00b7 ") + VF3_DATE : std::string()));
+	menu.set_footer(std::string("Virtua Fighter 3 Recomp ") + VF3_VERSION + (*BUILD_MARK ? std::string(" (") + BUILD_MARK + ")" : std::string()) + (*VF3_DATE ? std::string(" \u00b7 ") + VF3_DATE : std::string()));
 	bool running = true, paused = false;
 	// P pressed with a frame's first half run (smooth motion: half, below): the pause taken once that frame is done, so a
 	// paused game is always between two frames (the free camera builds the frame on show again from the board then)
