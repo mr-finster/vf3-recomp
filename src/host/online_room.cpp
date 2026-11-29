@@ -173,7 +173,7 @@ bool Online::room2_begin(const OnlineSettings &s, const std::string &code_in, bo
 	if (create) {   // (the rules it's made with, as the room's till the lobby's word: Room settings shows them, never this player's saved ones)
 		r2->has_rules = true;
 		r2->rule_change = s.rule_change;
-		r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_custom = false;
+		r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_custom = s.rule_custom;
 	}
 	r2->step = 0;
 	code = code_in;
@@ -292,6 +292,8 @@ bool Online::room2_apply(const Value &st, double known_at)
 	return true;
 }
 
+bool Online::room_rule_off() const { return r2 && !r2->rule_custom; }
+
 void Online::room2_state(const Value &st)
 {
 	if (!r2 || st.kind != Value::object) return;
@@ -307,11 +309,12 @@ void Online::room2_state(const Value &st)
 		m.rule_side = truthy(ru["side"]);
 		m.rule_change = truthy(ru["change"]);
 		m.rule_dural = truthy(ru["dural"]);
-		m.rule_custom = truthy(ru["custom"]);
+		m.rule_custom = truthy(ru["random"]);   // (Random and custom fighters: the lobby's "random" key, VF1's and VF2's ("custom" unused))
 		m.rule_stage = ru["stage"].kind != Value::boolean || ru["stage"].b;
 		m.rule_max = num(ru["max"], 0, 99, 0);
-		m.lobby_rules = { true, m.rule_side, m.rule_change, m.rule_dural, m.rule_stage, m.rule_max };
+		m.lobby_rules = { true, m.rule_side, m.rule_change, m.rule_dural, m.rule_stage, m.rule_max, m.rule_custom };
 		const std::string said = std::string("the winner may change side ") + (m.rule_side ? "yes" : "no") + ", character " + (m.rule_change ? "yes" : "no") +
+		                         ", random and custom fighters " + (m.rule_custom ? "yes" : "no") +
 		                         ", Dural " + (m.rule_dural ? "yes" : "no") + ", players at most " + (m.rule_max ? std::to_string(m.rule_max) : std::string("no limit")) +
 		                         ", the challenger's stage select " + (m.rule_stage ? "yes" : "no");
 		if (said != m.rules_said) { m.rules_said = said; log("Rooms 2: the room's rules, as the lobby has them: " + said); }
@@ -598,7 +601,8 @@ void Online::room2_poll()
 				extra += std::string(",\"listed\":") + (w.room_who >= 1 ? "true" : "false") + (w.room_name.empty() ? "" : ",\"room\":" + quote(w.room_name));
 				if (!release.empty()) extra += ",\"build\":" + quote(release);   // (an older build given this room's code is told "The host has <it>")
 				extra += std::string(",\"rules\":{\"side\":") + (w.rule_side ? "true" : "false") + ",\"dural\":" + (w.rule_dural ? "true" : "false") +
-				         ",\"custom\":false,\"max\":" + std::to_string(w.rule_max) + ",\"stage\":" + (w.rule_stage ? "true" : "false") + ",\"change\":" + (w.rule_change ? "true" : "false") + "}";
+				         ",\"custom\":false,\"max\":" + std::to_string(w.rule_max) + ",\"stage\":" + (w.rule_stage ? "true" : "false") +
+				         ",\"random\":" + (w.rule_custom ? "true" : "false") + ",\"change\":" + (w.rule_change ? "true" : "false") + "}";
 			} else {
 				extra += ",\"code\":" + quote(m.code);
 				// (a membership from before, this room's: a crash or a restart, its place taken back if it's still there)
@@ -724,7 +728,7 @@ void Online::room2_poll()
 			// (given up: Room settings shows the rules the lobby has, not the change it never took; a 403, not the creator's to change)
 			if (op == "rules" && !again && was.seq == r2_owner.newest_of(op) && m.lobby_rules.known) {
 				m.rule_side = m.lobby_rules.side; m.rule_change = m.lobby_rules.change; m.rule_dural = m.lobby_rules.dural;
-				m.rule_stage = m.lobby_rules.stage; m.rule_max = m.lobby_rules.max;
+				m.rule_stage = m.lobby_rules.stage; m.rule_max = m.lobby_rules.max; m.rule_custom = m.lobby_rules.custom;
 				m.version++;
 				log("Rooms 2: the room's rules shown as the lobby has them again");
 				if (r.status == 403) notices.push_back({ Notice::left_room, tr::line(tr::ROOM2_RULES_OWNER_ONLY) });   // (said over whatever's on, as a toast)
@@ -1460,13 +1464,14 @@ void Online::room2_rules(const OnlineSettings &s)
 	}
 	const std::string body = "{\"code\":" + quote(r2->code) + ",\"owner_key\":" + quote(r2->owner_key) + ",\"rules\":{\"side\":" + (s.rule_side ? "true" : "false") +
 	                         ",\"dural\":" + (s.rule_dural ? "true" : "false") + ",\"custom\":false,\"max\":" + std::to_string(s.rule_max) +
-	                         ",\"stage\":" + (s.rule_stage ? "true" : "false") + ",\"change\":" + (s.rule_change ? "true" : "false") + "}}";   // (custom: none till Customize comes, whatever's kept)
+	                         ",\"stage\":" + (s.rule_stage ? "true" : "false") + ",\"random\":" + (s.rule_custom ? "true" : "false") +
+	                         ",\"change\":" + (s.rule_change ? "true" : "false") + "}}";   // (Random and custom fighters on the lobby's "random" key, as VF1's and VF2's; "custom" unused)
 	room2_owner_send("rules", body);
 	r2->has_rules = true;   // (as asked, till the lobby's state says)
 	r2->rule_change = s.rule_change;
-	r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_custom = false; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max;
+	r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_custom = s.rule_custom; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max;
 	r2->version++;
-	log("Rooms 2: the room's rules: the winner may change side " + std::string(s.rule_side ? "yes" : "no") + ", character " + (s.rule_change ? "yes" : "no") + ", Dural " + (s.rule_dural ? "yes" : "no") + ", players at most " + (s.rule_max ? std::to_string(s.rule_max) : std::string("no limit")) + ", the challenger's stage select " + (s.rule_stage ? "yes" : "no"));
+	log("Rooms 2: the room's rules: the winner may change side " + std::string(s.rule_side ? "yes" : "no") + ", character " + (s.rule_change ? "yes" : "no") + ", random and custom fighters " + (s.rule_custom ? "yes" : "no") + ", Dural " + (s.rule_dural ? "yes" : "no") + ", players at most " + (s.rule_max ? std::to_string(s.rule_max) : std::string("no limit")) + ", the challenger's stage select " + (s.rule_stage ? "yes" : "no"));
 }
 
 void Online::room2_close()

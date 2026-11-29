@@ -166,6 +166,22 @@ match, Create room and Enter code are its buttons; By address and Settings are u
   (the ROM): real boards watching, the straight run's state at every checkpoint, a late one checking every one of the
   players' hashes from the start; `tools/lobby` `npm test`.
 
+## Customize's looks online
+
+A look from Game > Customize (a fighter's head, body, colours, outfit or moves) changes the match, so both games must
+put the same one on. Each side sends one look, the worn look of the fighter it picks, as a share code (`C...`) in the
+handshake's extra (src/net unchanged: at most 31 letters), and only to a game whose online version carries the looks'
+flag (`+looks1`, vf3_netplay.h's LOOKS_FLAG, last on the version; the lobby's "them" says whether the other's has it).
+Both sides then put both looks on, as the select picks them. A release without Customize is sent nothing and plays the
+select's fighters as made, with "Your look shows only to players with Customize" to the one wearing it. The flag
+changes whenever two builds would draw or play a look differently, so such builds play as made, never refused.
+
+Rooms: the room's rule "Random and custom fighters" (the lobby's `random` key, VF1's and VF2's one rule; Off by
+default) decides. Off: no look is sent, whatever the terms, and everyone plays the select's fighters as made (the log
+names the room's rule). On: a look goes to a game that knows them. Quick match and rooms by code: a look only when
+both versions carry the flag. Watching a looks match needs looks: its terms carry the flag, so a release watcher is
+told it's another version's.
+
 ## Safety: a stranger on the other end
 
 The code is open, so anyone can read exactly what the game accepts from the network; it has to be safe because

@@ -694,12 +694,15 @@ void Online::room_session(bool host)
 		room2_send("connecting", ",\"n\":" + std::to_string(r2->n), false, r2->n);
 	}
 	// (Customize's look: its form only to a game that knows looks, the lobby's word; the match plays both when both send one)
-	identity.extra = peer_looks > 0 ? started_with.look : std::string();
+	// (and none in a Rooms 2 room whose Random and custom fighters rule is Off, by the room's rule: the select's fighters as made)
+	identity.extra = peer_looks > 0 && !room_rule_off() ? started_with.look : std::string();
 	adapter.own_extra = identity.extra;
 	adapter.their_extra.clear();
 	adapter.hosting = host;
 	adapter.watch_looks = false;
-	if (peer_looks > 0 || started_with.look.size() > 1) log_line(std::string("Customize's looks: the other's game ") + (peer_looks > 0 ? "knows them" : "doesn't know them, or not known yet") + "; this side's extra \"" + identity.extra + "\"");
+	if (peer_looks > 0 || started_with.look.size() > 1)
+		log_line(std::string("Customize's looks: the other's game ") + (peer_looks > 0 ? "knows them" : "doesn't know them, or not known yet") +
+		         (room_rule_off() ? " (the room's Random and custom fighters rule is Off: none sent)" : "") + "; this side's extra \"" + identity.extra + "\"");
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*room), adapter, match_identity(), c, host, host ? adapter.host_blob() : std::vector<uint8_t>());
 	session->trace = log_line;
@@ -2288,6 +2291,8 @@ void Online::begin_match(const std::string &who)
 		else close_room();   // (the code's done its job)
 	}
 	if (adapter.looks_match) log_line("Customize's looks in this match: player 1 " + adapter.extras[0] + ", player 2 " + adapter.extras[1]);
+	else if (room_rule_off() && started_with.look.size() > 1)   // (the room's rule, not the other's game: no notice)
+		log_line("Customize's look not in this match (the room's Random and custom fighters rule is Off): the select's fighters as made");
 	else if (started_with.look.size() > 1) {   // (this player's look not in the match: the other's game doesn't know looks)
 		log_line("Customize's look not in this match (the other's game doesn't know looks): this player's fighters as made");
 		notices.push_back({ Notice::tip, tr::line(tr::CU_LOOK_LOCAL_ONLY) });
@@ -3458,10 +3463,10 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	menu_page p{ tr::P_CREATE_ROOM, "", {} };
 	auto problem = std::make_shared<std::string>();
 	const bool listing = o.rooms_state() != 3;   // (no Rooms at the lobby: nothing to be listed in, not offered)
-	struct rules_now { bool change = false, side = false, dural = false, stage = true; int max = 0; std::vector<bool> extra; };
+	struct rules_now { bool change = false, side = false, dural = false, stage = true, custom = false; int max = 0; std::vector<bool> extra; };
 	auto r = std::make_shared<rules_now>();
 	// (the rules the player last made a room with, kept with their settings: the owner, 28 Nov (none kept before))
-	r->change = s.rule_change; r->side = s.rule_side; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max;
+	r->change = s.rule_change; r->side = s.rule_side; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max; r->custom = s.rule_custom;
 	r->extra.assign(size_t(std::max(0, test_create_extra)), false);
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
 	const int name = 0, listed = listing ? 1 : -1;
@@ -3477,6 +3482,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		[r](int d) { r->max = room2_next_max(r->max, d); } });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [r, onoff] { return onoff(r->stage); }, [r](int) { r->stage = !r->stage; } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [r, onoff] { return onoff(r->change); }, [r](int) { r->change = !r->change; } });
+	p.items.push_back({ tr::ROOM2_RULE_CUSTOM, tr::ROOM2_RULE_CUSTOM_HELP, [r, onoff] { return onoff(r->custom); }, [r](int) { r->custom = !r->custom; } });
 	for (size_t i = 0; i < r->extra.size(); i++)   // (tests: made-up rules, a list longer than its column)
 		p.items.push_back({ "TEST RULE " + std::to_string(i + 1), "A made-up rule (menutest).", [r, i, onoff] { return onoff(r->extra[i]); }, [r, i](int) { r->extra[i] = !r->extra[i]; } });
 	const int go = int(p.items.size());
@@ -3484,7 +3490,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		if (s.room_name.empty()) s.room_name = room_name_of(s);
 		// (the form's rules kept as this player's, the next room's to start with: its name and Listed are already)
 		s.rule_change = r->change;
-		s.rule_side = r->side; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max;
+		s.rule_side = r->side; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max; s.rule_custom = r->custom;
 		changed();
 		OnlineSettings with = s;
 		tr::line err;
@@ -3560,18 +3566,19 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		[&o] { return std::string(o.room2() && o.room2()->listed ? tr::ON : tr::OFF); },
 		[&o, put](int) { if (RoomMember *m = const_cast<RoomMember *>(o.room2())) { m->listed = !m->listed; put(); } } });
 	// (the room's rules as the lobby has them (as made till its first word; a lobby without them: this player's saved
-	// ones); each change the room's with that one changed, to the lobby at once (sent again if it fails; one it refuses, or given up: the lobby's own shown again, online_room.cpp). Random and custom fighters not shown till Customize comes: nothing plays it yet)
-	struct ruled { bool side, dural, stage; int max; bool change; };
+	// ones); each change the room's with that one changed, to the lobby at once (sent again if it fails; one it refuses, or given up: the lobby's own shown again, online_room.cpp))
+	struct ruled { bool side, dural, stage; int max; bool change, custom; };
 	auto now = [&o, &s] {
 		const RoomMember *m = o.room2();
-		return m && m->has_rules ? ruled{ m->rule_side, m->rule_dural, m->rule_stage, m->rule_max, m->rule_change } : ruled{ s.rule_side, s.rule_dural, s.rule_stage, s.rule_max, s.rule_change };
+		return m && m->has_rules ? ruled{ m->rule_side, m->rule_dural, m->rule_stage, m->rule_max, m->rule_change, m->rule_custom }
+		                         : ruled{ s.rule_side, s.rule_dural, s.rule_stage, s.rule_max, s.rule_change, s.rule_custom };
 	};
 	auto rules = [&o, &s, now](const std::function<void(ruled &)> &f) {
 		ruled r = now();
 		f(r);
 		OnlineSettings with = s;   // (the room's, never kept as this player's: Create room starts at the defaults)
 		with.rule_change = r.change;
-		with.rule_side = r.side; with.rule_dural = r.dural; with.rule_stage = r.stage; with.rule_max = r.max;
+		with.rule_side = r.side; with.rule_dural = r.dural; with.rule_stage = r.stage; with.rule_max = r.max; with.rule_custom = r.custom;
 		o.room2_rules(with);
 	};
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
@@ -3588,6 +3595,7 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		} });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [now, onoff] { return onoff(now().stage); }, [rules](int) { rules([](ruled &r) { r.stage = !r.stage; }); } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [now, onoff] { return onoff(now().change); }, [rules](int) { rules([](ruled &r) { r.change = !r.change; }); } });
+	p.items.push_back({ tr::ROOM2_RULE_CUSTOM, tr::ROOM2_RULE_CUSTOM_HELP, [now, onoff] { return onoff(now().custom); }, [rules](int) { rules([](ruled &r) { r.custom = !r.custom; }); } });
 	p.items.push_back({ tr::ROOM2_CLOSE_ROOM, tr::ROOM2_CLOSE_HELP, {}, {}, [&o, &s, &menu, changed] {
 		o.room2_close();
 		while (menu.depth() > 1 && menu.top_name() != tr::P_ONLINE.c_str()) menu.pop();

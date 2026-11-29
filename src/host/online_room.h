@@ -52,7 +52,7 @@ struct RoomMember
 	bool has_rules = false, rule_side = false, rule_dural = false, rule_custom = false, rule_stage = true;
 	// (the rules as the lobby's last state had them: a change of the creator's it refused put back to these, never left
 	// showing as if taken; the log's line of them, said again only when they change)
-	struct LobbyRules { bool known = false, side = false, change = false, dural = false, stage = true; int max = 0; } lobby_rules;
+	struct LobbyRules { bool known = false, side = false, change = false, dural = false, stage = true; int max = 0; bool custom = false; } lobby_rules;
 	std::string rules_said;
 	bool hc_known = false, hc = false;   // (release: the lobby's word that the holder's game is connecting, a challenger's seat waiting for it)
 	std::string wait_token;

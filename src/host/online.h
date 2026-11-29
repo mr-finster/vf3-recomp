@@ -53,7 +53,7 @@ struct OnlineSettings
 	// A Rooms 2 room's rules, the creator's (Room settings; the lobby keeps them with the room): the winner may change side
 	// when a newcomer's seated, Dural on the select, random or custom fighters, players in the room at most (0 no limit), the
 	// challenger's stage select. The last ones set, for the next room made
-	bool rule_side = false, rule_dural = false, rule_custom = false, rule_stage = true;
+	bool rule_side = false, rule_dural = false, rule_custom = false, rule_stage = true;   // (rule_custom: Random and custom fighters, the lobby's "random" key)
 	int rule_max = 0;
 	bool rule_change = false;   // (the winner may change character: off, the winner's game keeps the fighter they won with)
 };
@@ -214,6 +214,7 @@ public:
 	bool room2_enter(const OnlineSettings &s, const std::string &code, tr::line &error, bool next = false);   // (next: Play next, a room as before's code joined in its line)
 	bool in_room2() const { return r2 != nullptr; }   // (a member, or becoming one: whatever it's doing, watching, in line, playing)
 	const RoomMember *room2() const { return r2.get(); }
+	bool room_rule_off() const;   // (a Rooms 2 room whose Random and custom fighters rule is Off: no look, whatever the terms)
 	bool room2_member() const { return r2 && !r2->mid.empty() && r2->have_state; }
 	// Leave room (the lobby told; a match on, forfeited); keep_watching: Leave line, the room's matches still watched as anyone's
 	void room2_leave(bool keep_watching);

@@ -884,7 +884,7 @@ int main(int argc, char **argv)
 		gm.select_row(2);
 		key(SDL_SCANCODE_RETURN);   // (Create room: the name's set)
 		const bool listing = o.rooms_state() != 3;   // (as create_room_page has it: Rooms off, no row to be listed by)
-		const int c_listed = listing ? 1 : -1, c_rule = listing ? 2 : 1, c_go = c_rule + 5;   // (the room's rules between Listed and Create)
+		const int c_listed = listing ? 1 : -1, c_rule = listing ? 2 : 1, c_go = c_rule + 6;   // (the room's rules between Listed and Create: 6, Random and custom fighters last)
 		printf("Create room: Rooms %s at the lobby, so %s\n", listing ? "on (or not known)" : "off", listing ? "Listed in Rooms offered" : "no Listed in Rooms");
 		check(top() == tr::P_CREATE_ROOM.c_str() && gm.selected() == c_go && s.room_who == 0, "Create room: on Create, not listed (the code only) as ever");
 		gm.select_row(c_go + 1);
@@ -920,13 +920,15 @@ int main(int argc, char **argv)
 			}
 			for (int i = 0; i < 8; i++) { shot("", w, h); SDL_Delay(40); }
 			shot("create_room_rule.png", w, h);   // (a rule selected: the panel its)
-			{   // Winner may change character's help (VF1/VF2's the longest: D-20's line on Random) within its strip, in every language
+			for (int k = 2; k >= 1; k--) {   // Winner may change character's help (VF1/VF2's the longest: D-20's line on Random), and
+				// Random and custom fighters', within its strip, in every language
+				const char *what = k == 2 ? "Winner may change character" : "Random and custom fighters";
 				const int was = gm.selected();
-				gm.select_row(c_go - 1);
+				gm.select_row(c_go - k);
 				for (int i = 0; i < 6; i++) { shot("", w, h); SDL_Delay(20); }
-				for (const std::string &o : gm.overflow()) overflows.push_back("create_room, Winner may change character: " + o);
+				for (const std::string &o : gm.overflow()) overflows.push_back(std::string("create_room, ") + what + ": " + o);
 				const std::string fit = gm.page_fit();
-				check(fit.empty(), ("Create room: Winner may change character's help fits its strip (" + fit + ")").c_str());
+				check(fit.empty(), ("Create room: " + std::string(what) + "'s help fits its strip (" + fit + ")").c_str());
 				gm.select_row(was);
 			}
 			room2_clear("create_room_rule.png");
@@ -952,10 +954,10 @@ int main(int argc, char **argv)
 			// the last and back up (at most 6 shown), each step: the selected row in view, "more" above / below just when rows are out of view,
 			// nothing over anything, the help strip and CREATE where they were. Pictures at the top, the middle and the end
 			key(SDL_SCANCODE_ESCAPE);
-			online_menu::test_create_extra = 9 - 5;
+			online_menu::test_create_extra = 9 - 6;
 			gm.select_row(2);
 			key(SDL_SCANCODE_RETURN);
-			const int last = c_go + 9 - 5 - 1;
+			const int last = c_go + 9 - 6 - 1;
 			const std::vector<game_menu::box> strip0 = gm.boxes("crstrip"), go0 = gm.boxes("crgo");
 			int bad = 0, steps = 0;
 			auto look = [&](const char *pic) {
@@ -1303,7 +1305,7 @@ int main(int argc, char **argv)
 			gm.select_row(2);
 			key(SDL_SCANCODE_RETURN);   // (Create room)
 			shot("create_room_unlisted.png", w, h);
-			check(top() == tr::P_CREATE_ROOM.c_str() && gm.selected() == 1 + 5, "Rooms off at the lobby: Create room has no Listed in Rooms (on Create)");
+			check(top() == tr::P_CREATE_ROOM.c_str() && gm.selected() == 1 + 6, "Rooms off at the lobby: Create room has no Listed in Rooms (on Create)");
 			gm.select_row(2 + 4);
 			check(gm.selected() == 1 + 5, "its name, the room's rules and Create only");
 			key(SDL_SCANCODE_ESCAPE);
@@ -2041,15 +2043,17 @@ int main(int argc, char **argv)
 
 		shot("room2_settings.png", w, h);
 		{   // the rows: the room's rules as the lobby has them, not this player's saved ones (a change the lobby didn't take, or
-			// a room made with others); no Random and custom fighters row (nothing plays it yet). A change: the room's with that
-			// one changed, kept as this player's
-			check(gm.row_count() == 8 && gm.row_value(1) == std::string(tr::OFF) && gm.row_value(4) == std::string(tr::ON) && gm.row_value(5) == std::string(tr::OFF),
-			      "Rooms 2's settings: 8 rows (no Random and custom fighters), the side, the stage and the winner's character (Off) as the room's");
+			// a room made with others); Random and custom fighters last of the rules (Customize's looks). A change: the room's
+			// with that one changed, kept as this player's
+			check(gm.row_count() == 9 && gm.row_value(1) == std::string(tr::OFF) && gm.row_value(4) == std::string(tr::ON) && gm.row_value(5) == std::string(tr::OFF) &&
+			      gm.row_value(6) == std::string(tr::OFF),
+			      "Rooms 2's settings: 9 rows, the side, the stage, the winner's character and Random and custom fighters (Off) as the room's");
 			const bool side0 = s.rule_side;
-			o.set_room2_test(R"({"code":"KXQ4M7","room":{"name":"","listed":false,"locked":false,"ready_ms":15000,"owner":true,"rules":{"side":true,"dural":true,"custom":false,"max":4,"stage":false}},"table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":0,"holder":"a","n":0,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","misses":0},"ready":null,"watch":"KXQ4M7"})");
+			o.set_room2_test(R"({"code":"KXQ4M7","room":{"name":"","listed":false,"locked":false,"ready_ms":15000,"owner":true,"rules":{"side":true,"dural":true,"custom":false,"max":4,"stage":false,"random":true}},"table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":0,"holder":"a","n":0,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","misses":0},"ready":null,"watch":"KXQ4M7"})");
 			gm.refresh();
-			check(gm.row_value(1) == std::string(tr::ON) && gm.row_value(2) == std::string(tr::ON) && gm.row_value(3) == "4" && gm.row_value(4) == std::string(tr::OFF) && s.rule_side == side0,
-			      "Rooms 2's settings: the room's rules shown (side On, Dural On, 4 players, stage Off), the saved ones left alone");
+			check(gm.row_value(1) == std::string(tr::ON) && gm.row_value(2) == std::string(tr::ON) && gm.row_value(3) == "4" && gm.row_value(4) == std::string(tr::OFF) &&
+			      gm.row_value(6) == std::string(tr::ON) && o.room2()->rule_custom && !o.room_rule_off() && s.rule_side == side0,
+			      "Rooms 2's settings: the room's rules shown (side On, Dural On, 4 players, stage Off, Random and custom fighters On: the lobby's \"random\"), the saved ones left alone");
 			gm.select_row(3);
 			key(SDL_SCANCODE_RIGHT);
 			check(gm.row_value(3) == "5" && o.room2()->rule_max == 5 && o.room2()->rule_side && o.room2()->rule_dural && !o.room2()->rule_stage && s.rule_max == 0 && !s.rule_side,
