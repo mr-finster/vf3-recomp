@@ -1,4 +1,4 @@
-// The lobby: room codes for online play (VF1, VF2 and VF3 Recomp). A host opens a room and gets a code; a player
+// The lobby: room codes for online play (VF1, VF2, VF3 and VF4 Recomp). A host opens a room and gets a code; a player
 // joins with the code; the lobby hands each the other's addresses (as the game found them: its own network's, its
 // public one by STUN, its relay's by TURN) and a token for the session, and the games connect to each other
 // themselves. No game traffic comes through here. It also gives out short-lived logins for Cloudflare's TURN relay
@@ -165,7 +165,10 @@ const TURN_PER_ADDRESS_DAY = 200;
 // How long a relay login works: longer than a long night's session (a login ending may end a match through the relay
 // with it), short enough that one taken for something else is soon worthless
 const TURN_TTL = 6 * 3600;
-const GAMES = /^(vf[123]|vf3tb)$/;   // (the games there are: no queue or count made for anything else)
+// (the games there are: no queue or count made for anything else. VF4 Recomp's five sets, each a game of its own: its
+// version's set as it sends it, never matched, roomed, watched or counted with another set nor with VF1-VF3)
+const VF4_SETS = ['vf4', 'vf4cart', 'vf4evo', 'vf4evoct', 'vf4tuned'];
+const GAMES = new RegExp('^(vf[123]|vf3tb|' + VF4_SETS.join('|') + ')$');
 
 const json = (body, status = 200) =>
 	new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -1010,10 +1013,11 @@ const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
 // already, as one whose version can't play ("The host has another version ... the newest, from the site" on its
 // screen; the newest builds "This room needs the latest version: please re-download it"). Its Quick match, rooms as
 // before and the rest: as ever. Off (0) unless set (reno, 28 Nov: on once every download is replaced, the kit's
-// min-build on): ROOMS2_MIN_BUILD for every game, ROOMS2_MIN_BUILD_VF1 / _VF2 / _VF3 for one (VF3's for Team Battle too)
+// min-build on): ROOMS2_MIN_BUILD for every game, ROOMS2_MIN_BUILD_VF1 / _VF2 / _VF3 / _VF4 for one (VF3's for Team Battle
+// too, VF4's for all five of its sets)
 function r2_min_build(env, game) {
 	const num = (k) => { const v = env && env[k]; return v !== undefined && String(v).trim() !== '' && Number.isFinite(+v) ? Math.max(0, Math.floor(+v)) : null; };
-	const own = num('ROOMS2_MIN_BUILD_' + String(game || '').replace(/tb$/, '').toUpperCase());
+	const own = num('ROOMS2_MIN_BUILD_' + (VF4_SETS.includes(game) ? 'vf4' : String(game || '').replace(/tb$/, '')).toUpperCase());
 	return own !== null ? own : num('ROOMS2_MIN_BUILD') ?? 0;
 }
 function r2_build_old(env, b, game) {
@@ -2301,7 +2305,9 @@ const ONLINE_FRESH_MS = 15000, ONLINE_PLAYING_MS = 600000, ONLINE_HOST_MS = 1000
 // Each game's pool (its NET_VERSION's base with its pool flag): its players meet everyone of it, whatever their
 // settings, and those older versions they can play; anyone else (an older version's player) counted as "older". VF1
 // has no pool and nothing that splits: all its players are its current ones. A game's new NET_VERSION or pool: here.
-const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1' };
+// VF4's five sets: its NET_VERSION as it is (no flags), each set's players counted under its own key
+const VF4_POOL = 'vf4-online-9';
+const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1', ...Object.fromEntries(VF4_SETS.map((g) => [g, VF4_POOL])) };
 const VF1_BASES = ['v1.5.0'];
 function variant_of(game, version) {
 	if (!(game in POOLS) || typeof version !== 'string') return 'older';

@@ -2,7 +2,13 @@
 
 A Cloudflare Worker that turns a room code into the other player's address. No game traffic goes through it: the
 two games connect to each other directly, and only when they can't (a phone's 5G, some office or university
-networks) through Cloudflare's TURN relay. One lobby serves VF1, VF2 and VF3.
+networks) through Cloudflare's TURN relay. One lobby serves VF1, VF2, VF3 and VF4.
+
+VF4 Recomp sends its version's set as its game: `vf4`, `vf4cart`, `vf4evo`, `vf4evoct` or `vf4tuned`, each a game of
+its own (`VF4_SETS` in `src/index.js`), and its `NET_VERSION` (`vf4-online-9`, `VF4_POOL`) as its version. Its players
+meet only the same set on the same version and the same ROM, in Quick match, rooms by code and Rooms 2 (never VF1-VF3's
+nor another set's), and are counted under their set's key. Its Rooms 2 build check: `ROOMS2_MIN_BUILD_VF4` (all five
+sets), else `ROOMS2_MIN_BUILD`, as the others'.
 
 Cost on the Workers Paid plan ($5 a month): the Worker and its Durable Objects are well inside what the plan
 includes. The TURN relay is only used by matches that can't connect directly; a match through it uses under
@@ -462,7 +468,7 @@ After changing anything here, `npx wrangler deploy` again.
 
 `GET /v1/online` (JSON, read only, `access-control-allow-origin: *`) says how many play each game now, and the
 **Online now** page (`tools/online`, a Pages site of its own) shows it. For each game (`vf1`, `vf2`, `vf3`,
-`vf3tb`): everyone, one count a game, since players meet whatever their settings (a match plays the host's), and
+`vf3tb`, and VF4's `vf4`, `vf4cart`, `vf4evo`, `vf4evoct`, `vf4tuned`): everyone, one count a game, since players meet whatever their settings (a match plays the host's), and
 of them those on an older version:
 
 ```
