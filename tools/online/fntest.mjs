@@ -64,6 +64,40 @@ await reset("ok", answer({ updated: now_s() + 86400 * 365 }));
 r = await run();
 check(r.json.updated <= now_s(), "a time from the future taken as now", r.json.updated - now_s());
 
+// Rooms 2 rows (v: 2): the table's two, streak, line, room2's codes; every field checked, hostile ones dropped
+const r2 = (extra) => ({ v: 2, game: "vf3", state: "playing", name: "WINNER STAYS", locked: false, region: "EU", since: 120, older: false, table: [{ name: "AKIRA", country: "JP" }, { name: "LAU", country: "CN" }],
+	streak: 3, line: 2, ready: 1, phase: "PLAYING", watchers: 4, score: [1, 0], round: 2, room2: { code: "QRS2TU", watch: "VWXY34" }, ...extra });
+const r2s = (list, f) => answer({ rooms: list, ...(f ? { features: f } : {}) });
+await reset("ok", r2s([r2(), r2({ state: "waiting", table: [{ name: "JACKY", country: "US" }, null], streak: 0, line: 0, phase: "SOLO", watchers: 0, score: undefined, round: undefined, room2: { code: "ABC234" } }), room("waiting")]));
+r = await run();
+let got = r.json.rooms;
+check(got.length === 3 && got[0].v === 2 && got[1].v === 2 && !("v" in got[2]), "Rooms 2 rows passed on beside the others", got.map((x) => x.v || 1));
+check(JSON.stringify(got[0]) === JSON.stringify({ v: 2, game: "vf3", state: "playing", name: "WINNER STAYS", locked: false, region: "EU", since: 120, older: false, table: [{ name: "AKIRA", country: "JP" }, { name: "LAU", country: "CN" }],
+	streak: 3, line: 2, ready: 1, phase: "PLAYING", watchers: 4, score: [1, 0], round: 2, room2: { code: "QRS2TU", watch: "VWXY34" } }), "a playing Rooms 2 room written out field by field", got[0]);
+check(got[1].state === "waiting" && got[1].table[1] === null && got[1].room2.code === "ABC234" && !("watch" in got[1].room2) && !("score" in got[1]), "a waiting one: an empty seat null, no watch code, no score", got[1]);
+check(!("p1" in got[0]) && !("code" in got[0]) && !("watch" in got[0]), "no p1, code or watch of a Rooms 2 row's own", Object.keys(got[0]));
+// (hostile fields)
+await reset("ok", r2s([r2({ name: "<script>", region: "XX", since: -5, streak: 12345, line: 500, ready: "9", phase: "<b>", watchers: 1.5, score: [1e6, -1], round: 1000, extra: "lobby.example.com",
+	table: [{ name: "AKIRA<img>", country: "jp" }, { name: "LAU", country: "CN", ip: "10.0.0.1" }], room2: { code: "QRS2TU", watch: "OIL000", host: "lobby.example.com" } })]));
+r = await run();
+got = r.json.rooms[0];
+check(got && got.name === "" && got.region === "" && got.since === 0 && got.streak === 9999 && got.line === 99 && got.ready === 0 && got.phase === "" && got.watchers === 0, "hostile fields: name, region, numbers, phase cleaned", got);
+check(got && got.state === "waiting" && got.table[0] === null && JSON.stringify(got.table[1]) === '{"name":"LAU","country":"CN"}' && !("score" in got) && !("round" in got), "a bad name's seat empty: no match without two, no score", got && got.table);
+check(got && JSON.stringify(got.room2) === '{"code":"QRS2TU"}' && !/lobby\.example|10\.0\.0/.test(r.text), "a bad watch code dropped, nothing else of the lobby's passed on", got && got.room2);
+await reset("ok", r2s([r2({ room2: { code: "abc234" } }), r2({ room2: undefined }), r2({ table: [null, null] }), r2({ table: "AKIRA" }), r2({ state: "open" }), r2({ game: "vf4" })]));
+r = await run();
+check(r.json.rooms.length === 0, "no code (not locked), no one at the table, a bad state or game: not listed", r.json.rooms);
+// (locked: listed with no code, none of its codes passed on even if the lobby sent them)
+await reset("ok", r2s([r2({ locked: true, room2: { code: "QRS2TU", watch: "VWXY34" } }), r2({ locked: true, room2: undefined, state: "waiting", score: undefined })]));
+r = await run();
+got = r.json.rooms;
+check(got.length === 2 && got.every((x) => x.locked === true && !("room2" in x)), "locked Rooms 2 rooms: listed, no code, no watch code", got.map((x) => [x.locked, x.room2]));
+// (watching off: a Rooms 2 room still listed, to join (its line), without its watch code, score or watchers)
+await reset("ok", r2s([r2(), room("playing")], { rooms: true, watch: false }));
+r = await run();
+got = r.json.rooms;
+check(got.length === 1 && got[0].v === 2 && got[0].state === "playing" && JSON.stringify(got[0].room2) === '{"code":"QRS2TU"}' && got[0].watchers === 0 && !("score" in got[0]), "watching off: a Rooms 2 room to join only", got);
+
 // 30 at once with nothing kept: each asks for itself (no promise shared between requests), all answered
 await reset("ok");
 lobby.delay = 50;

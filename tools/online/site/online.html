@@ -158,6 +158,30 @@ table.rooms { width: 100%; border-collapse: collapse; table-layout: fixed; backg
 .st .p { display: inline-block; width: 140px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 .st .sc { display: inline-block; width: 48px; text-align: center; color: var(--gold); font-style: italic; font-weight: 700; }   /* (the score in a slot of its own) */
 .muted { color: var(--muted); font-weight: 500; }
+/* a Rooms 2 room: under its name the winner's streak (gold), its line and the match's round; at its table the two, or one
+   and "waiting for a challenger"; JOIN and WATCH side by side while a match is on */
+.rooms tr.r2 .rname { display: block; overflow: hidden; text-overflow: ellipsis; }
+.r2sub { display: block; margin-top: 2px; white-space: normal; font-size: 13px; line-height: 1.15; font-weight: 500; letter-spacing: 0.04em; color: var(--muted); }
+.r2sub b { font-weight: 700; font-style: italic; color: var(--gold); }
+.st .vs { font-size: 15px; font-style: normal; font-weight: 500; color: var(--muted); }
+.st .r2t { display: flex; align-items: center; }   /* (the table: the names in their slots while there's room, narrower when not) */
+.st .r2t.one { flex-wrap: wrap; row-gap: 2px; }   /* (one at the table: "waiting for a challenger" under the name when it can't be beside) */
+.st .r2t .dot { flex: none; }
+.st .r2t .p { flex: 0 1 140px; min-width: 3em; width: auto; }
+.st .r2t .sc { flex: none; }
+.st .r2t.one .p { flex: 0 1 auto; max-width: 140px; }   /* (one at the table: the name as long as it is, then the line's own) */
+.st .chal { flex: 1 1 8em; margin-left: 10px; white-space: normal; font-size: 15px; line-height: 1.1; color: var(--muted); font-weight: 500; }
+.rooms.two .act { width: 232px; }
+@media (max-width: 1100px) {   /* (not room for both side by side: one over the other) */
+	.rooms.two .act { width: 124px; }
+	.rooms tr.r2 td.act .btn { display: flex; margin-left: auto; }
+	.rooms tr.r2 td.act .btn + .btn { margin-top: 6px; }
+	.rooms tr.r2 td.act { padding-top: 8px; padding-bottom: 8px; }
+	.st .r2t { flex-wrap: wrap; row-gap: 2px; }   /* (the table's two as long as their names, the second under when they can't be side by side) */
+	.st .r2t .p { flex: 0 1 auto; max-width: 140px; }
+	.st .r2t .sc { width: auto; padding: 0 8px; }
+}
+.act .btn + .btn { margin-left: 8px; }
 .act .btn { display: inline-flex; align-items: center; justify-content: center; min-width: 88px; height: 34px; padding: 2px 14px 0; border-radius: var(--r-m); cursor: pointer; text-decoration: none;
 	font: italic 700 18px/1 var(--font); letter-spacing: 0.02em; color: var(--on-gold); background: linear-gradient(90deg, #f2d14b, #f0922e); border: 0; }
 .act .btn:hover { filter: brightness(1.08); }
@@ -241,6 +265,12 @@ table.rooms.last { border-radius: 0 0 var(--r-m) var(--r-m); }
 	.rooms tr.how { display: block; }
 	tr.how td { display: block; padding: 12px; }
 	.rooms td.c-meta { display: block; grid-column: 1 / span 2; grid-row: 4; font-size: 13px; color: var(--muted); font-weight: 500; }
+	.rooms tr.r2 td.c-host { display: none; }   /* (the table's two in its status) */
+	.rooms tr.r2 td.c-status { grid-row: 2; white-space: normal; }
+	.rooms tr.r2 td.act { grid-row: 2; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; padding: 0; }
+	.rooms.one tr.r2 td.act { grid-row: 1 / span 2; }
+	.rooms tr.r2 td.c-meta { grid-row: 3; }
+	.act .btn + .btn, .rooms tr.r2 td.act .btn + .btn { margin-left: 0; margin-top: 0; }
 	.rooms tr.empty { display: block; }
 	.rooms .empty td { display: block; padding: 32px 16px; }
 	.pager { flex-wrap: wrap; justify-content: center; }
@@ -325,6 +355,15 @@ const EN = {
 	just_now: "just now",
 	s_ago: "{n} s ago",
 	min_ago: "{n} min ago",
+	r2_win: "1 WIN",
+	r2_wins: "{n} WINS",
+	r2_line: "{n} in line",
+	r2_round: "Round {n}",
+	r2_vs: "vs",
+	r2_waiting: "Waiting for a challenger",
+	r2_opening: "Opening {app}\u2026 Didn't open? In the game: Online > Enter code, to enter the room:",
+	r2_opening_watch: "Opening {app}\u2026 Didn't open? In the game: Online > Enter code, to enter the room and watch from its line:",
+	r2_on_pc: "On your PC or Deck: Online > Enter code, in {game}, to enter the room and play or watch:",
 };
 // The other languages: each line as in English above, the same {places} (a line missing shows in English)
 const TR = {
@@ -390,6 +429,15 @@ const TR = {
 		just_now: "방금",
 		s_ago: "{n}초 전",
 		min_ago: "{n}분 전",
+		r2_win: "1승",
+		r2_wins: "{n}연승",
+		r2_line: "대기 {n}명",
+		r2_round: "{n}라운드",
+		r2_vs: "vs",
+		r2_waiting: "도전자를 기다리는 중",
+		r2_opening: "{app}을(를) 여는 중… 열리지 않나요? 게임에서 온라인 > 코드 입력으로 방에 들어가세요:",
+		r2_opening_watch: "{app}을(를) 여는 중… 열리지 않나요? 게임에서 온라인 > 코드 입력으로 방에 들어가 대기열에서 관전하세요:",
+		r2_on_pc: "PC나 Deck의 {game}에서 온라인 > 코드 입력으로 방에 들어가 플레이하거나 관전하세요:",
 	},
 	ja: {
 		title: "VF Recomp · オンライン",
@@ -453,6 +501,15 @@ const TR = {
 		just_now: "たった今",
 		s_ago: "{n}秒前",
 		min_ago: "{n}分前",
+		r2_win: "1勝",
+		r2_wins: "{n}連勝",
+		r2_line: "{n}人待ち",
+		r2_round: "ラウンド{n}",
+		r2_vs: "vs",
+		r2_waiting: "挑戦者を待っています",
+		r2_opening: "{app}を起動中… 起動しない場合は、ゲームのオンライン > コード入力でルームへ：",
+		r2_opening_watch: "{app}を起動中… 起動しない場合は、ゲームのオンライン > コード入力でルームに入り、順番待ちから観戦：",
+		r2_on_pc: "PCかDeckの{game}で、オンライン > コード入力からルームに入って対戦・観戦：",
 	},
 	"zh-Hans": {
 		title: "VF Recomp · 联机",
@@ -516,6 +573,15 @@ const TR = {
 		just_now: "刚刚",
 		s_ago: "{n} 秒前",
 		min_ago: "{n} 分钟前",
+		r2_win: "1 胜",
+		r2_wins: "{n} 连胜",
+		r2_line: "{n} 人排队",
+		r2_round: "第 {n} 回合",
+		r2_vs: "vs",
+		r2_waiting: "等待挑战者",
+		r2_opening: "正在打开 {app}… 没打开？在游戏中：联机 > 输入代码，进入房间：",
+		r2_opening_watch: "正在打开 {app}… 没打开？在游戏中：联机 > 输入代码，进入房间，在队列中观战：",
+		r2_on_pc: "在你的 PC 或 Deck 上：{game} 中的联机 > 输入代码，进入房间对战或观战：",
 	},
 	"zh-Hant": {
 		title: "VF Recomp · 連線",
@@ -579,6 +645,15 @@ const TR = {
 		just_now: "剛剛",
 		s_ago: "{n} 秒前",
 		min_ago: "{n} 分鐘前",
+		r2_win: "1 勝",
+		r2_wins: "{n} 連勝",
+		r2_line: "{n} 人排隊",
+		r2_round: "第 {n} 回合",
+		r2_vs: "vs",
+		r2_waiting: "等待挑戰者",
+		r2_opening: "正在開啟 {app}… 沒開啟？在遊戲中：連線 > 輸入代碼，進入房間：",
+		r2_opening_watch: "正在開啟 {app}… 沒開啟？在遊戲中：連線 > 輸入代碼，進入房間，在隊列中觀戰：",
+		r2_on_pc: "在你的 PC 或 Deck 上：{game} 中的連線 > 輸入代碼，進入房間對戰或觀戰：",
 	},
 	es: {
 		title: "VF Recomp · Online",
@@ -642,6 +717,15 @@ const TR = {
 		just_now: "ahora mismo",
 		s_ago: "hace {n} s",
 		min_ago: "hace {n} min",
+		r2_win: "1 VICTORIA",
+		r2_wins: "{n} VICTORIAS",
+		r2_line: "{n} en cola",
+		r2_round: "Ronda {n}",
+		r2_vs: "vs",
+		r2_waiting: "Esperando un rival",
+		r2_opening: "Abriendo {app}… ¿No se abrió? En el juego: Online > Código, para entrar en la sala:",
+		r2_opening_watch: "Abriendo {app}… ¿No se abrió? En el juego: Online > Código, para entrar en la sala y ver desde la cola:",
+		r2_on_pc: "En tu PC o Deck: Online > Código, en {game}, para entrar en la sala y jugar o ver:",
 	},
 	"pt-BR": {
 		title: "VF Recomp · Online",
@@ -705,6 +789,15 @@ const TR = {
 		just_now: "agora mesmo",
 		s_ago: "há {n} s",
 		min_ago: "há {n} min",
+		r2_win: "1 VITÓRIA",
+		r2_wins: "{n} VITÓRIAS",
+		r2_line: "{n} na fila",
+		r2_round: "Round {n}",
+		r2_vs: "vs",
+		r2_waiting: "Esperando um desafiante",
+		r2_opening: "Abrindo {app}… Não abriu? No jogo: Online > Código, para entrar na sala:",
+		r2_opening_watch: "Abrindo {app}… Não abriu? No jogo: Online > Código, para entrar na sala e assistir da fila:",
+		r2_on_pc: "No seu PC ou Deck: Online > Código, em {game}, para entrar na sala e jogar ou assistir:",
 	},
 	fr: {
 		title: "VF Recomp · En ligne",
@@ -768,6 +861,15 @@ const TR = {
 		just_now: "à l'instant",
 		s_ago: "il y a {n} s",
 		min_ago: "il y a {n} min",
+		r2_win: "1 VICTOIRE",
+		r2_wins: "{n} VICTOIRES",
+		r2_line: "{n} dans la file",
+		r2_round: "Manche {n}",
+		r2_vs: "vs",
+		r2_waiting: "En attente d'un challenger",
+		r2_opening: "Ouverture de {app}… Rien ne s'ouvre ? Dans le jeu : En ligne > Entrer un code, pour entrer dans le salon :",
+		r2_opening_watch: "Ouverture de {app}… Rien ne s'ouvre ? Dans le jeu : En ligne > Entrer un code, pour entrer dans le salon et regarder depuis la file :",
+		r2_on_pc: "Sur ton PC ou ton Deck : En ligne > Entrer un code, dans {game}, pour entrer dans le salon, jouer ou regarder :",
 	},
 	ru: {
 		title: "VF Recomp · Онлайн",
@@ -831,6 +933,15 @@ const TR = {
 		just_now: "только что",
 		s_ago: "{n} с назад",
 		min_ago: "{n} мин назад",
+		r2_win: "1 ПОБЕДА",
+		r2_wins: "ПОБЕД: {n}",
+		r2_line: "в очереди: {n}",
+		r2_round: "Раунд {n}",
+		r2_vs: "vs",
+		r2_waiting: "Ждёт претендента",
+		r2_opening: "Открываем {app}… Не открылось? В игре: Онлайн > Код, чтобы войти в комнату:",
+		r2_opening_watch: "Открываем {app}… Не открылось? В игре: Онлайн > Код, чтобы войти в комнату и смотреть из очереди:",
+		r2_on_pc: "На ПК или Deck: Онлайн > Код в {game}, чтобы войти в комнату и играть или смотреть:",
 	},
 	de: {
 		title: "VF Recomp · Online",
@@ -894,6 +1005,15 @@ const TR = {
 		just_now: "gerade eben",
 		s_ago: "vor {n} s",
 		min_ago: "vor {n} Min.",
+		r2_win: "1 SIEG",
+		r2_wins: "{n} SIEGE",
+		r2_line: "{n} in der Schlange",
+		r2_round: "Runde {n}",
+		r2_vs: "vs",
+		r2_waiting: "Wartet auf einen Herausforderer",
+		r2_opening: "{app} wird geöffnet… Nicht geöffnet? Im Spiel: Online > Code eingeben, um den Raum zu betreten:",
+		r2_opening_watch: "{app} wird geöffnet… Nicht geöffnet? Im Spiel: Online > Code eingeben, um den Raum zu betreten und aus der Schlange zuzuschauen:",
+		r2_on_pc: "Auf deinem PC oder Deck: Online > Code eingeben, in {game}, um den Raum zu betreten und zu spielen oder zuzuschauen:",
 	},
 	it: {
 		title: "VF Recomp · Online",
@@ -957,6 +1077,15 @@ const TR = {
 		just_now: "proprio ora",
 		s_ago: "{n} s fa",
 		min_ago: "{n} min fa",
+		r2_win: "1 VITTORIA",
+		r2_wins: "{n} VITTORIE",
+		r2_line: "{n} in coda",
+		r2_round: "Round {n}",
+		r2_vs: "vs",
+		r2_waiting: "In attesa di uno sfidante",
+		r2_opening: "Apertura di {app}… Non si apre? Nel gioco: Online > Inserisci codice, per entrare nella stanza:",
+		r2_opening_watch: "Apertura di {app}… Non si apre? Nel gioco: Online > Inserisci codice, per entrare nella stanza e guardare dalla coda:",
+		r2_on_pc: "Sul tuo PC o Deck: Online > Inserisci codice, in {game}, per entrare nella stanza e giocare o guardare:",
 	},
 	pl: {
 		title: "VF Recomp · Online",
@@ -1020,6 +1149,15 @@ const TR = {
 		just_now: "przed chwilą",
 		s_ago: "{n} s temu",
 		min_ago: "{n} min temu",
+		r2_win: "1 ZWYCIĘSTWO",
+		r2_wins: "ZWYCIĘSTWA: {n}",
+		r2_line: "w kolejce: {n}",
+		r2_round: "Runda {n}",
+		r2_vs: "vs",
+		r2_waiting: "Czeka na pretendenta",
+		r2_opening: "Otwieram {app}… Nie otworzyło się? W grze: Online > Wpisz kod, aby wejść do pokoju:",
+		r2_opening_watch: "Otwieram {app}… Nie otworzyło się? W grze: Online > Wpisz kod, aby wejść do pokoju i oglądać z kolejki:",
+		r2_on_pc: "Na PC lub Decku: Online > Wpisz kod, w {game}, aby wejść do pokoju i grać lub oglądać:",
 	},
 	tr: {
 		title: "VF Recomp · Çevrimiçi",
@@ -1083,6 +1221,15 @@ const TR = {
 		just_now: "az önce",
 		s_ago: "{n} sn önce",
 		min_ago: "{n} dk önce",
+		r2_win: "1 GALİBİYET",
+		r2_wins: "{n} GALİBİYET",
+		r2_line: "sırada {n} kişi",
+		r2_round: "{n}. raunt",
+		r2_vs: "vs",
+		r2_waiting: "Bir rakip bekleniyor",
+		r2_opening: "{app} açılıyor… Açılmadı mı? Oyunda odaya girmek için: Çevrimiçi > Kod gir:",
+		r2_opening_watch: "{app} açılıyor… Açılmadı mı? Oyunda odaya girip sıradan izlemek için: Çevrimiçi > Kod gir:",
+		r2_on_pc: "PC'nde ya da Deck'inde, {game} içinde odaya girip oynamak ya da izlemek için: Çevrimiçi > Kod gir:",
 	},
 };
 // (each language in its own name; a room without a name keeps its English name in every language, as in the games)
@@ -1191,7 +1338,7 @@ function named(p, cls) {
 	s.appendChild(document.createTextNode(p.name));
 	return s;
 }
-function room_key(r) { return r.game + "|" + r.p1.name + "|" + (r.code || r.watch || r.name); }
+function room_key(r) { return r.v2 ? r.game + "|r2|" + r.code : r.game + "|" + r.p1.name + "|" + (r.code || r.watch || r.name); }   // (a Rooms 2 room by its code: its table changes)
 function dashed(c) { return c.slice(0, 3) + "-" + c.slice(3); }
 function minutes(s) { s = n(s); return s < 60 ? T.now : s < 3600 ? fill(T.minutes, { m: Math.floor(s / 60) }) : fill(T.hours, { h: Math.floor(s / 3600), m: Math.floor((s % 3600) / 60) }); }
 const game_of = (id) => GAMES.find((g) => g.id === id);
@@ -1199,6 +1346,9 @@ const game_of = (id) => GAMES.find((g) => g.id === id);
 // installed: vf3recomp://vf3/join/KXQ4M7, vf3recomp://vf3tb/watch/KXQ4M7)
 const SCHEME = { vf1: "vf1recomp", vf2: "vf2recomp", vf3: "vf3recomp", vf3tb: "vf3recomp" };
 function game_link(r, what) { return SCHEME[r.game] + "://" + r.game + "/" + what + "/" + (what === "watch" ? r.watch : r.code); }
+// (the games whose link enters a Rooms 2 room by its code (join, as Online > Enter code) and watches its match (watch):
+// VF1 v1.9.0, VF2 v0.1.24, VF3 v0.1.23-alpha on; a game without, its Rooms 2 rooms by their code, copied, only)
+const LINKS_R2 = { vf1: true, vf2: true, vf3: true, vf3tb: true };
 
 // ---- the rooms, as the lobby lists them (each field checked) ----
 function rooms() {
@@ -1208,6 +1358,7 @@ function rooms() {
 	const watch = f.watch === true, out = [];
 	for (const r of data.rooms) {
 		if (!r || typeof r !== "object" || !game_of(r.game) || r.older === true || r.locked === true) continue;   // (an older version's: not shown)
+		if (r.v === 2) { const x = room2(r, watch); if (x) out.push(x); continue; }
 		const p1 = who(r.p1), p2 = who(r.p2);
 		if (!p1) continue;
 		const base = { game: r.game, name: typeof r.name === "string" && ROOM.test(r.name) ? r.name : fill(HOSTS_ROOM, { name: p1.name }), p1, region: REGIONS[r.region] ? r.region : "",
@@ -1219,6 +1370,20 @@ function rooms() {
 			...(r.random === true && CODE.test(r.watch) ? { quick: true, name: "QUICK MATCH", code: "" } : {}) });
 	}
 	return out;
+}
+// (a Rooms 2 room: the two at its table (one seat empty, waiting for a challenger), the winner's streak, its line; JOIN
+// by its code, into its line; WATCH by its match's watch code while one's on. p1 and p2: the table's, for the search
+// and the Host sort as the others')
+function room2(r, watch) {
+	const r2 = r.room2 && typeof r.room2 === "object" ? r.room2 : {};
+	if (!CODE.test(r2.code)) return null;
+	let [a, b] = Array.isArray(r.table) ? [who(r.table[0]), who(r.table[1])] : [null, null];
+	if (!a) [a, b] = [b, null];
+	if (!a) return null;
+	const playing = r.state === "playing" && !!b;
+	return { v2: true, game: r.game, name: typeof r.name === "string" && ROOM.test(r.name) ? r.name : fill(HOSTS_ROOM, { name: a.name }), p1: a, p2: b, region: REGIONS[r.region] ? r.region : "",
+		since: n(r.since), watchers: watch ? n(r.watchers) : 0, code: r2.code, state: playing ? "playing" : "waiting", watch: watch && playing && CODE.test(r2.watch) ? r2.watch : "",
+		streak: Math.min(n(r.streak), 9999), line: Math.min(n(r.line), 99), score: playing && Array.isArray(r.score) && r.score.length === 2 ? r.score.map(n) : null, round: playing ? Math.min(n(r.round), 99) : 0 };
 }
 const SORTS = {
 	room: (a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
@@ -1232,7 +1397,7 @@ function shown() {
 	const find = view.find.trim().toUpperCase();
 	const has = (r) => !find || r.name.includes(find) || r.p1.name.includes(find) || (r.p2 && r.p2.name.includes(find));
 	return rooms().filter((r) => (view.game === "all" || r.game === view.game) && (view.status === "all" || r.state === view.status) && has(r))
-		.sort((a, b) => (view.up ? -1 : 1) * s(a, b) || SORTS.status(a, b));
+		.sort((a, b) => !!b.v2 - !!a.v2 || (view.up ? -1 : 1) * s(a, b) || SORTS.status(a, b));   // (Rooms 2 rooms first, each sort within them)
 }
 
 // ---- who's online: each game's players and Quick match, in a line ----
@@ -1352,9 +1517,11 @@ function copy_button(text, k) {
 }
 function how(r, what, k) {
 	const g = game_of(r.game), d = el("div", "how");
-	const code = what === "watch" ? r.watch : r.code;
+	// (a Rooms 2 room: the room's code, its match watched from its line, whatever was clicked; no link, the code only)
+	const code = what === "watch" && !r.v2 ? r.watch : r.code;
 	const t = d.appendChild(el("div"));
-	t.textContent = mobile ? fill(what === "watch" ? T.on_pc_watch : T.on_pc, { game: g.name }) : fill(what === "watch" ? T.opening_watch : T.opening, { app: g.app });
+	if (r.v2) t.textContent = mobile || !LINKS_R2[r.game] ? fill(T.r2_on_pc, { game: g.name }) : fill(what === "watch" ? T.r2_opening_watch : T.r2_opening, { app: g.app });
+	else t.textContent = mobile ? fill(what === "watch" ? T.on_pc_watch : T.on_pc, { game: g.name }) : fill(what === "watch" ? T.opening_watch : T.opening, { app: g.app });
 	const c = d.appendChild(el("div", "code"));
 	c.appendChild(el("b", "", dashed(code)));
 	c.appendChild(copy_button(dashed(code), k));
@@ -1387,6 +1554,7 @@ function draw_rooms() {
 	const t = document.getElementById("rooms");
 	t.replaceChildren();
 	t.classList.toggle("one", view.game !== "all");
+	t.classList.toggle("two", !mobile && shown().some((r) => r.v2 && r.watch && LINKS_R2[r.game]));   // (JOIN and WATCH side by side: a wider last column)
 	const head = t.appendChild(el("thead")).appendChild(el("tr"));
 	head.append(th(T.col_room, "room", "c-room"), th(T.col_game, "", "c-game"), th(T.col_host, "host", "c-host"), th(T.col_status, "status", "c-status"), th(T.col_watching, "watch", "num c-watch"), th("", "", "act"));
 	const body = t.appendChild(el("tbody"));
@@ -1409,20 +1577,34 @@ function draw_rooms() {
 	render_pager(list.length, from, pages);
 	for (const r of list.slice(from, from + PER_PAGE)) {
 		const key = room_key(r);
-		const tr = body.appendChild(el("tr", "room" + (r.quick ? " quick" : "") + (fresh.has(key) ? " fresh" : "")));
+		const tr = body.appendChild(el("tr", "room" + (r.quick ? " quick" : "") + (r.v2 ? " r2" : "") + (fresh.has(key) ? " fresh" : "")));
 		const name = el("td", "c-room");
 		name.appendChild(r.quick ? el("span", "qm", T.quick_tag) : el("span", "rname", r.name));
+		if (r.v2) {   // (under its name: the winner's streak, its line, the match's round)
+			const sub = [r.line ? fill(T.r2_line, { n: r.line }) : "", r.round ? fill(T.r2_round, { n: r.round }) : ""].filter(Boolean);
+			if (r.streak || sub.length) {
+				const m = name.appendChild(el("span", "r2sub"));
+				if (r.streak) m.appendChild(el("b", "", r.streak === 1 ? T.r2_win : fill(T.r2_wins, { n: r.streak })));
+				if (sub.length) m.appendChild(document.createTextNode((r.streak ? " \u00b7 " : "") + sub.join(" \u00b7 ")));
+			}
+		}
 		const g = el("td", "c-game game", game_of(r.game).short);
 		const host = el("td", "c-host");
-		if (r.quick) host.appendChild(el("span", "dash", "\u2014"));   // (no host to speak of: the two players are in Status)
+		if (r.quick || r.v2) host.appendChild(el("span", "dash", "\u2014"));   // (no host to speak of: the two players are in Status)
 		else host.appendChild(named(r.p1));
 		const st = el("td", "c-status st");
 		if (r.state === "playing") {
-			const live = st.appendChild(el("span", "live"));
+			const live = st.appendChild(el("span", "live" + (r.v2 ? " r2t" : "")));
 			live.appendChild(el("i", "dot"));
 			live.appendChild(named(r.p1, "p"));
-			live.appendChild(el("span", "sc", r.score[0] + "\u2013" + r.score[1]));
+			live.appendChild(el("span", "sc", r.score ? r.score[0] + "\u2013" + r.score[1] : "\u2013"));
 			live.appendChild(named(r.p2, "p"));
+		} else if (r.v2) {   // (the table: one waiting for a challenger, or the two about to play)
+			const w = st.appendChild(el("span", "wait r2t" + (r.p2 ? "" : " one")));
+			w.appendChild(el("i", "dot"));
+			w.appendChild(named(r.p1, "p"));
+			if (r.p2) { w.appendChild(el("span", "sc vs", T.r2_vs)); w.appendChild(named(r.p2, "p")); }
+			else w.appendChild(el("span", "chal", T.r2_waiting));
 		} else {
 			const w = st.appendChild(el("span", "wait"));
 			w.appendChild(el("i", "dot"));
@@ -1432,13 +1614,21 @@ function draw_rooms() {
 		const act = el("td", "act");
 		// one button a room: Join one open, Watch a match; on a desktop the game's own link (it opens the game there) and
 		// the code beside; on a phone or tablet (the games don't run there) Get code: the code, for a PC or a Deck
-		const what = r.state === "playing" ? "watch" : "join", k = key + "|" + what;
-		const b = act.appendChild(el(mobile ? "button" : "a", "btn" + (what === "watch" || mobile ? " watch" : ""), mobile ? T.get_code : what === "watch" ? T.watch : T.join));
-		if (mobile) b.type = "button";
-		else b.href = game_link(r, what);
-		b.dataset.k = "act:" + k;
-		b.setAttribute("aria-expanded", view.open.has(k) ? "true" : "false");
-		b.addEventListener("click", () => { const was = view.open.has(k); view.open.clear(); if (!(mobile && was)) view.open.add(k); setTimeout(render_rooms, 0); });   // (the link followed, the code shown too)
+		// (a Rooms 2 room: JOIN, into its line, and WATCH beside while a match is on; a game whose link can't, Get code)
+		const coded = mobile || (r.v2 && !LINKS_R2[r.game]);
+		const acts = r.v2 ? (r.watch && !coded ? ["join", "watch"] : ["join"]) : [r.state === "playing" ? "watch" : "join"];
+		let what = acts[0];
+		for (const w of acts) {
+			const k = key + "|" + w;
+			const b = act.appendChild(el(coded ? "button" : "a", "btn" + (w === "watch" || coded ? " watch" : ""), coded ? T.get_code : w === "watch" ? T.watch : T.join));
+			if (coded) b.type = "button";
+			else b.href = game_link(r, w);
+			b.dataset.k = "act:" + k;
+			b.setAttribute("aria-expanded", view.open.has(k) ? "true" : "false");
+			if (view.open.has(k)) what = w;
+			b.addEventListener("click", () => { const was = view.open.has(k); view.open.clear(); if (!(coded && was)) view.open.add(k); setTimeout(render_rooms, 0); });   // (the link followed, the code shown too)
+		}
+		const k = key + "|" + what;
 		const meta = el("td", "c-meta", (r.state === "playing" && r.watchers ? fill(T.n_watching, { n: r.watchers }) : "") + minutes(r.since));
 		tr.append(name, g, host, st, watch, act, meta);
 		if (view.open.has(k)) {
