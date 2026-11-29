@@ -250,7 +250,9 @@ public:
 	std::string watch_status() const;   // (watching: how it's going, in words)
 	bool watch_between() const { return watching() && watch_ended(); }   // (the match watched is over: waiting for their next one)
 	int watch_progress() const;         // (catching up: 0-100)
-	bool watch_catching() const;        // (6h: catching up for real, the match's frames to run counted: a percentage that means something)
+	uint64_t watch_match_id() const { return watching() ? watch_match : 0; }   // (12: the match the watch is on: a new one's catch-up from its own start)
+	bool watch_catching() const;
+	uint32_t watch_behind() const;     // (12: the frames the lobby has past the one the watch is at)        // (6h: catching up for real, the match's frames to run counted: a percentage that means something)
 	int watch_step() const;             // (0 finding the match, 1 its start, 2 catching up, 3 watching)
 	// (a watched match being caught up, unseen: none of it heard, the sound board fed what it's sent but kept from playing
 	// on to the real clock till the picture's up, so nothing's heard sped up or out of time)

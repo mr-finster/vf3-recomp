@@ -8,7 +8,7 @@
 //          [--set vf3tb] [--stage] [--dural] [--dural-stage host|guest|both[:WAY]] [--vs-rounds N] [--hashes FILE] [--blob-out FILE] [--blob-in FILE]
 // --set: another program (the zip must hold it); --stage: the match's stage select on (the adapter's stage_select_on,
 // Online > Settings); --dural: Dural on the select (the adapter's dural, Cheats); --dural-stage: Cheats > Dural's stage
-// (host:N: the way N, dural_stage::Method; none, 1: Start held and a button, issue #50) on that side's own input word, as the game does it online (src/host/dural_stage.h: inputs only, the delay its lead). The script's p1 is the host's, p2 the guest's.
+// (host:N: the way N, dural_stage::Method; none: the default, 7 Start + Guard / Punch (1 and 2, older ways, read as 7)) on that side's own input word, as the game does it online (src/host/dural_stage.h: inputs only, the delay its lead). The script's p1 is the host's, p2 the guest's.
 // --vs-rounds N: the host's own Rounds to win (vs player), set in its backup RAM before the match, as the Arcade settings
 // menu does (the match plays the blob's); --hashes FILE: the straight board's state hash every 30 frames ("frame hash",
 // hex); --blob-out FILE: the host's start blob written to FILE; --blob-in FILE: the match started from FILE's blob instead
@@ -239,7 +239,7 @@ int main(int argc, char **argv)
 		else if (a == "--team" && i + 1 < argc) team = std::string(argv[++i]) == "1v1" ? 1 : 0;
 		else if (a == "--dural-stage" && i + 1 < argc) {   // ("host|guest|both", ":N" after it the way, dural_stage::Method: 1 if none)
 			const std::string arg = argv[++i], w = arg.substr(0, arg.find(':'));
-			const int m = arg.find(':') == std::string::npos ? dural_stage::START_BUTTON : dural_stage::method_of(atoi(arg.c_str() + arg.find(':') + 1));
+			const int m = arg.find(':') == std::string::npos ? dural_stage::DEFAULT : dural_stage::method_of(atoi(arg.c_str() + arg.find(':') + 1));
 			pick_a.trigger = w == "host" || w == "both" ? m : 0;
 			pick_b.trigger = w == "guest" || w == "both" ? m : 0;
 		}
