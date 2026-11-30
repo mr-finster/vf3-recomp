@@ -50,8 +50,14 @@ public:
 	// The window's shape (width / height) the picture is shown to cover: a wider one shows less of its height, the
 	// fighter framed in what's shown
 	void shape(float aspect) { m_visible = std::min(1.0f, 4.0f / 3 / std::max(0.5f, aspect)); }
-	// The picture's size: the arcade's 496 x 384 times scale
+	// The picture's size: the arcade's 496 x 384 times scale (the whole 4:3 picture)
 	void set_scale(int scale);
+	// The part of the picture shown and its size: the whole picture (the arcade's 4:3, as the screen covers the window
+	// with it, enlarged) from u0, v0 to u1, v1 (0-1, from its top left), drawn w x h (the window's pixels at the game's
+	// render scale), the 3D aa times larger each way and averaged (the game's antialiasing): its textures' levels for
+	// that size, so a close view is as sharp as the match's picture at that size (it was the whole picture at 2x,
+	// enlarged: blocks)
+	void set_view(int w, int h, int aa, float u0, float v0, float u1, float v1);
 	// The stage behind the fighter: the versus's stage list's place (0-15, vf3net::set_versus_count's count + 1): a
 	// change replays from the attract
 	void set_stage(int place);
@@ -74,7 +80,9 @@ private:
 	video::Raster m_raster;
 	bool m_ok = false, m_booted = false;
 	int m_head = -1, m_upper = -1, m_lower = -1;   // (the parts worn in the round's start saved: others need the match's loads again)
-	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_scale = 2, m_w = 0, m_h = 0;
+	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_w = 0, m_h = 0, m_aa = 1;
+	float m_crop[4] = { 0, 0, 1, 1 };   // (the part of the whole picture drawn: u0, v0, u1, v1)
+	std::vector<uint32_t> m_big;   // (antialiasing: the picture aa times larger, before it's averaged)
 	std::vector<uint8_t> m_attract, m_select, m_ready;   // (the attract after the boot; the select on m_select_stage; the round's start)
 	std::vector<uint32_t> m_pic, m_under;
 	float m_yaw = YAW, m_dist = DISTANCE, m_height = HEIGHT, m_across[2] = { 0, 0 }, m_visible = 0.75f;
@@ -83,6 +91,12 @@ private:
 	size_t m_demo_at = 0;
 	int m_demo_left = 0, m_since_ready = 0;
 	float m_span = 0, m_floor = 0, m_fwd[2] = { 1, 0 };   // (at the round's start: the fighter's parts' height, lowest place, facing)
+	// (the game's view at the round's start's first frame, by a stage model's place then: the scene put back in that view
+	// every frame, so its camera's own moves (a stage's opening sweep still going) don't turn the preview's)
+	bool m_ref_ok = false;
+	size_t m_ref_vp = 0;
+	uint32_t m_ref_addr = 0, m_ref_path = 0;
+	video::Mat4 m_ref = video::Mat4::identity(), m_back = video::Mat4::identity();
 	bool m_showroom = false;   // (the round's start loaded: the demo's inputs given, the rest let go)
 	std::function<bool()> m_cancel;
 	bool stopping() const { return m_cancel && m_cancel(); }

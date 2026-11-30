@@ -31,6 +31,9 @@ public:
 	void camera(float yaw, float distance, float height);
 	void across(float x, float y);
 	void shape(float aspect);   // (the window's: look_preview::shape)
+	// The part of the picture shown, its size and antialiasing (look_preview::set_view: the window's pixels at the game's
+	// render scale)
+	void view(int w, int h, int aa, float u0, float v0, float u1, float v1);
 	// The moves shown: inputs for the fighter, over and over (look_preview::demo); none: standing
 	struct Step { uint8_t in; int frames; };
 	void demo(const std::vector<Step> &steps);

@@ -24,6 +24,8 @@ struct Preview::Impl
 	looks::Look look;
 	float yaw = look_preview::YAW, distance = look_preview::DISTANCE, height = 0, ax = 0, ay = 0, aspect = 16.0f / 9;
 	std::vector<Step> steps;
+	int view_w = 0, view_h = 0, view_aa = 1;
+	float crop[4] = { 0, 0, 1, 1 };
 	// (made: the newest picture)
 	std::vector<uint32_t> px;
 	int w = 0, h = 0;
@@ -89,6 +91,13 @@ void Preview::shape(float aspect)
 	d->aspect = aspect;
 }
 
+void Preview::view(int w, int h, int aa, float u0, float v0, float u1, float v1)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->view_w = w, d->view_h = h, d->view_aa = aa;
+	d->crop[0] = u0, d->crop[1] = v0, d->crop[2] = u1, d->crop[3] = v1;
+}
+
 void Preview::demo(const std::vector<Step> &steps)
 {
 	std::lock_guard<std::mutex> lk(d->mx);
@@ -139,7 +148,8 @@ void Preview::run()
 		uint64_t g, dg, shown;
 		int f, st;
 		looks::Look l;
-		float yaw, dist, height, ax, ay, aspect;
+		float yaw, dist, height, ax, ay, aspect, crop[4];
+		int vw, vh, vaa;
 		std::vector<Step> steps;
 		{
 			std::unique_lock<std::mutex> lk(d->mx);
@@ -147,11 +157,14 @@ void Preview::run()
 			if (d->quit) return;
 			g = d->gen, dg = d->demo_gen, f = d->fighter, st = d->stage, l = d->look, shown = d->shown;
 			yaw = d->yaw, dist = d->distance, height = d->height, ax = d->ax, ay = d->ay, aspect = d->aspect;
+			vw = d->view_w, vh = d->view_h, vaa = d->view_aa;
+			for (int k = 0; k < 4; k++) crop[k] = d->crop[k];
 			if (dg != demo_seen) steps = d->steps;
 		}
 		pv->camera(yaw, dist, height);
 		pv->across(ax, ay);
 		pv->shape(aspect);
+		if (vw > 0 && vh > 0) pv->set_view(vw, vh, vaa, crop[0], crop[1], crop[2], crop[3]);
 		pv->set_stage(st);
 		if (dg != demo_seen) {
 			std::vector<look_preview::Step> s;

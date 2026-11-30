@@ -4112,6 +4112,7 @@ int main(int argc, char **argv)
 	std::unique_ptr<customise_preview::Preview> preview;
 	SDL_Texture *preview_tex = nullptr;
 	int preview_w = 0, preview_h = 0, preview_said = -1;
+	constexpr float PREVIEW_H = 384;   // (the whole picture's height in the measures below: any, they're its shares)
 	uint64_t preview_seq = 0;
 	std::vector<uint32_t> preview_px;
 	float preview_zoom = 1, preview_mid = 0.5f, preview_side = 0, preview_down = 0;
@@ -4226,19 +4227,14 @@ int main(int argc, char **argv)
 		const SDL_FRect whole{ 0, 0, float(ow), float(oh) };
 		const float fx = box.x + box.w / 2, fy = box.y + box.h / 2;   // (where the fighter's shown)
 		const float spin_r = box.h * 0.045f, spin_w = std::max(3.0f, box.h * 0.008f);
-		if (!preview_tex) {   // (the first boot: a spinner over "Getting the fighter ready", on the screen's dark)
-			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
-			SDL_SetRenderDrawColor(r, 11, 16, 38, 255);
-			SDL_RenderFillRect(r, &whole);
-			if (st < 2) draw_spinner(r, fx, box.y + box.h * 0.43f, spin_r, spin_w);
-			return;
-		}
-		// the picture as large as covers the window (its pixels the arcade's: 4:3 drawn 4:3), then nearer than
-		// PICTURE_AT enlarged round the fighter, the point of it the height names at the box's middle, never leaving a
-		// gap at an edge
-		const float pw = float(preview_h) * 4 / 3;
-		const float cover = std::max(whole.w / pw, whole.h / preview_h) * preview_zoom;
-		const float dw = pw * cover, dh = preview_h * cover;
+		// the picture as large as covers the window (the arcade's 4:3 drawn 4:3), then nearer than PICTURE_AT enlarged
+		// round the fighter, the point of it the height names at the box's middle, never leaving a gap at an edge. The
+		// preview draws only the part of it the window shows, at the window's size in the game's own render settings
+		// (the 3D's lines for this window's height at Display's render scale, its antialiasing; its textures' levels
+		// for that size): as sharp as the match. (It drew the whole picture at 2x, enlarged: blocks, more so up close)
+		const float pw = float(PREVIEW_H) * 4 / 3;
+		const float cover = std::max(whole.w / pw, whole.h / PREVIEW_H) * preview_zoom;
+		const float dw = pw * cover, dh = PREVIEW_H * cover;
 		const float px = pw / 2.0f * (1 + preview_side);
 		float dx = fx - px * cover, dy = fy - preview_mid * dh;
 		if (static const bool tl = getenv("VF3_TEST_CU_LOG") != nullptr; tl) {   // (tests: Customize's views as drawn)
@@ -4251,8 +4247,31 @@ int main(int argc, char **argv)
 		}
 		dx = std::clamp(dx, whole.w - dw, 0.0f);
 		dy = std::clamp(dy, whole.h - dh, 0.0f);
-		const SDL_FRect dst{ dx, dy, dw, dh };
-		SDL_RenderTexture(r, preview_tex, nullptr, &dst);
+		{
+			// (the game's 3D: 384 x the render scale lines over the picture's height, the window's or its 4:3's; at most
+			// about 8 million pixels drawn, the antialiasing lowered first, then the lines)
+			const float pic_h = std::max(1.0f, std::min(whole.h, whole.w * 3 / 4));
+			float lines = 384.0f * float(std::max(1, scale));
+			int k = aa_now();
+			auto drawn = [&] { const float d = lines / pic_h; return double(whole.w * d * k) * double(whole.h * d * k); };
+			while (k > 1 && drawn() > 8e6) k--;
+			while (lines > 384 && drawn() > 8e6) lines -= 96;
+			const float d = lines / pic_h;
+			const int vw = std::max(16, int(std::lround(whole.w * d))), vh = std::max(16, int(std::lround(whole.h * d)));
+			preview->view(vw, vh, k, -dx / dw, -dy / dh, (whole.w - dx) / dw, (whole.h - dy) / dh);
+			if (static const bool tl = getenv("VF3_TEST_CU_LOG") != nullptr; tl) {
+				static int said_w = 0, said_h = 0, said_k = 0;
+				if (said_w != vw || said_h != vh || said_k != k) { said_w = vw, said_h = vh, said_k = k; fprintf(stderr, "(test) preview drawn %dx%d, antialiasing %d (window %.0fx%.0f, scale %d)\n", vw, vh, k, whole.w, whole.h, scale); }
+			}
+		}
+		if (!preview_tex) {   // (the first boot: a spinner over "Getting the fighter ready", on the screen's dark)
+			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
+			SDL_SetRenderDrawColor(r, 11, 16, 38, 255);
+			SDL_RenderFillRect(r, &whole);
+			if (st < 2) draw_spinner(r, fx, box.y + box.h * 0.43f, spin_r, spin_w);
+			return;
+		}
+		SDL_RenderTexture(r, preview_tex, nullptr, &whole);
 		{   // the panel's dark over the picture's left (customise.rcss .cu-fade's place): #070b1c at 0.8 under the words to
 			// 400 dp, then fading out to 1,100 dp on a smoothstep, one strip of triangles in vertex colours (the image
 			// VF1's draws it from didn't show on SDL's software renderer: the words unreadable over a bright stage)
@@ -4274,13 +4293,13 @@ int main(int argc, char **argv)
 			SDL_RenderGeometry(r, nullptr, v.data(), int(v.size()), idx.data(), int(idx.size()));
 		}
 		{   // (the fighter's place in the picture, for the camera: where the box's middle falls in it at zoom 1)
-			const float c1 = std::max(whole.w / pw, whole.h / preview_h);
+			const float c1 = std::max(whole.w / pw, whole.h / PREVIEW_H);
 			const float x = std::clamp((fx - (whole.w - pw * c1) / 2) / (pw * c1) * 2 - 1, -0.9f, 0.9f);
-			const float y = std::clamp(-((fy - (whole.h - preview_h * c1) / 2) / (preview_h * c1) * 2 - 1), -0.9f, 0.9f);
+			const float y = std::clamp(-((fy - (whole.h - PREVIEW_H * c1) / 2) / (PREVIEW_H * c1) * 2 - 1), -0.9f, 0.9f);
 			if (x != preview_side || y != preview_down) { preview_side = x, preview_down = y; preview->across(x, y); }
 			preview->shape(whole.w / std::max(1.0f, whole.h));
 			// (Customize's views: the box's and the window's share of the picture's height, the fighter's middle in it)
-			preview_shown = box.h / (preview_h * c1), preview_seen = whole.h / (preview_h * c1), preview_middle = (1 - y) / 2;
+			preview_shown = box.h / (PREVIEW_H * c1), preview_seen = whole.h / (PREVIEW_H * c1), preview_middle = (1 - y) / 2;
 		}
 		if (st < 2) {   // (a change on its way: the last picture dimmed lightly, a spinner over it, so it never looks stuck)
 			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_BLEND);

@@ -46,11 +46,22 @@ look_preview::look_preview(const m3::Profile *profile, const std::string &zip)
 
 void look_preview::set_scale(int scale)
 {
-	m_scale = std::clamp(scale, 1, 4);
-	m_w = video::W * m_scale, m_h = video::H * m_scale;
-	m_raster.resize(m_w, m_h);
+	const int k = std::clamp(scale, 1, 4);
+	set_view(video::W * k, video::H * k, 1, 0, 0, 1, 1);
+}
+
+void look_preview::set_view(int w, int h, int aa, float u0, float v0, float u1, float v1)
+{
+	w = std::clamp(w, 16, 8192), h = std::clamp(h, 16, 8192), aa = std::clamp(aa, 1, 4);
+	u0 = std::clamp(u0, 0.0f, 1.0f), v0 = std::clamp(v0, 0.0f, 1.0f);
+	u1 = std::clamp(u1, u0 + 1e-4f, 1.0f + 1e-4f), v1 = std::clamp(v1, v0 + 1e-4f, 1.0f + 1e-4f);
+	m_crop[0] = u0, m_crop[1] = v0, m_crop[2] = u1, m_crop[3] = v1;
+	if (w == m_w && h == m_h && aa == m_aa) return;
+	m_w = w, m_h = h, m_aa = aa;
+	m_raster.resize(w * aa, h * aa, w * aa);   // (the game's 496 x 384 over all of it: the part shown is the frustum's, draw())
 	m_pic.assign(size_t(m_w) * size_t(m_h), 0);
-	m_under.assign(size_t(m_w) * size_t(m_h), 0);
+	m_under.assign(size_t(w * aa) * size_t(h * aa), 0);
+	m_big.assign(aa > 1 ? m_under.size() : 0, 0);
 }
 
 void look_preview::set_stage(int place) { m_stage = ((place % 16) + 16) % 16; }
@@ -240,6 +251,73 @@ void look_preview::draw()
 	m3::Model3 &b = *m_board;
 	video::Scene sc;
 	m_builder.build(b, sc);
+	// (the part of the picture shown, set_view: each viewport's place on the screen as the whole picture's u0-u1, v0-v1
+	// fills the output (its frustum as it was: the part drawn is the part shown, at the output's size), and its
+	// textures' levels by that size: the game's for this many lines on the whole picture's height)
+	const float cu0 = m_crop[0], cv0 = m_crop[1], cuw = m_crop[2] - m_crop[0], cvh = m_crop[3] - m_crop[1];
+	auto crop = [&](float lens) {
+		for (auto &vp : sc.viewports) {
+			if (vp.full_screen) vp.vp_x = 0, vp.vp_w = float(video::W), vp.vp_y = 0, vp.vp_h = float(video::H);
+			vp.full_screen = false;
+			vp.vp_x = (vp.vp_x - cu0 * video::W) / cuw, vp.vp_w /= cuw;
+			vp.vp_y = (vp.vp_y - cv0 * video::H) / cvh, vp.vp_h /= cvh;
+			vp.spot_ellipse[0] = (vp.spot_ellipse[0] - cu0 * video::W) / cuw, vp.spot_ellipse[1] = (vp.spot_ellipse[1] - cv0 * video::H) / cvh;
+			vp.spot_ellipse[2] /= cuw, vp.spot_ellipse[3] /= cvh;
+			vp.cota /= cvh * lens;
+		}
+	};
+	// (the game's camera still moving after the round's start, a stage's opening sweep (the castle's): the scene put
+	// back in the view of the round's start's first frame, by where a model of the stage's is now and was then, so the
+	// preview's camera, worked out in that view, stays where it was round the fighter. It was worked out each frame in
+	// the game's view as it moved: a new stage's picture turned on by itself a few seconds after it loaded)
+	float back_yaw = 0;   // (how far the game's camera has turned since: the sky's place is the game's camera's)
+	{
+		auto affine_inverse = [](const video::Mat4 &a) {
+			const float *m = a.m;
+			const float det = m[0] * (m[5] * m[10] - m[9] * m[6]) - m[4] * (m[1] * m[10] - m[9] * m[2]) + m[8] * (m[1] * m[6] - m[5] * m[2]);
+			video::Mat4 r = video::Mat4::identity();
+			if (std::fabs(det) < 1e-12f) return r;
+			const float k = 1 / det;
+			r.m[0] = (m[5] * m[10] - m[9] * m[6]) * k, r.m[4] = -(m[4] * m[10] - m[8] * m[6]) * k, r.m[8] = (m[4] * m[9] - m[8] * m[5]) * k;
+			r.m[1] = -(m[1] * m[10] - m[9] * m[2]) * k, r.m[5] = (m[0] * m[10] - m[8] * m[2]) * k, r.m[9] = -(m[0] * m[9] - m[8] * m[1]) * k;
+			r.m[2] = (m[1] * m[6] - m[5] * m[2]) * k, r.m[6] = -(m[0] * m[6] - m[4] * m[2]) * k, r.m[10] = (m[0] * m[5] - m[4] * m[1]) * k;
+			for (int i = 0; i < 3; i++) r.m[12 + i] = -(r.m[i] * m[12] + r.m[4 + i] * m[13] + r.m[8 + i] * m[14]);
+			return r;
+		};
+		const video::Model *now = nullptr;
+		if (m_since_ready > 1 && m_ref_ok) {   // (the model chosen then: its viewport first, else any)
+			auto find = [&](const video::Viewport &vp) {
+				for (const video::Model &m : vp.models) if (m.addr == m_ref_addr && m.node_path == m_ref_path) return &m;
+				return static_cast<const video::Model *>(nullptr);
+			};
+			if (m_ref_vp < sc.viewports.size()) now = find(sc.viewports[m_ref_vp]);
+			for (size_t v = 0; !now && v < sc.viewports.size(); v++) now = find(sc.viewports[v]);
+			if (now) m_back = m_ref * affine_inverse(now->matrix);
+		} else {   // (the round's start: a model of the ROM's in the viewport with the most of them, the stage's)
+			m_ref_ok = false;
+			m_back = video::Mat4::identity();
+			size_t best = 0;
+			for (size_t v = 0; v < sc.viewports.size(); v++) {
+				size_t k = 0;
+				for (const video::Model &m : sc.viewports[v].models) k += m.addr >= 0x100000;
+				if (k > best) best = k, m_ref_vp = v;
+			}
+			if (best > 48)   // (not a shadows' viewport)
+				for (const video::Model &m : sc.viewports[m_ref_vp].models)
+					if (m.addr >= 0x100000) { m_ref = m.matrix, m_ref_addr = m.addr, m_ref_path = m.node_path, m_ref_ok = true; break; }
+		}
+		if (m_ref_ok && !getenv("VF3_PREVIEW_FOLLOW_GAME_CAMERA")) {
+			const video::Mat4 &e = m_back;
+			for (auto &vp : sc.viewports) {
+				for (auto &m : vp.models) m.matrix = e * m.matrix;
+				float sun[3];
+				for (int i = 0; i < 3; i++) sun[i] = e.m[i] * vp.sun[0] + e.m[4 + i] * vp.sun[1] + e.m[8 + i] * vp.sun[2];
+				const float l = std::sqrt(sun[0] * sun[0] + sun[1] * sun[1] + sun[2] * sun[2]), l0 = std::sqrt(vp.sun[0] * vp.sun[0] + vp.sun[1] * vp.sun[1] + vp.sun[2] * vp.sun[2]);
+				if (l > 1e-6f) for (int i = 0; i < 3; i++) vp.sun[i] = sun[i] * l0 / l;
+			}
+			back_yaw = std::atan2(-e.m[8], e.m[10]);
+		}
+	}
 	float turn = 0;
 	bool have_turn = false;
 	// whose each viewport is: a fighter's parts are in their own polygon RAM (player 1's from 0x800, player 2's from
@@ -305,6 +383,7 @@ void look_preview::draw()
 			lo[p] = ys[p][ys[p].size() * 5 / 100], hi[p] = ys[p][ys[p].size() * 95 / 100];
 		}
 	if (!n[0] || !n[1]) {   // (not a fight's scene: drawn as the game's)
+		crop(1);
 		m_raster.render(sc, b.tex_ram.data());
 	} else {
 		float c1[3], c2[3];
@@ -408,6 +487,7 @@ void look_preview::draw()
 			vp.spot_ellipse[0] = px + (vp.spot_ellipse[0] - mx) * k, vp.spot_ellipse[1] = py + (vp.spot_ellipse[1] - my) * k;
 			vp.spot_ellipse[2] *= k, vp.spot_ellipse[3] *= k;
 		}
+		crop(LENS);   // (the lens: the frustum LENS times wider, so a texel's that much smaller on the screen than the game's)
 		m_raster.render(sc, b.tex_ram.data());
 	}
 	// over the stage's sky: its whole backdrop (the game's map of it, TileGen::panorama, as the free camera draws it)
@@ -415,33 +495,57 @@ void look_preview::draw()
 	// width; else the layer below as the game drew it, enlarged
 	m_tiles.panorama(b, m_pano);
 	const video::TileGen::Panorama &pn = m_pano;
+	const int rw = m_raster.width(), rh = m_raster.height();
+	// (each of the output's columns and rows as the whole picture's: the arcade's 496 x 384)
+	std::vector<float> gxs(static_cast<size_t>(rw)), gys(static_cast<size_t>(rh));
+	for (int x = 0; x < rw; x++) gxs[size_t(x)] = (cu0 + (float(x) + 0.5f) / float(rw) * cuw) * video::W;
+	for (int y = 0; y < rh; y++) gys[size_t(y)] = (cv0 + (float(y) + 0.5f) / float(rh) * cvh) * video::H;
 	if (have_turn && pn.ok && pn.w > 0 && pn.h > 0 && pn.px.size() == size_t(pn.w) * size_t(pn.h)) {
 		constexpr float SKY_PX = 3968.0f / (2 * 3.14159265f), LENS_W = 1.4f;
 		const bool wraps = 3968 % pn.w == 0;
 		const uint32_t above = pn.above ? pn.above : 0xFF000000u, below_c = pn.below ? pn.below : above;
-		for (int y = 0; y < m_h; y++) {
-			const float v = float(pn.y) + (float(y) / float(m_scale) - video::H / 2.0f) * LENS_W + video::H / 2.0f;
-			for (int x = 0; x < m_w; x++) {
+		for (int y = 0; y < rh; y++) {
+			const float v = float(pn.y) + (gys[size_t(y)] - video::H / 2.0f) * LENS_W + video::H / 2.0f;
+			for (int x = 0; x < rw; x++) {
 				uint32_t p;
 				if (v < 0) p = above;
 				else if (v >= float(pn.h)) p = below_c;
 				else {
-					float u = float(pn.x) + turn * SKY_PX + (float(x) / float(m_scale) - video::W / 2.0f) * LENS_W + video::W / 2.0f;
+					float u = float(pn.x) + (turn - back_yaw) * SKY_PX + (gxs[size_t(x)] - video::W / 2.0f) * LENS_W + video::W / 2.0f;
 					if (wraps) { u = std::fmod(u, float(pn.w)); if (u < 0) u += float(pn.w); }
 					else u = std::clamp(u, 0.0f, float(pn.w - 1));
 					p = pn.px[size_t(int(v)) * size_t(pn.w) + size_t(std::min(pn.w - 1, int(u)))];
 				}
-				m_under[size_t(y) * size_t(m_w) + size_t(x)] = p | 0xFF000000u;
+				m_under[size_t(y) * size_t(rw) + size_t(x)] = p | 0xFF000000u;
 			}
 		}
 	} else {
 		const std::vector<uint32_t> &below = m_tiles.below;
+		for (int y = 0; y < rh; y++) {
+			const size_t gy = size_t(std::clamp(int(gys[size_t(y)]), 0, video::H - 1));
+			for (int x = 0; x < rw; x++) {
+				const uint32_t p = below[gy * video::W + size_t(std::clamp(int(gxs[size_t(x)]), 0, video::W - 1))];
+				m_under[size_t(y) * size_t(rw) + size_t(x)] = (p >> 24) ? p : 0xFF000000u;
+			}
+		}
+	}
+	// (antialiasing: drawn aa times larger, each output pixel the average of its aa x aa)
+	const int k = m_aa;
+	if (k <= 1) m_raster.compose(m_under.data(), m_pic.data());
+	else {
+		m_raster.compose(m_under.data(), m_big.data());
 		for (int y = 0; y < m_h; y++)
 			for (int x = 0; x < m_w; x++) {
-				const uint32_t p = below[size_t(y / m_scale) * video::W + size_t(x / m_scale)];
-				m_under[size_t(y) * size_t(m_w) + size_t(x)] = (p >> 24) ? p : 0xFF000000u;
+				uint32_t sum[4] = {};
+				for (int j = 0; j < k; j++)
+					for (int i = 0; i < k; i++) {
+						const uint32_t p = m_big[size_t(y * k + j) * size_t(rw) + size_t(x * k + i)];
+						for (int c = 0; c < 4; c++) sum[c] += p >> (8 * c) & 0xFF;
+					}
+				uint32_t o = 0;
+				for (int c = 0; c < 4; c++) o |= (sum[c] / uint32_t(k * k)) << (8 * c);
+				m_pic[size_t(y) * size_t(m_w) + size_t(x)] = o;
 			}
 	}
-	m_raster.compose(m_under.data(), m_pic.data());
 	for (uint32_t &p : m_pic) p = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);   // (RGBA, red in the low byte, to 0x00RRGGBB)
 }
