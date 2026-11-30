@@ -4112,6 +4112,8 @@ int main(int argc, char **argv)
 	std::unique_ptr<customise_preview::Preview> preview;
 	SDL_Texture *preview_tex = nullptr;
 	int preview_w = 0, preview_h = 0, preview_said = -1;
+	bool preview_drawn = false;   // (its picture drawn this pass: Customize's screen up. Not drawn, it's held: it went on
+	                              // drawing its fighter on its thread after the screen was left, in the game and online)
 	constexpr float PREVIEW_H = 384;   // (the whole picture's height in the measures below: any, they're its shares)
 	uint64_t preview_seq = 0;
 	std::vector<uint32_t> preview_px;
@@ -4197,6 +4199,7 @@ int main(int argc, char **argv)
 			if (hidden) fprintf(stderr, "(test) preview: %s\n", st == 2 ? "showing" : st == 3 ? "failed" : "loading");   // (tools/test_preview_roms.sh)
 		}
 		if (!preview) return;
+		preview_drawn = true;
 		preview->hold(false);
 		if (rec_menu) {   // (a recording: the preview in step with its pictures; its boot not in it, a change's wait a
 			// short one, as a quick machine's, then the picture once it's there)
@@ -6894,7 +6897,9 @@ int main(int argc, char **argv)
 				fps_n = 0;
 			}
 		}
+		preview_drawn = false;
 		menu.render(fps_shown);   // (the menu, or what's over the game: the FPS, a match's connection line, toasts, notices)
+		if (preview && !preview_drawn) preview->hold(true);   // (Customize's screen not up: its preview stops)
 		for (auto it = window_shots.begin(); it != window_shots.end();)
 			if (*it <= game_frame) { read_window("build/host_window_" + std::to_string(*it - 3) + ".png"); it = window_shots.erase(it); }
 			else ++it;

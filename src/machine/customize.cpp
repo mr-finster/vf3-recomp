@@ -807,9 +807,11 @@ void model_rects(const Model3 &b, uint32_t id, uint8_t group, std::vector<Rect> 
 // (where they share a place the body's wins)
 const std::vector<Rect> &costume_rects(const Model3 &b, const Sites &s, int c)
 {
+	static std::mutex lock;   // (the game's board and Customize's preview each on a thread of its own: head_colours' way)
 	static std::vector<Rect> cache[2][fighter_look::COSTUMES];
 	static bool done[2][fighter_look::COSTUMES];
 	const int pi = s.tb ? 1 : 0;
+	std::lock_guard<std::mutex> g(lock);
 	if (done[pi][c]) return cache[pi][c];
 	std::vector<Rect> &out = cache[pi][c];
 	const uint32_t rec = b.peek32(s.costume_table + 4 * uint32_t(c));
