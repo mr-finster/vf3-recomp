@@ -29,7 +29,7 @@ const char *const SHORT[looks::FIGHTERS] = { "Akira", "Jacky", "Sarah", "Kage", 
 // Custom; a panel shows only its own, the rest have no element), then the stage
 constexpr int COLOURS = 3, CHIPS = 16, ROW = CHIPS + 2;   // (a row: 0 as made, 1-16 the chips, 17 Custom)
 enum : int { CAT = 0, CATS = 6, PREV = CAT + CATS, NEXT, PROFILE, SLOT, OPTIONS = SLOT + looks::SLOTS,
-             TILE, TILES = COLOURS * ROW, STAGE = TILE + TILES, COUNT };
+             TILE, TILES = COLOURS * ROW, STAGE = TILE + TILES, MOVESET, COUNT };   // (MOVESET: the moves' row, < Pai's >)
 enum : int { C_HEAD, C_UPPER, C_LOWER, C_COLOURS, C_OUTFIT, C_MOVES };
 const tr::text CAT_NAME[CATS] = { tr::CU_HEAD, tr::CU_UPPER, tr::CU_LOWER, tr::CU_COLOURS, tr::CU_OUTFIT, tr::CU_MOVES };
 const tr::text ROW_NAME[COLOURS] = { tr::CU_CLOTHES, tr::CU_SKIN, tr::CU_HAIR };
@@ -77,7 +77,7 @@ bool is_part(int c) { return c == C_HEAD || c == C_UPPER || c == C_LOWER; }
 int8_t &part_of(looks::Look &l, int c) { return c == C_UPPER ? l.upper : c == C_LOWER ? l.lower : l.head; }
 int8_t part_of(const looks::Look &l, int c) { return c == C_UPPER ? l.upper : c == C_LOWER ? l.lower : l.head; }
 bool is_list(int c) { return c == C_OUTFIT || is_part(c); }
-int list_size(int c) { return c == C_OUTFIT ? OUTFITS : is_part(c) ? HEADS_N : 1; }
+int list_size(int c) { return c == C_OUTFIT ? OUTFITS : is_part(c) ? HEADS_N : 0; }   // (the moves: no tiles, their row's MOVESET)
 
 // The moves: the fighter's own, then the others' whole movesets (the select's order: the playable cast, the fighter left
 // out; never Dural's)
@@ -452,8 +452,7 @@ menu_page page(Host &h)
 	p.items[STAGE].change = [step_stage](int d) { step_stage(d); };
 	p.items[STAGE].activate = [step_stage] { step_stage(+1); };
 	for (int t = 0; t < TILES; t++) {
-		p.items[TILE + t].activate = [&h, put_on, custom, moves_turn, guard_why, t] {
-			if (cat == C_MOVES) { moves_turn(+1); h.menu.refresh(); return; }
+		p.items[TILE + t].activate = [&h, put_on, custom, guard_why, t] {
 			if (const std::string why = guard_why(cat, t); !why.empty()) { h.menu.toast(why, 2); return; }
 			if (cat == C_COLOURS && t % ROW == ROW - 1) { custom(t / ROW); return; }
 			put_on(cat, t);
@@ -461,6 +460,11 @@ menu_page page(Host &h)
 		};
 		p.items[TILE + t].clear = [&h, remove, t] { remove(t); h.menu.refresh(); };
 	}
+	// the moves' row: Left / Right (and its arrows clicked) turn it, A or a click on it a step on, X / Delete back to the
+	// fighter's own (a choice of its own: it was the panel's first tile, whose arrows a click couldn't tell apart)
+	p.items[MOVESET].change = [&h, moves_turn](int d) { moves_turn(d); h.menu.refresh(); };
+	p.items[MOVESET].activate = [&h, moves_turn] { moves_turn(+1); h.menu.refresh(); };
+	p.items[MOVESET].clear = [&h, remove] { remove(0); h.menu.refresh(); };
 	p.start = CAT + cat;
 	// the panel follows the category selected; from the list, Left comes back to the category shown (not the nearest)
 	p.on_select = [&h](int i) {
@@ -470,7 +474,7 @@ menu_page page(Host &h)
 		hover = i >= TILE && i < TILE + TILES ? i - TILE : -1;
 		hover_since = h.now ? h.now() : SDL_GetTicksNS();
 		if (i >= CAT && i < CAT + CATS && i - CAT != cat) {
-			if (was >= TILE && was < TILE + TILES) { h.menu.select_row(CAT + cat); return; }
+			if ((was >= TILE && was < TILE + TILES) || was == MOVESET) { h.menu.select_row(CAT + cat); return; }
 			cat = i - CAT;
 		}
 		h.menu.refresh();
@@ -484,14 +488,15 @@ menu_page page(Host &h)
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
 				across = e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? -1 : 1;
 			// (the moves' row: Left / Right turn it; Left at its own, back to the categories)
-			if (cat == C_MOVES && across && sel == TILE) {
+			if (cat == C_MOVES && across && sel == MOVESET) {
 				moves_turn(across);
 				h.menu.refresh();
 				return true;
 			}
 			// from a category, Right goes into its panel and Left stays
 			if (on_cat && across) {
-				if (across > 0 && exists(cat, 0)) h.menu.select_row(TILE);
+				if (across > 0 && cat == C_MOVES) h.menu.select_row(MOVESET);
+				else if (across > 0 && exists(cat, 0)) h.menu.select_row(TILE);
 				return true;
 			}
 			int along = 0;
@@ -505,7 +510,7 @@ menu_page page(Host &h)
 				if (first) { h.menu.select_row(CAT + cat); return true; }
 			}
 			// (the moves: one row, Up and Down stay)
-			if (cat == C_MOVES && along && sel == TILE) return true;
+			if (cat == C_MOVES && along && sel == MOVESET) return true;
 			// (the looks' row: Up to the profile above it, and Down from the profile back to the look worn)
 			if (along < 0 && sel >= SLOT && sel <= OPTIONS) { h.menu.select_row(PROFILE); return true; }
 			if (along > 0 && sel == PROFILE) { h.menu.select_row(SLOT + profile().active[size_t(fighter())]); return true; }
@@ -567,7 +572,7 @@ menu_page page(Host &h)
 			case SDL_GAMEPAD_BUTTON_BACK: step_stage(+1); return true;
 			case SDL_GAMEPAD_BUTTON_NORTH: random(); h.menu.refresh(); return true;
 			case SDL_GAMEPAD_BUTTON_WEST:
-				if (const int sel = h.menu.selected(); sel >= TILE && sel < TILE + TILES) { remove(sel - TILE); h.menu.refresh(); }
+				if (const int sel = h.menu.selected(); (sel >= TILE && sel < TILE + TILES) || sel == MOVESET) { remove(sel == MOVESET ? 0 : sel - TILE); h.menu.refresh(); }
 				return true;
 			default: return false;
 			}
@@ -580,7 +585,7 @@ menu_page page(Host &h)
 			case SDLK_C: if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) { share(); return true; } return false;
 			case SDLK_V: if (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) { paste(); h.menu.refresh(); return true; } return false;
 			case SDLK_DELETE:
-				if (const int sel = h.menu.selected(); sel >= TILE && sel < TILE + TILES) { remove(sel - TILE); h.menu.refresh(); return true; }
+				if (const int sel = h.menu.selected(); (sel >= TILE && sel < TILE + TILES) || sel == MOVESET) { remove(sel == MOVESET ? 0 : sel - TILE); h.menu.refresh(); return true; }
 				return false;
 			case SDLK_HOME: ease_to(framing(cat, fighter()), true); return true;
 			case SDLK_TAB: step_stage(e.key.mod & SDL_KMOD_SHIFT ? -1 : +1); return true;
@@ -595,7 +600,7 @@ menu_page page(Host &h)
 		if (now - hover_since >= SETTLE_NS) {
 			send(hover >= 0 && exists(cat, hover) && cat != C_MOVES && guard_why(cat, hover).empty() ? with(look(), cat, hover) : look());
 			// (the moves' row: the moveset shown by the fighter, over and over)
-			const bool demo = cat == C_MOVES && hover == 0;
+			const bool demo = cat == C_MOVES && h.menu.selected() == MOVESET;
 			if (demo != demo_on && h.demo) { h.demo(demo ? MOVES_DEMO : Steps{}); demo_on = demo; }
 		}
 		const float dt = cam_last && now > cam_last ? std::min(0.1f, float(now - cam_last) / 1e9f) : 0;
@@ -673,7 +678,7 @@ menu_page page(Host &h)
 		// the panel: the category's name, then its list, chips or moves
 		r += "<div class=\"cu-panel\"><div class=\"cu-head\"><div class=\"cu-headname\">" + E(CAT_NAME[cat]) + "</div>";
 		if (cat == C_MOVES)   // (the moveset: Left / Right)
-			r += "<div class=\"cu-headtabs\"><div " + menu_row(TILE, sel, "cu-tab mvval preset") + "><span class=\"tri back\"></span>" +
+			r += "<div class=\"cu-headtabs\"><div " + menu_row(MOVESET, sel, "cu-tab mvval preset") + "><span class=\"tri back\"></span>" +
 			     E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) + "<span class=\"tri\"></span></div></div>";
 		else r += "<div class=\"cu-headcount\">" + (cat == C_COLOURS ? std::to_string(COLOURS) : is_part(cat) ? std::to_string(HEADS_N - 1) : std::string("2")) + "</div>";
 		r += "</div>";
@@ -738,7 +743,7 @@ menu_page page(Host &h)
 		r += "</div>";
 		// the bar under it: what's selected, and where it is in its row
 		std::string what, where;
-		if (cat == C_MOVES && sel == TILE) {
+		if (cat == C_MOVES && sel == MOVESET) {
 			what = E(tr::CU_MOVES) + " · " + E(l.moves < 0 ? tr::fill(tr::CU_MV_OWN_OF, { { "fighter", SHORT[f] } }) : possessive(l.moves)) +
 			       " <span class=\"cu-trying\">" + E(tr::CU_MV_SHOWN) + "</span>";
 			where = std::to_string(moves_index(l, f) + 1) + " / " + std::to_string(movesets(f).size());

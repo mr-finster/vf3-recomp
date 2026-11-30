@@ -97,7 +97,8 @@
 //                        over it), to build/story_*.png; VF3_TEST_STORY_AT=s:open,s:key:K,s:shot:NAME,s:close,s:text:T,
 //                        s:leave,s:leaveline,s:joinline,s:closeroom,s:readyon,s:readyoff,s:customize (Game > Customize),
 //                        s:cu:FIGHTER:CATEGORY (its fighter, by number, and category), s:down:K, s:up:K (a key held
-//                        from s, let go at s: SDL's name), ... by time
+//                        from s, let go at s: SDL's name), s:click:X:Y, s:press:X:Y, s:release:X:Y, s:move:X:Y,
+//                        s:rclick:X:Y, s:wheel:X:Y:D (the mouse at X, Y in the window's points), ... by time
 //   VF3_TEST_VS_ROUNDS=n online matches first to n rounds (the host's, which both play), not 3: shorter matches
 //   VF3_TEST_NET_DROP=S,D[,N] every packet of a room's session dropped from S s after it's made for D s, each way, the
 //                        first N sessions (1): the connection lost with both games still up
@@ -6060,6 +6061,27 @@ int main(int argc, char **argv)
 					e.key.key = SDL_GetKeyFromScancode(e.key.scancode, SDL_KMOD_NONE, false);
 					e.key.down = down;
 					SDL_PushEvent(&e);
+				} else if (w.rfind("click:", 0) == 0 || w.rfind("move:", 0) == 0 || w.rfind("press:", 0) == 0 || w.rfind("release:", 0) == 0 ||
+				           w.rfind("wheel:", 0) == 0 || w.rfind("rclick:", 0) == 0) {
+					// (the mouse, at x:y in the window's points: moved there, then a left click (press and release), the
+					// left button pressed or let go there (a drag between), the wheel turned d notches (wheel:x:y:d), a right click)
+					const std::string kind = w.substr(0, w.find(':'));
+					float x = 0, y = 0, d = 0;
+					sscanf(w.c_str() + kind.size() + 1, "%f:%f:%f", &x, &y, &d);
+					auto push = [&](SDL_EventType t, int button = 0, bool down = false) {
+						SDL_Event e{};
+						e.type = t;
+						if (t == SDL_EVENT_MOUSE_MOTION) { e.motion.x = x, e.motion.y = y; e.motion.windowID = SDL_GetWindowID(win); }
+						else if (t == SDL_EVENT_MOUSE_WHEEL) { e.wheel.x = 0, e.wheel.y = d; e.wheel.mouse_x = x, e.wheel.mouse_y = y; e.wheel.windowID = SDL_GetWindowID(win); }
+						else { e.button.x = x, e.button.y = y, e.button.button = Uint8(button), e.button.down = down, e.button.clicks = 1; e.button.windowID = SDL_GetWindowID(win); }
+						SDL_PushEvent(&e);
+					};
+					SDL_WarpMouseInWindow(win, x, y);
+					push(SDL_EVENT_MOUSE_MOTION);
+					if (kind == "click" || kind == "press") { menu.set_test_held(1); push(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_LEFT, true); }
+					if (kind == "click" || kind == "release") { push(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_LEFT, false); }
+					if (kind == "rclick") { push(SDL_EVENT_MOUSE_BUTTON_DOWN, SDL_BUTTON_RIGHT, true); push(SDL_EVENT_MOUSE_BUTTON_UP, SDL_BUTTON_RIGHT, false); }
+					if (kind == "wheel") push(SDL_EVENT_MOUSE_WHEEL);
 				} else if (w.rfind("key:", 0) == 0) {
 					const std::string kk = w.substr(4);
 					send_key(kk == "esc" ? SDL_SCANCODE_ESCAPE : kk == "up" ? SDL_SCANCODE_UP : kk == "down" ? SDL_SCANCODE_DOWN : kk == "left" ? SDL_SCANCODE_LEFT

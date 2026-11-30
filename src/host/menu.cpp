@@ -808,11 +808,17 @@ void game_menu::build()
 	const bool held = m_test_held >= 0 ? m_test_held != 0 : (SDL_GetMouseState(nullptr, nullptr) & SDL_BUTTON_LMASK) != 0;
 	if (m_mouse_down && !held) m_mouse_down = false;   // (its release went elsewhere)
 	if (m_mouse_down) { m_build_pending = true; return; }
+	// (a screen with a picture of the host's under it (Customize's, drawn every frame), made again while RmlUi is
+	// still handing the pointer's events to its rows (a click that changes it, a row the pointer came over): made
+	// again at the next picture instead. Made then, its rows were replaced under the events going out to them, and a
+	// second making within the same click (the row's own and the click's) freed what the first's pointer events still
+	// held: a click on a category, a list item or the fighter's arrow crashed the game, or went nowhere)
+	if (m_dispatching && on_screen() && !m_stack.empty() && m_stack.back().picture) { m_redraw_soon = true; return; }
 	m_build_pending = false;
 	build_now();
 	// (the pointer where it is, over the rows made again: else the row under a still pointer wasn't known till it moved,
 	// and a click without a move first went nowhere)
-	if (m_mouse_seen && m->ctx) m->ctx->ProcessMouseMove(m_mouse_x, m_mouse_y, 0);
+	if (m_mouse_seen && m->ctx) { m_dispatching++; m->ctx->ProcessMouseMove(m_mouse_x, m_mouse_y, 0); m_dispatching--; }
 }
 
 // A row drawn (its element's number) as the page is now (-1 none): the same number unless the page was made again since
@@ -1212,7 +1218,9 @@ bool game_menu::handle_event(const SDL_Event &e)
 		m_mouse_x = int(e.motion.x * d);
 		m_mouse_y = int(e.motion.y * d);
 		m_mouse_seen = true;
+		m_dispatching++;
 		m->ctx->ProcessMouseMove(m_mouse_x, m_mouse_y, 0);
+		m_dispatching--;
 		return true;
 	}
 	case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -1221,8 +1229,10 @@ bool game_menu::handle_event(const SDL_Event &e)
 			m_mouse_x = int(e.button.x * d);
 			m_mouse_y = int(e.button.y * d);
 			m_mouse_seen = true;
+			m_dispatching++;
 			m->ctx->ProcessMouseMove(m_mouse_x, m_mouse_y, 0);
 			m->ctx->ProcessMouseButtonDown(0, 0);
+			m_dispatching--;
 			m_mouse_down = true;
 		}
 		else if (e.button.button == SDL_BUTTON_RIGHT) pop();
@@ -1230,7 +1240,9 @@ bool game_menu::handle_event(const SDL_Event &e)
 	case SDL_EVENT_MOUSE_BUTTON_UP:
 		if (e.button.button == SDL_BUTTON_LEFT) {
 			m_mouse_down = false;
+			m_dispatching++;
 			m->ctx->ProcessMouseButtonUp(0, 0);
+			m_dispatching--;
 			if (m_build_pending && !m_stack.empty() && m_open) build();   // (held back while it was down)
 		}
 		return true;

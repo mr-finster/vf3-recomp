@@ -185,6 +185,7 @@ private:
 	std::string m_built_name;
 	int m_dropped = 0;                   // (clicks on a row gone since it was drawn: dropped_clicks)
 	bool m_redraw_soon = false;          // (a screen with by_select: made again at the next render)
+	int m_dispatching = 0;               // (inside RmlUi's handling of the pointer: its events going out to the rows)
 	uint64_t m_redraw_at = 0;            // (redraw_at's, 0 none)
 	std::string m_scroll_page;           // (a screen's list that scrolls: the page it's of, and where it was)
 	float m_scroll_top = 0;
