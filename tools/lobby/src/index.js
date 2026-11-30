@@ -1734,6 +1734,7 @@ Object.assign(Room.prototype, {
 		const ev = { op: 'room2', code: r.code, game: r.game, version: r.version, playing: !!(t.a && t.b && R2_MATCH.has(t.phase)), listed: r.listed, locked: r.locked, room: r.name, region: r.region,
 			aid: r.aid, wid: switch_on(this.env, 'SWITCH_WATCH') ? r.wid : '', table: [seat(t.a), seat(t.b)], streak: t.streak, line: r.line.length,
 			ready: r.line.filter((x) => r.members[x] && !r.members[x].away).length, phase: t.phase,
+			members: Object.keys(r.members).length, max: (r.rules && r.rules.max) || 0,   // (in the room, as enter counts them for its max: the table, the line, the watchers; max 0: none)
 			sids: order.map((m) => m.sid), countries: order.map((m) => m.who.country) };
 		const said = JSON.stringify(ev);
 		if (said === this.told2_said && since < R2.TELL_MS) return;   // (what it last told, as it is: nothing new to tell (READY / AWAY toggled back))
@@ -2531,7 +2532,8 @@ export class Stats {
 			else this.set('hosts', code, { ...at, v: 2, sid: all[0][0], country: all[0][1], seen: now, born: (s.hosts[code] && s.hosts[code].born) || now, in_match: playing,
 				guest: playing ? all[1] : null, queued: all.slice(playing ? 2 : 1), listed: b.listed === true, locked: b.listed === true && b.locked === true, room: room_name(b.room),
 				region: String(b.region || '').slice(0, 2), aid: hex16(b.aid), wid: typeof b.wid === 'string' && code_ok(b.wid) ? b.wid : '',
-				table: (Array.isArray(b.table) ? b.table : []).slice(0, 2).map(seat), streak: num(b.streak, 9999), line: num(b.line, 99), ready: num(b.ready, 99), phase: typeof b.phase === 'string' ? b.phase.slice(0, 12) : '' });
+				table: (Array.isArray(b.table) ? b.table : []).slice(0, 2).map(seat), streak: num(b.streak, 9999), line: num(b.line, 99), ready: num(b.ready, 99), phase: typeof b.phase === 'string' ? b.phase.slice(0, 12) : '',
+				members: Number.isInteger(b.members) ? num(b.members, R2.MEMBERS_MAX) : all.length, max: num(b.max, R2.MEMBERS_MAX) });   // (members: everyone in the room; max: its players at most, 0 none)
 		} else if (b.op === 'gone') this.del('hosts', code);
 		else return json({ error: 'bad' }, 400);
 		await this.flush();
@@ -2591,14 +2593,15 @@ export class Stats {
 				room({ ...base, state: 'playing', p2, score, ...(w ? { ...(h.locked ? {} : { watch: h.wid }), round: (w.rounds[0] | 0) + (w.rounds[1] | 0) + 1 } : { round: 0 }) });
 			} else if (!h.playing) room({ ...base, state: 'waiting' });
 		}
-		// Rooms 2 rooms (v: 2): the table's two, the streak, the line's length, its code and watch code (not a locked one's)
+		// Rooms 2 rooms (v: 2): the table's two, the streak, the line's length, who's in it (members: as its enter counts them for
+		// its max, the table's, the line's and its watchers) and its players at most (max, 0 none), its code and watch code (not a locked one's)
 		// under room2. No p1, code or watch of their own: an older build's list skips a row without them (online.cpp's
 		// rooms_list: no code, no watch code, not locked; then no p1's name), as the online page does (its p1)
 		for (const [code, h] of hosts2) {
 			if (over.has('r' + code)) continue;
 			const w = h.in_match ? watch_of(h.wid) : null;
 			room({ v: 2, game: h.game, state: h.in_match ? 'playing' : 'waiting', name: h.room || '', locked: !!h.locked, region: h.region || '', since: Math.round((now - h.born) / 1000), older: older(h),
-				table: h.table, streak: h.streak | 0, line: h.line | 0, ready: h.ready | 0, phase: h.phase || '', watchers: w ? w.watchers : 0,
+				table: h.table, streak: h.streak | 0, line: h.line | 0, ready: h.ready | 0, phase: h.phase || '', watchers: w ? w.watchers : 0, members: Number.isInteger(h.members) ? h.members : 1 + (h.guest ? 1 : 0) + (h.queued || []).length, max: h.max | 0,
 				...(w ? { score: w.wins, round: (w.rounds[0] | 0) + (w.rounds[1] | 0) + 1 } : {}), ...(h.locked ? {} : { room2: { code, ...(w ? { watch: h.wid } : {}) } }) });
 		}
 		// a listed room's match whose room isn't kept (no line after it): from its Watch (an unlisted room's never: by its code

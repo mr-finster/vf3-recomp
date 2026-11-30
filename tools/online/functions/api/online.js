@@ -41,6 +41,9 @@ function who(p) {
 // (a Rooms 2 room, v: 2: its table's two (a seat empty: null), the winner's streak, its line, no p1 or code of its own;
 // its code and its match's watch code under room2, none for a locked room; the watch code, score and round only while
 // a match is on and watching's on)
+// (who's in the room, as the lobby counts them for its max: the table's, the line's and its watchers; max its players at
+// most, 0 none; both not passed on from an older lobby, which hasn't them)
+const MEMBERS_MAX = 34;
 const PHASES = ['EMPTY', 'SOLO', 'READY', 'CONNECTING', 'PLAYING', 'DECIDED'];
 function room2(r, watch) {
 	const seats = Array.isArray(r.table) ? [0, 1].map((i) => who(r.table[i])) : [null, null];
@@ -55,6 +58,7 @@ function room2(r, watch) {
 	return { v: 2, game: r.game, state: playing ? 'playing' : 'waiting', name: typeof r.name === 'string' && ROOM.test(r.name) ? r.name : '', locked, region: REGION.test(r.region) ? r.region : '',
 		since: count(r.since), older: r.older === true, table: seats, streak: Math.min(count(r.streak), 9999), line: Math.min(count(r.line), 99), ready: Math.min(count(r.ready), 99),
 		phase: PHASES.includes(r.phase) ? r.phase : '', watchers: watch ? count(r.watchers) : 0,
+		...(count(r.members) > 0 ? { members: Math.min(count(r.members), MEMBERS_MAX), max: Math.min(count(r.max), MEMBERS_MAX) } : {}),
 		...(watch && playing && score ? { score, round: Math.min(count(r.round), 99) } : {}), ...(code ? { room2: { code, ...(wcode ? { watch: wcode } : {}) } } : {}) };
 }
 function rooms(list, watch) {

@@ -278,8 +278,9 @@ one acts for anyone else.
   same online version). A new build's `/v2/room/enter` on a `/v1` code answers
   `412 {error: "room_version"}`: it joins with `/v1/join`. Both kinds of room stay, so old and new builds keep playing.
 - **The rooms list**: a listed Rooms 2 room is a row with `v: 2`, its name, `table` (the two names and flags),
-  `streak`, `line` (its length), `ready` (how many in it are READY), `phase`, and its code and watch id under `room2`
-  (none for a locked room). It has no `p1`, `code` or `watch` of its own, so an older build's list (and the online
+  `streak`, `line` (its length), `ready` (how many in it are READY), `phase`, `members` (everyone in the room: the
+  table's, the line's and its watchers, as enter counts them against the room's max) and `max` (the room's players at
+  most, 0 none: the online page's "2/6"), and its code and watch id under `room2` (none for a locked room). It has no `p1`, `code` or `watch` of its own, so an older build's list (and the online
   page) skips it. Rooms 2 rows have a game's 100 of their own: they never push a `/v1` room's or match's row off the
   list (each game's 100 newest, as before), and one address's 6 count its `/v1` rows first. Its members are counted
   among the game's players (at the table in a match: in a room's match; otherwise waiting). The online count (one
