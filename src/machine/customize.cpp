@@ -543,6 +543,61 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 		for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
 		r += 4 * uint32_t(q.size());
 	}
+	// The joints' tasks' start (joint_entries): each lwz r29,0(r28) that reads a joint's entry (r28; r14 the fighter),
+	// with lwz r29,0(r29); cmpwi r29,0 after it and its joints' count, 2 or 3, before the build (Revision D 0x38304, 0x38408): the side's block for the costume, past its
+	// copies' list, its pairs of entries; r28 ours where it's one of them. r3 free (set on both ways on), r20-r26 kept
+	// on the stack, cr0 set again after
+	{
+		std::vector<uint32_t> sites;
+		for (uint32_t a = 0x30000; a < 0x48000 && sites.size() < 3; a += 4)
+			if (s_word(a) == lwz(29, 0, 28) && s_word(a + 4) == lwz(29, 0, 29) && s_word(a + 8) == 0x2C1D0000u &&   // (cmpwi r29,0)
+			    s_word(a + 0x24) == addi(28, 28, 4) && (s_word(a + 0x34) == li(3, 2) || s_word(a + 0x34) == li(3, 3)) && (s_word(a + 0x38) & 0xFC000003u) == 0x48000001u)
+				sites.push_back(a);   // (the joints' two: their models two or three, li r3,2 or 3; bl the build; not the others' tasks)
+		if (sites.size() != 2) return {};
+		for (uint32_t site : sites) {
+			std::vector<uint32_t> q;
+			const uint32_t q0 = r;
+			auto qat = [&] { return q0 + 4 * uint32_t(q.size()); };
+			q.push_back(addi(1, 1, -0x30));
+			for (int k = 0; k < 7; k++) q.push_back(stw(20 + k, 8 + 4 * k, 1));
+			q.push_back(lbz(22, 0x70, 14));
+			q.push_back(lbz(20, 4, 14));
+			head_block(q, q0, s, 22, 20, 23, 24, 25, 26);
+			q.push_back(cmplwi(23, 0));
+			const size_t n0 = q.size(); q.push_back(0);   // beq done
+			q.push_back(lwz(24, 16, 23));                  // the copies' list
+			const uint32_t walk = qat();
+			q.push_back(lhz(25, 0, 24));
+			q.push_back(cmplwi(25, 0xFFFF));
+			const size_t n1 = q.size(); q.push_back(0);   // beq pairs
+			q.push_back(addi(24, 24, 12));
+			q.push_back(b(qat(), walk));
+			const uint32_t pairs = qat();
+			q.push_back(addi(24, 24, 4));
+			const uint32_t look = qat();
+			q.push_back(lwz(25, 0, 24));
+			q.push_back(cmplwi(25, 0));
+			const size_t n2 = q.size(); q.push_back(0);   // beq done
+			q.push_back(cmplw(25, 28));
+			const size_t n3 = q.size(); q.push_back(0);   // beq hit
+			q.push_back(addi(24, 24, 8));
+			q.push_back(b(qat(), look));
+			const uint32_t hit = qat();
+			q.push_back(lwz(28, 4, 24));
+			const uint32_t done = qat();
+			for (int k = 0; k < 7; k++) q.push_back(lwz(20 + k, 8 + 4 * k, 1));
+			q.push_back(addi(1, 1, 0x30));
+			q.push_back(lwz(29, 0, 28));
+			q.push_back(b(qat(), site + 4));
+			q[n0] = bc(true, EQ, q0 + 4 * uint32_t(n0), done);
+			q[n1] = bc(true, EQ, q0 + 4 * uint32_t(n1), pairs);
+			q[n2] = bc(true, EQ, q0 + 4 * uint32_t(n2), done);
+			q[n3] = bc(true, EQ, q0 + 4 * uint32_t(n3), hit);
+			w.push_back({ site, lwz(29, 0, 28), b(site, q0) });
+			for (size_t k = 0; k < q.size(); k++) w.push_back({ q0 + 4 * uint32_t(k), 0xFFFFFFFFu, q[k] });
+			r += 4 * uint32_t(q.size());
+		}
+	}
 	return w;
 }
 
@@ -1570,6 +1625,59 @@ std::vector<std::pair<uint16_t, uint16_t>> joint_swaps(const Model3 &b, const Si
 	}
 	return v;
 }
+// The joints' shapes (the owner: "a lot of VF3 combos had broken limb connectors"). A joint (an elbow, a knee, a shoulder) is
+// built each frame by its task (Revision D 0x38304, 0x38408) from an entry in the fixed CROM's last 64 KB: a pointer into
+// the table at its start (where its vertices sit on the two bones, and its polygons' order), the joint models' ids (two
+// or three), the bones it's between, sizes. Each costume has its own entries, its vertices made for its own limbs; with
+// a donor's limbs and the donor's joint models under the body's ids (joint_swaps), the body's entry still put the
+// vertices where the body's limbs end: a gap or a fold at every knee, elbow and shoulder of another's size. So each of
+// the body's entries whose joints are all swapped is replaced (for that side, by a stub at the task's start) by the
+// donor's own entry for those joints, its ids made the body's: the donor's joint, shaped as on the donor
+struct JointEntry { uint32_t rom; uint32_t w[12]; };
+bool entry_at(const Model3 &b, uint32_t e)
+{
+	const uint32_t p = b.peek32(e);
+	return p >= 0xFFFF0000u && p < 0xFFFF6000u && !(p & 3);
+}
+std::vector<JointEntry> joint_entries(const Model3 &b, const Sites &s, int body, int donor, bool upper)
+{
+	std::vector<JointEntry> v;
+	std::vector<std::pair<uint16_t, uint16_t>> sw = joint_swaps(b, s, body, donor, upper);
+	if (sw.empty()) return v;
+	std::vector<uint16_t> own;   // (every joint id of the body's)
+	for (int k = 0; k < 20; k++) { const uint32_t w = joint_word(b, s, body, k); if (w != 0xFFFFFFFF && uint16_t(w) != 0xFFFF) own.push_back(uint16_t(w)); }
+	auto to_donor = [&](uint16_t id, bool &ok) -> uint16_t {
+		for (const auto &[bi, di] : sw) if (bi == id) return di;
+		if (std::find(own.begin(), own.end(), id) != own.end()) ok = false;   // (a joint of the body's not swapped: the entry stays)
+		return id;
+	};
+	auto half = [&](uint32_t e, int k) { const uint32_t w = b.peek32(e + 4 + 4 * uint32_t(k / 2)); return uint16_t(k & 1 ? w : w >> 16); };
+	for (uint32_t e = 0xFFFF6000u; e + 48 <= 0xFFFFFFF0u && e >= 0xFFFF6000u; e += 4) {
+		if (!entry_at(b, e)) continue;
+		const uint16_t id1 = half(e, 1);
+		if (std::none_of(sw.begin(), sw.end(), [&](const auto &p) { return p.first == id1; })) continue;
+		bool ok = true;
+		uint16_t want[4];
+		for (int k = 0; k < 4; k++) want[k] = k >= 1 ? to_donor(half(e, k), ok) : half(e, k);
+		if (!ok) continue;
+		for (uint32_t f = 0xFFFF6000u; f + 48 <= 0xFFFFFFF0u && f >= 0xFFFF6000u; f += 4) {
+			if (f == e || !entry_at(b, f)) continue;
+			bool same = true;
+			for (int k = 1; k < 4 && same; k++) same = half(f, k) == want[k];   // (its ids; the rest its own: its flag, its bones' sizes)
+			if (!same) continue;
+			JointEntry je{ e, {} };
+			for (int k = 0; k < 12; k++) je.w[k] = b.peek32(f + 4 * uint32_t(k));
+			for (int k = 1; k <= 3; k++) {   // (the ids the body's: the donor's models are loaded under them)
+				const uint32_t at = 1 + uint32_t(k / 2);
+				const uint16_t id = half(e, k);
+				je.w[at] = k & 1 ? (je.w[at] & 0xFFFF0000u) | id : (je.w[at] & 0xFFFFu) | uint32_t(id) << 16;
+			}
+			v.push_back(je);
+			break;
+		}
+	}
+	return v;
+}
 // each donor's models (its head's, its upper body's, its lower body's; the joints it lends), and the body's own they
 // take the place of
 std::vector<std::pair<int, std::vector<uint16_t>>> donor_models(const Model3 &b, const Sites &s, int body, const Donors &d)
@@ -2174,6 +2282,22 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 		const Head hd = head_of(b, s, d.head);
 		if (hd.ok && b.peek32(0xFFA10000 + 8 * uint32_t(hd.assembly)) == 0) { cm.why = fighter_name(d.head) + "'s hair is drawn straight from the ROM: it can't go on another body"; return cm; }
 	}
+	// Taka-Arashi's belt and apron are drawn by his own code on his hips and chest: another's chest or legs under them
+	// came out in pieces (the owner: broken combos with the larger fighters)
+	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; return cm; }
+	// Shun's own piece at his hips (drawn by his code between his hips and legs) hangs out as a long stick under another's
+	// legs (Akira's, Wolf's, Taka-Arashi's: seen in matches)
+	if (d.lower >= 0 && B % 13 == 8) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; return cm; }
+	// a donor's legs with joints the body hasn't (Shun has no joints between the hips and knees but the four the knees'):
+	// those connectors had no entries of the body's to be built by, and one hung from the hips as a long stick (another's
+	// chest with joints Shun hasn't comes out whole: their connectors just aren't drawn)
+	if (d.lower >= 0)
+		for (int k = 0; k < 20; k++) {
+			if (upper_joint(k)) continue;
+			const uint32_t bw = joint_word(b, s, B, k), dw = joint_word(b, s, d.lower, k);
+			const bool bh = bw != 0xFFFFFFFF && uint16_t(bw) != 0xFFFF, dh = dw != 0xFFFFFFFF && uint16_t(dw) != 0xFFFF;
+			if (dh && !bh) { cm.why = fighter_name(d.lower) + (d.lower >= 13 ? " 2P" : "") + "'s legs have joints this body hasn't"; return cm; }
+		}
 	cm.plan = plan_for(b, s, B, d);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
@@ -2480,7 +2604,16 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			const uint32_t blk = heap, rec = blk + 32, parts = rec + 0x40, skel = parts + 19 * 4;
 			const uint32_t x38 = skel + 51 * 4, poses = x38 + 26 * 4, la = poses + 62 * 2, lb = la + 2 * uint32_t(cm.a.size() + 1);
 			const uint32_t ovr = (lb + 2 * uint32_t(cm.bl.size() + 1) + 3) & ~3u;
-			const uint32_t end = ovr + 12 * uint32_t(all.size() + 1);
+			// (after the copies' list and its end: the joints' entries replaced, pairs of the ROM's entry and ours, 0 its
+			// end, then ours: joint_entries)
+			std::vector<JointEntry> jes;
+			for (int upper : { 1, 0 }) {
+				const int D = upper ? d.upper : d.lower;
+				if (D < 0) continue;
+				for (const JointEntry &je : joint_entries(board, s, B, D, upper)) jes.push_back(je);
+			}
+			const uint32_t jmap = ovr + 12 * uint32_t(all.size()) + 4, jents = jmap + 8 * uint32_t(jes.size()) + 4;
+			const uint32_t end = jents + 48 * uint32_t(jes.size());
 			if (end > heap_end) continue;
 			put_be(blk, uint32_t(d.head >= 0 ? d.head : B));
 			put_be(blk + 4, rec);
@@ -2519,6 +2652,12 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 				put_be(ovr + 12 * uint32_t(k) + 8, cp.at);
 			}
 			put_be(ovr + 12 * uint32_t(all.size()), 0xFFFF0000u);
+			for (size_t k = 0; k < jes.size(); k++) {
+				put_be(jmap + 8 * uint32_t(k), jes[k].rom);
+				put_be(jmap + 8 * uint32_t(k) + 4, jents + 48 * uint32_t(k));
+				for (uint32_t i = 0; i < 12; i++) put_be(jents + 48 * uint32_t(k) + 4 * i, jes[k].w[i]);
+			}
+			put_be(jmap + 8 * uint32_t(jes.size()), 0);
 			heap = end;
 			put_be(HB_STAGE + uint32_t(side) * 128 + 4 * uint32_t(B), blk);
 		}
@@ -2884,6 +3023,14 @@ bool state_sane(const Model3 &b)
 			if (!size || size > 0x40000 || (at & 3) || at < MODELS || at + 4 * size > MODELS_END) return false;
 		}
 		if (n >= 256 || !in_heap(ovr + 12 * n, 12)) return false;
+		// (and the joints' entries after it: the ROM's, and ours in the heap; ended within 64)
+		const uint32_t jm = ovr + 12 * n + 4;
+		uint32_t j = 0;
+		for (; j < 64 && in_heap(jm + 8 * j, 4) && r32(jm + 8 * j); j++) {
+			const uint32_t rom = r32(jm + 8 * j), ours = r32(jm + 8 * j + 4);
+			if (rom < 0xFFFF6000u || (rom & 3) || !in_heap(jm + 8 * j, 8) || (ours & 3) || !in_heap(ours, 48)) return false;
+		}
+		if (j >= 64 || !in_heap(jm + 8 * j, 4)) return false;
 	}
 	return true;
 }
