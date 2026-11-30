@@ -145,9 +145,16 @@ function auto_pong(ctx) {
 // (ROOMS and WATCHES are the Durable Objects' bindings, so the switches are SWITCH_ names.)
 const switch_on = (env, k) => String((env && env[k]) ?? 'on').trim().toLowerCase() !== 'off';
 const sockets_on = (env) => switch_on(env, 'SWITCH_WEBSOCKETS');
-// (snapshots, a watcher come late dropping straight in: on only when SWITCH_SNAP is "on". Off, as by default, no host is
-// asked for one and a watcher is told there's none: it runs the match from its start, as before)
-const snaps_on = (env) => String((env && env.SWITCH_SNAP) ?? '').trim().toLowerCase() === 'on';
+// (snapshots, a watcher come late dropping straight in: on only when SWITCH_SNAP is "on" (every game), or for the games
+// it names ("vf1,vf2": a game whose snapshot is too big to send in time on a slow upload left out). Off, as by default,
+// no host is asked for one and a watcher is told there's none: it runs the match from its start, as before. No game
+// given (the Worker's, before its Watch): on if on for any)
+const snaps_on = (env, game) => {
+	const v = String((env && env.SWITCH_SNAP) ?? '').trim().toLowerCase();
+	if (v === 'on') return true;
+	const games = v.split(/[\s,]+/).filter((g) => GAMES.test(g));
+	return game === undefined ? games.length > 0 : games.includes(String(game));
+};
 const off = () => json({ error: 'off' }, 503);
 // (Rooms 2, the lobby's own rooms: on only when SWITCH_ROOMS2 is "on", the opposite of the switches above on purpose: it
 // stays off on the live lobby until a game that uses it is released. Off, /v2/room/* answers 404 {error: "off"} (a new
@@ -3210,9 +3217,10 @@ export class Watch {
 		const m = this.m;
 		return !!(m && m.snap && m.n - m.snap.frame <= SNAP_FRESH);
 	}
+	snaps() { return snaps_on(this.env, this.arm ? this.arm.game : ''); }   // (SWITCH_SNAP on for this match's game)
 	snap_ask() {
 		const m = this.m, now = Date.now();
-		if (!snaps_on(this.env) || !m || !m.meta || m.meta.snap !== 1 || !m.snap_want || now - m.snap_want > SNAP_WANT_MS || this.snap_fresh()) return false;
+		if (!this.snaps() || !m || !m.meta || m.meta.snap !== 1 || !m.snap_want || now - m.snap_want > SNAP_WANT_MS || this.snap_fresh()) return false;
 		if (now - (m.snap_asked || 0) < SNAP_ASK_MS) return false;
 		if (m.snap_in && now - m.snap_in.at < SNAP_ASK_MS) return false;   // (one coming: its parts still arriving)
 		m.snap_asked = now;
@@ -3251,6 +3259,10 @@ export class Watch {
 		const h = w_head(all, W_SNAP);
 		if (!h || h.m !== m.id || all.length < SNAP_HEAD || h.v.getUint32(14, true) !== f || h.v.getUint32(38, true) !== all.length - SNAP_HEAD) return { error: 'bad' };
 		m.snap = { frame: f, b: all, used: now };
+		// (the want it answers met: not asked again for the watchers who asked before it came (a big one, 20 s on its way,
+		// is near SNAP_FRESH old when it lands: asked again while SNAP_WANT_MS ran on, the host sent a second for nobody).
+		// A watcher still waiting asks again, and is handed this one, or a newer one's asked for if it's gone stale)
+		m.snap_want = 0;
 		return { ok: true, got: s.got };
 	}
 	async webSocketMessage(ws, msg) {
@@ -3349,7 +3361,7 @@ export class Watch {
 		if (op === '/snap') this.snap_tidy(now);
 		if (req.method === 'POST' && op === '/snap') {
 			if (q('k') !== a.wkey) return json({ error: 'no_watch' }, 404);
-			if (!snaps_on(this.env)) return json({ error: 'off' }, 503);
+			if (!this.snaps()) return json({ error: 'off' }, 503);
 			const m = this.m;
 			if (!m || q('m') !== m.id) return json({ error: 'no_match' }, 404);
 			const out = this.snap_part(parseInt(q('f'), 10), parseInt(q('i'), 10), parseInt(q('n'), 10), new Uint8Array(await req.arrayBuffer()));
@@ -3358,7 +3370,7 @@ export class Watch {
 		const m = this.m;
 		if (!m || (req.method !== 'POST' && q('m') !== m.id)) return json({ error: 'no_match' }, 404);
 		if (op === '/snap' && !q('f')) {   // (is there a snapshot: the latest if fresh, else one asked of the host if it makes them)
-			if (!snaps_on(this.env)) return json({ frame: -1 });   // (switched off: none, none to come)
+			if (!this.snaps()) return json({ frame: -1 });   // (switched off: none, none to come)
 			if (m.snap) m.snap.used = now;   // (said: kept a while yet, to be fetched)
 			if (this.snap_fresh()) return json({ frame: m.snap.frame, size: m.snap.b.length });
 			if (!m.meta || m.meta.snap !== 1) return json({ frame: -1 });
@@ -3369,7 +3381,7 @@ export class Watch {
 		}
 		if (op === '/snap') {
 			const f = parseInt(q('f'), 10);
-			if (!snaps_on(this.env) || !m.snap || m.snap.frame !== f) return json({ error: 'no_snap' }, 404);
+			if (!this.snaps() || !m.snap || m.snap.frame !== f) return json({ error: 'no_snap' }, 404);
 			m.snap.used = now;
 			return binary(m.snap.b, 86400);
 		}

@@ -222,6 +222,55 @@ env.SWITCH_SNAP = 'on';
 env.TURN_STATIC = '[]';
 delete globalThis.caches;
 
+// ---- one snapshot per want: a big one (VF3's, ~20 s on its way) near SNAP_FRESH old when it lands: not asked again ----
+const R5 = await room('TWOHOST', '198.51.100.8');
+const W5 = R5.wid, K5 = R5.wkey, M5 = 0x5234abcd5678ef01n, MH5 = '5234abcd5678ef01', H5 = '198.51.100.8';
+let n5 = 0;
+const push5 = async (frames) => { const x = await call('POST', `/v1/watch/push?w=${W5}&k=${K5}`, push_bytes(M5, n5, frames), H5); n5 += frames; return x.body; };
+const ask5 = async (ip = '198.51.100.40') => (await call('GET', `/v1/watch/snap?w=${W5}&m=${MH5}`, undefined, ip)).body;
+await call('POST', `/v1/watch/start?w=${W5}&k=${K5}`, start_bytes(M5, { p1: 'TWOHOST', p2: 'GUESTTWO', c1: 'FR', c2: 'US', snap: 1 }, new Uint8Array(100)), H5);
+for (let k = 0; k < 3; k++) await push5(3000);
+check('a late watcher: one asked for', await ask5(), { frame: -1, pending: true });
+check('... the host asked', (await push5(10)).snap, true);
+const at5 = n5;
+const S8 = snap_bytes(M5, at5, 300000);
+let asked_in5 = 0;
+for (let i = 0; i < 10; i++) {   // (its ten parts 2 s apart, the match going on: 20 s on its way, as a VF3 one's)
+	later(2000); if ((await push5(120)).snap) asked_in5++;
+	r = await call('POST', `/v1/watch/snap?w=${W5}&k=${K5}&m=${MH5}&f=${at5}&i=${i}&n=10`, S8.slice(i * PART, (i + 1) * PART), H5);
+}
+check('the snapshot landed, 20 s on, the host not asked again while sending it', [r.body, asked_in5], [{ ok: true, got: 10 }, 0]);
+later(1000); await push5(700);   // (now past SNAP_FRESH old: stale)
+let asked5 = 0;
+for (let k = 0; k < 4; k++) { later(4000); if ((await push5(240)).snap) asked5++; }
+check('the watcher it was for (caught up, asking no more): the host not asked for a second', asked5, 0);
+check('a new watcher come late: a newer one asked for, the stale one said', await ask5('198.51.100.41'), { frame: at5, size: snap_bytes(M5, at5, 300000).length, pending: true });
+check('... the host asked', (await push5(10)).snap, true);
+
+// ---- SWITCH_SNAP naming games: on for those only ----
+env.SWITCH_SNAP = 'vf1, vf2';
+const R6 = await room('LISTHOST', '198.51.100.9');   // (a vf3 room: not named)
+const M6 = 0x6234abcd5678ef01n, MH6 = '6234abcd5678ef01';
+await call('POST', `/v1/watch/start?w=${R6.wid}&k=${R6.wkey}`, start_bytes(M6, { p1: 'LISTHOST', p2: 'GUESTLIS', c1: 'FR', c2: 'US', snap: 1 }, new Uint8Array(100)), '198.51.100.9');
+for (let f = 0; f < 9000; f += 3000) await call('POST', `/v1/watch/push?w=${R6.wid}&k=${R6.wkey}`, push_bytes(M6, f, 3000), '198.51.100.9');
+r = await call('GET', `/v1/watch/snap?w=${R6.wid}&m=${MH6}`, undefined, '198.51.100.42');
+check('"vf1, vf2": a vf3 match\'s late watcher told there\'s none', r.body, { frame: -1 });
+r = await call('POST', `/v1/watch/push?w=${R6.wid}&k=${R6.wkey}`, push_bytes(M6, 9000, 10), '198.51.100.9');
+check('... its host not asked', 'snap' in r.body, false);
+const h7 = await call('POST', '/v1/host', me('VF1HOST', { game: 'vf1', listed: true }), '198.51.100.10', 'FR');
+await call('POST', '/v1/join', me('GUESTVF1', { game: 'vf1', code: h7.body.code }), '198.51.100.98', 'US');
+const R7 = h7.body, M7 = 0x7234abcd5678ef01n, MH7 = '7234abcd5678ef01';
+await call('POST', `/v1/watch/start?w=${R7.wid}&k=${R7.wkey}`, start_bytes(M7, { p1: 'VF1HOST', p2: 'GUESTVF1', c1: 'FR', c2: 'US', snap: 1 }, new Uint8Array(100)), '198.51.100.10');
+for (let f = 0; f < 9000; f += 3000) await call('POST', `/v1/watch/push?w=${R7.wid}&k=${R7.wkey}`, push_bytes(M7, f, 3000), '198.51.100.10');
+r = await call('GET', `/v1/watch/snap?w=${R7.wid}&m=${MH7}`, undefined, '198.51.100.43');
+check('... a vf1 match\'s: one asked for', r.body, { frame: -1, pending: true });
+r = await call('POST', `/v1/watch/push?w=${R7.wid}&k=${R7.wkey}`, push_bytes(M7, 9000, 10), '198.51.100.10');
+check('... its host asked', r.body.snap, true);
+env.SWITCH_SNAP = 'vf3tb';
+r = await call('GET', `/v1/watch/snap?w=${R6.wid}&m=${MH6}`, undefined, '198.51.100.42');
+check('"vf3tb" names Team Battle only, not vf3', r.body, { frame: -1 });
+env.SWITCH_SNAP = 'on';
+
 await settle();
 console.log(fails ? fails + ' FAILED' : 'all passed');
 process.exit(fails ? 1 : 0);
