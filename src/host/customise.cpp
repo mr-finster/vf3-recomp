@@ -479,7 +479,7 @@ menu_page page(Host &h)
 		}
 		h.menu.refresh();
 	};
-	p.on_event = [&h, random, step_fighter, step_stage, remove, exists, share, paste, profile, moves_turn](const SDL_Event &e) {
+	p.on_event = [&h, random, step_fighter, step_stage, remove, exists, share, paste, profile, moves_turn, look](const SDL_Event &e) {
 		{
 			const int sel = h.menu.selected();
 			const bool on_cat = sel >= CAT && sel < CAT + CATS;
@@ -487,8 +487,10 @@ menu_page page(Host &h)
 			if (e.type == SDL_EVENT_KEY_DOWN && (e.key.key == SDLK_LEFT || e.key.key == SDLK_RIGHT)) across = e.key.key == SDLK_LEFT ? -1 : 1;
 			if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN && (e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT || e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_RIGHT))
 				across = e.gbutton.button == SDL_GAMEPAD_BUTTON_DPAD_LEFT ? -1 : 1;
-			// (the moves' row: Left / Right turn it; Left at its own, back to the categories)
+			// (the moves' row: Left / Right turn it; Left at its own, back to the categories. Left always turned it: a key or
+			// pad never left the row again but by Esc, each try another moveset put on)
 			if (cat == C_MOVES && across && sel == MOVESET) {
+				if (across < 0 && moves_index(look(), fighter()) == 0) { h.menu.select_row(CAT + cat); return true; }
 				moves_turn(across);
 				h.menu.refresh();
 				return true;
