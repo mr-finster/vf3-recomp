@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -208,6 +209,13 @@ public:
 	// and its frame is the snapshot's; refused, the board and this as they were)
 	bool load_snap(const std::vector<uint8_t> &state, const std::vector<uint8_t> &extra, uint32_t frame) override;
 	std::pair<size_t, size_t> snap_state_bytes() const override;
+	// (packed against the match's state after begin, which a watcher makes too, from the start blob: snap_pack, below;
+	// an older build's plain ones still taken)
+	SnapPacker snap_packer() override;
+	bool snap_unpack(std::vector<uint8_t> &state, std::vector<uint8_t> &extra) override;
+	uint32_t snap_format_old() const override;
+	// (6: packed, 3.0-3.9 MB a snapshot in 0.4-0.6 s of a thread of its own on a slow machine; 9 only 0.5% less, in 2.5 times that)
+	int snap_level() const override { return 6; }
 	// The MIDI bytes to send the sound board now, after a frame (board.midi emptied). The sound board can't go back, so
 	// under rollback (issue: a player's sound out of step at 228 ms, nearly every frame run again) each frame's sound
 	// commands (A0, request, value) go as:
@@ -238,6 +246,9 @@ public:
 	std::map<uint32_t, uint64_t> checkpoints;
 
 private:
+	std::shared_ptr<const std::vector<uint8_t>> snap_base;   // (the state after begin: what a snapshot's packed against)
+	bool packs() const;   // (snapshots packed: snap_format's, snap_packer's; without, plain ones of snap_format_old's)
+
 	m3::Model3 &board;
 	uint32_t frame = 0;   // the session's frame the board is at
 	// per frame (those not yet run for good, and SOUND_NEAR before them): its MIDI bytes as its last run made them,
@@ -252,5 +263,18 @@ private:
 	std::vector<uint16_t> scratch_cmds;
 	bool midi_taken = false;
 };
+
+// A watched match's snapshot, packed (Adapter::snap_packer; 28 MB deflated was 5.6-5.9 MB, packed 3.0-3.9): each 64-byte
+// block of the state after its header as the difference (exclusive or) from a guess the watcher makes too, the guess's
+// kind a byte a block (`kinds`, the snapshot's extra): the match's state after begin at the same place (`base`, the same
+// on every side: a watcher begins it from the start blob; most of the memories as they were, the culling RAM a few bytes
+// off), nothing (new data: an unrelated block's bytes cost more as a difference than as they are), or in the texture RAM
+// a mipmap's level made from the level above it, as the arcade's own mostly are (each colour of 2 x 2 texels averaged,
+// rounded down: that level's rows put back before it); the texture RAM's differences then in 64 x 64 squares. Exact
+// whatever the guess (only the size depends on it); the header as it is. tex_at: the texture RAM's place in the state
+// (2048 x 2048 16-bit texels). What's left is mostly the textures' own (level 0: 2.1-2.6 MB), which only the game's own
+// unpacking of its ROM makes
+void snap_pack(const std::vector<uint8_t> &base, size_t tex_at, std::vector<uint8_t> &state, std::vector<uint8_t> &kinds);
+bool snap_unpack(const std::vector<uint8_t> &base, size_t tex_at, std::vector<uint8_t> &state, const std::vector<uint8_t> &kinds);
 
 } // namespace vf3net

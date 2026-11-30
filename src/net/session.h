@@ -60,6 +60,18 @@ struct Game
 	virtual void snap_extra(uint32_t, std::vector<uint8_t> &out) { out.clear(); }
 	virtual bool load_snap(const std::vector<uint8_t> &state, const std::vector<uint8_t> &, uint32_t) { return load(state); }
 	virtual std::pair<size_t, size_t> snap_state_bytes() const { return { 0, SIZE_MAX }; }
+	// A snapshot packed against what a watcher has anyway (VF3's: its own state after begin, the same on every side, and
+	// what the state itself predicts), so less is sent: snap_packer, asked for on the game's thread as the copy starts,
+	// is run on the snapshot's own thread after the state's hashed (the state and extra as made: it rewrites both, its
+	// state's length unchanged; it holds what it needs, nothing of the game's that changes); a watcher's snap_unpack puts
+	// a snapshot of snap_format back as it was made (false: not one this game packed, the state's anyhow). A game whose
+	// snapshots aren't packed, none and true. snap_format_old: an older build's plain (unpacked) snapshots' format, which
+	// this one still loads as they are (0 none)
+	using SnapPacker = std::function<void(std::vector<uint8_t> &state, std::vector<uint8_t> &extra)>;
+	virtual SnapPacker snap_packer() { return nullptr; }
+	virtual bool snap_unpack(std::vector<uint8_t> &, std::vector<uint8_t> &) { return true; }
+	virtual uint32_t snap_format_old() const { return 0; }
+	virtual int snap_level() const { return 1; }   // (deflate's level for its snapshots, on the snapshot's own thread)
 	virtual ~Game() = default;
 };
 

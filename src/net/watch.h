@@ -21,7 +21,9 @@
 //               info (5), ~0 (u32: once a checkpoint's frame, none now), first (u32), n (u32), the pairs, hashes as push's
 //   snap        magic, SNAP, 1, match, frame (u32), format (u32: the game's, Game::snap_format), hash (u64: the state's,
 //               as the desync check makes it), state's length (u32), extra's length (u32), packed length (u32), the
-//               state and the extra (the game's own: VF2's sound bytes before it) deflated together (zlib)
+//               state and the extra (the game's own: VF2's sound bytes before it) deflated together (zlib); a game's
+//               snap_packer may have packed both first (VF3's: the state as differences from what a watcher has, the
+//               extra their kinds), its snap_format another number then, which an older build refuses ("another format")
 //
 // A snapshot (Snap, Snapper): the host's state at a confirmed frame, made when the lobby asks (a watcher come late), off
 // the game's thread, sent in parts a little at a time; a watcher who comes late loads it and runs only the frames after
@@ -111,7 +113,7 @@ struct Snap
 	uint64_t hash = 0;     // state_hash's, the game's hash_skip left out
 	std::vector<uint8_t> state, extra;
 };
-std::vector<uint8_t> encode_snap(const Snap &s, int level = 1);   // (deflated: VF3's 27 MB about 6)
+std::vector<uint8_t> encode_snap(const Snap &s, int level = 1);   // (deflated: VF3's 28 MB about 5.7, packed 3.0 to 3.9)
 // (the state's length must be from least to most, a game's snap_state_bytes, and no more than MAX_SNAP_STATE: nothing
 // bigger is made, or inflated, whatever the snapshot says)
 bool decode_snap(const std::vector<uint8_t> &b, Snap &s, size_t least = 0, size_t most = MAX_SNAP_STATE);
@@ -178,7 +180,7 @@ private:
 // on a connection kept open, a part's start twice its sending time after the last's at the least (its time less the
 // lobby's round trip, heard: from the host's small uploads), so each is sent before the next starts and half of what
 // the connection carries at most, and none sooner than max_rate allows (SNAP_RATE, 3 Mbit/s: a fast connection's share
-// kept small, VF3's 6.3 MB in 17 s or more, inside the 35 s a snapshot counts as fresh). Two parts may be on their way
+// kept small, VF3's packed 3.0 to 3.9 MB in 9 to 11 s or more, inside the 35 s a snapshot counts as fresh). Two parts may be on their way
 // at once (max_in_flight; one till the first's back and its sending time known), so a long round trip to the lobby
 // doesn't hold the pace back to a part each round trip. If, at the pace its parts
 // have gone, it wouldn't be sent within give_up_ms of being asked for, it's let go at once (aborted: a slow uplink's

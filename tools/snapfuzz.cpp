@@ -6,8 +6,8 @@
 //   state     byte flips, runs of random bytes, truncation, a random tail, 1/2/4/8-byte fields set to edge values
 //   fields    the small part's (CPUs, scheduler, FIFOs, devices) words set to edge values, its vector lengths huge
 //   guest     the CPU's RAM (its program too), the culling or polygon RAMs, the tile RAM filled at random, frames run
-//   extra     the sound bytes' extra spoilt
-//   packed    the whole message spoilt (its head, lengths, the zlib stream): decode_snap
+//   packed    a packed snapshot's packed form spoilt (its guesses' kinds, the differences): snap_unpack, then as above
+//   message   the whole message spoilt (its head, lengths, the zlib stream): decode_snap
 //   sound     the sound board given the extra's bytes spoilt, or any bytes, and run (its 68000's program steered by them)
 // A refused one must leave the game as it was (its state saved before and after: the same bytes). Each iteration's
 // spoiling comes from (seed, iteration) alone: --only N repeats one. A hang (an iteration over --hang seconds) aborts.
@@ -141,6 +141,11 @@ int main(int argc, char **argv)
 	st.meta.game = "vf3";
 	st.blob = blob;
 	if (!sp.start(st) || !sp.snapshot(base)) { fprintf(stderr, "snapfuzz: the real snapshot isn't taken: %s\n", sp.why.c_str()); return 1; }
+	// (a packed one, this build's (Adapter::snap_packer): its packed form kept, spoilt by the "packed form" iterations and
+	// put back by snap_unpack as a watcher does; the state itself as it was made for the rest)
+	const bool packed_snap = base.format == game.snap_format();
+	const std::vector<uint8_t> pk_state = packed_snap ? base.state : std::vector<uint8_t>(), pk_kinds = packed_snap ? base.extra : std::vector<uint8_t>();
+	if (packed_snap && !game.snap_unpack(base.state, base.extra)) { fprintf(stderr, "snapfuzz: the real snapshot doesn't unpack\n"); return 1; }
 	const size_t skip = game.hash_skip();
 	std::vector<uint8_t> good;
 	game.save(good);
@@ -256,7 +261,7 @@ int main(int argc, char **argv)
 		Rng r(seed * 1000003ull ^ it);
 		uint32_t kind = r.below(100);
 		if (force_kind >= 0) kind = uint32_t(force_kind);   // (SNAPFUZZ_KIND: every iteration that one, e.g. 82 the sound board's)
-		if (kind >= 85 && kind < 97) kind -= 85;   // (VF3's snapshots have no extra: those iterations the state's instead)
+		if (kind >= 85 && kind < 97 && !packed_snap) kind -= 85;   // (an unpacked VF3 snapshot has no extra: those iterations the state's instead)
 		bool run = r.below(run_every) == 0;
 		int k = 0;
 		last_k = -1;
@@ -312,12 +317,19 @@ int main(int argc, char **argv)
 				g_iter_at = now_ms();
 			}
 			continue;
-		} else if (kind < 97) {   // extra
+		} else if (kind < 97) {   // the packed form (its guesses' kinds, or the differences from them), put back as a watcher does
 			k = 3;
 			last_k = 3;
+			s.state = pk_state;
+			std::vector<uint8_t> kk = pk_kinds;
 			const int n = 1 + int(r.below(3));
-			for (int i = 0; i < n; i++) spoil(s.extra, r, 0, s.extra.size());
+			for (int i = 0; i < n; i++) {
+				if (r.below(2)) spoil(kk, r, 0, kk.size());
+				else spoil(s.state, r, 0, s.state.size());
+			}
 			g_tlo = SIZE_MAX, g_thi = 0;
+			if (!game.snap_unpack(s.state, kk)) { refused++; kinds[k]++; continue; }
+			s.extra = kk;
 		} else {   // packed
 			k = 4;
 			last_k = 4;
@@ -327,6 +339,7 @@ int main(int argc, char **argv)
 			g_tlo = SIZE_MAX, g_thi = 0;
 			decoded++;
 			if (!vw::decode_snap(p, s, least, most)) { refused++; kinds[k]++; continue; }
+			if (s.format == game.snap_format() && !game.snap_unpack(s.state, s.extra)) { refused++; kinds[k]++; continue; }
 		}
 		kinds[k]++;
 		bool ok = false;
@@ -400,11 +413,11 @@ int main(int argc, char **argv)
 		if (!game.load(good)) { fprintf(stderr, "snapfuzz: the good state doesn't load back\n"); return 1; }
 	}
 	printf("snapfuzz vf3: %llu iterations (seed %llu, %llu the fast way): %llu taken (%llu run %u frames after), %llu refused (%llu checked: the game as it was), %llu threw; "
-	       "kinds: state %llu, fields %llu, guest %llu, extra %llu, packed %llu (%llu decoded), sound %llu; %.0f s\n",
+	       "kinds: state %llu, fields %llu, guest %llu, packed form %llu, message %llu (%llu decoded), sound %llu; %.0f s\n",
 	       (unsigned long long)(only >= 0 ? 1 : iters), (unsigned long long)seed, (unsigned long long)fast_n, (unsigned long long)taken, (unsigned long long)ran, frames, (unsigned long long)refused,
 	       (unsigned long long)checked, (unsigned long long)threw, (unsigned long long)kinds[0], (unsigned long long)kinds[1], (unsigned long long)kinds[2],
 	       (unsigned long long)kinds[3], (unsigned long long)kinds[4], (unsigned long long)decoded, (unsigned long long)kinds[5], double(now_ms() - t0) / 1000);
-	printf("  time by kind (s): state %.0f, fields %.0f, guest %.0f, extra %.0f, packed %.0f, sound %.0f\n", kind_ms[0] / 1000, kind_ms[1] / 1000, kind_ms[2] / 1000,
+	printf("  time by kind (s): state %.0f, fields %.0f, guest %.0f, packed form %.0f, message %.0f, sound %.0f\n", kind_ms[0] / 1000, kind_ms[1] / 1000, kind_ms[2] / 1000,
 	       kind_ms[3] / 1000, kind_ms[4] / 1000, kind_ms[5] / 1000);
 	return 0;
 }

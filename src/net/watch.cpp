@@ -417,9 +417,11 @@ void Snapper::step(const Session &s, Game &g, uint64_t m, double now)
 	const uint8_t *p = st->data();
 	const size_t n = st->size(), skip = g.hash_skip();
 	const uint32_t format = g.snap_format();
+	Game::SnapPacker packer = g.snap_packer();   // (the game's: run on the copy's thread, after the state's hashed)
+	const int lv = std::clamp(g.snap_level(), 1, 9);
 	job = std::make_shared<Job>();
 	phase = Phase::copying;
-	std::thread([j = job, p, n, skip, format, f, m, ex = std::move(ex)]() mutable {
+	std::thread([j = job, p, n, skip, format, f, m, ex = std::move(ex), packer = std::move(packer), lv]() mutable {
 		const auto t0 = std::chrono::steady_clock::now();
 		Snap sn;
 		sn.match = m;
@@ -436,7 +438,8 @@ void Snapper::step(const Session &s, Game &g, uint64_t m, double now)
 		sn.hash = state_hash(sn.state, skip);
 		sn.extra = std::move(ex);
 		j->raw = n + sn.extra.size();
-		if (!j->cancel) j->packed = encode_snap(sn, 1);
+		if (packer && !j->cancel) packer(sn.state, sn.extra);
+		if (!j->cancel) j->packed = encode_snap(sn, lv);
 		j->pack_ms = ms_since(t1);
 		j->done = true;
 	}).detach();
@@ -530,12 +533,21 @@ bool Spectator::snapshot(const Snap &s)
 {
 	if (!started || s.match != start_.match || st == State::failed || st == State::out_of_step || st == State::over) return false;
 	if (s.frame <= at || s.frame > MAX_FRAMES) { why = "behind"; return false; }
-	if (!game.snap_format() || s.format != game.snap_format()) { why = "another format"; return false; }
+	// (this build's own, packed; or an older build's plain one this build still loads as it is)
+	const bool packed = game.snap_format() && s.format == game.snap_format();
+	if (!packed && !(game.snap_format_old() && s.format == game.snap_format_old())) { why = "another format"; return false; }
 	const auto [least, most] = game.snap_state_bytes();
 	if (s.state.size() < least || s.state.size() > most) { why = "its state's length isn't this build's"; return false; }
+	std::vector<uint8_t> state, extra;   // (packed: put back as it was made, a copy: s as it came)
+	if (packed) {
+		state = s.state;
+		extra = s.extra;
+		if (!game.snap_unpack(state, extra)) { why = "it couldn't be unpacked"; return false; }
+	}
+	const std::vector<uint8_t> &st_ = packed ? state : s.state, &ex_ = packed ? extra : s.extra;
 	const size_t skip = game.hash_skip();
-	if (state_hash(s.state, skip) != s.hash) { why = "its hash isn't its state's"; return false; }
-	if (!game.load_snap(s.state, s.extra, s.frame)) { st = State::out_of_step; why = "The match's snapshot couldn't be loaded."; return false; }
+	if (state_hash(st_, skip) != s.hash) { why = "its hash isn't its state's"; return false; }
+	if (!game.load_snap(st_, ex_, s.frame)) { st = State::out_of_step; why = "The match's snapshot couldn't be loaded."; return false; }
 	std::vector<uint8_t> now;   // (the board's own state after it: all of it taken)
 	game.save(now);
 	if (state_hash(now, skip) != s.hash) { st = State::out_of_step; why = "The match's snapshot wasn't taken whole."; return false; }

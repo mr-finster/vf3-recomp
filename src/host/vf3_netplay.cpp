@@ -368,6 +368,10 @@ bool Adapter::begin(const std::vector<uint8_t> &in)
 	sound_final = 0;
 	sound_stats = {};
 	checkpoints.clear();
+	// (the match's state at its start, as a watcher begins it from the same blob: what its snapshots are packed against)
+	auto b = std::make_shared<std::vector<uint8_t>>();
+	save(*b);
+	snap_base = std::move(b);
 	return true;
 }
 
@@ -377,13 +381,182 @@ uint64_t Adapter::hash(const std::vector<uint8_t> &state)
 	return vfnet::hash64(state.data() + skip, state.size() - skip);
 }
 
-uint32_t Adapter::snap_format() const
+namespace {
+uint32_t format_of(const std::string &k)
 {
-	const std::string k = std::string("vf3|") + NET_VERSION + "|" + board.profile->set + "|" + std::to_string(m3::Model3::STATE_VERSION) + "|" +
-	                      std::to_string(board.ram.size()) + "|" + std::to_string(board.backup.size()) + "|" + std::to_string(sizeof(void *));
 	uint32_t h = 2166136261u;
 	for (const char c : k) h = (h ^ uint8_t(c)) * 16777619u;
 	return h ? h : 1;
+}
+} // namespace
+
+uint32_t Adapter::snap_format_old() const
+{
+	// (v0.1.23-alpha's: the state as it is, deflated)
+	return format_of(std::string("vf3|") + NET_VERSION + "|" + board.profile->set + "|" + std::to_string(m3::Model3::STATE_VERSION) + "|" +
+	                 std::to_string(board.ram.size()) + "|" + std::to_string(board.backup.size()) + "|" + std::to_string(sizeof(void *)));
+}
+
+bool Adapter::packs() const { return snap_base && board.tex_ram.size() == 2048 * 2048; }
+
+uint32_t Adapter::snap_format() const
+{
+	if (!packs()) return snap_format_old();   // (no state after begin to pack against: a plain one, as an older build's)
+	// (packed: snap_pack's first way, the texture RAM's size and the state's layout in its key)
+	return format_of(std::string("vf3|") + NET_VERSION + "|" + board.profile->set + "|" + std::to_string(m3::Model3::STATE_VERSION) + "|" +
+	                 std::to_string(board.ram.size()) + "|" + std::to_string(board.backup.size()) + "|" + std::to_string(sizeof(void *)) +
+	                 "|pack1|" + std::to_string(board.tex_ram.size()) + "|" + std::to_string(board.fixed_state_size()));
+}
+
+vfnet::Game::SnapPacker Adapter::snap_packer()
+{
+	if (!packs()) return nullptr;
+	const size_t tex_at = board.fixed_state_size() - board.tex_ram.size() * 2;
+	return [base = snap_base, tex_at](std::vector<uint8_t> &state, std::vector<uint8_t> &extra) {
+		std::vector<uint8_t> kinds;
+		snap_pack(*base, tex_at, state, kinds);
+		extra = std::move(kinds);   // (VF3's snapshots have no extra of their own)
+	};
+}
+
+bool Adapter::snap_unpack(std::vector<uint8_t> &state, std::vector<uint8_t> &extra)
+{
+	if (!packs()) return false;
+	if (!vf3net::snap_unpack(*snap_base, board.fixed_state_size() - board.tex_ram.size() * 2, state, extra)) return false;
+	extra.clear();
+	return true;
+}
+
+// ---- a snapshot packed (snap_pack) ----
+
+namespace {
+
+constexpr size_t BLOCK = 64;   // (bytes: 32 texels of a texture RAM row)
+enum : uint8_t { AS_BASE = 0, AS_NEW = 1, AS_MIP = 2 };   // (AS_MIP + k - 1: mipmap level k, 1 to 10)
+constexpr int MIP_LEVELS = 10;
+const int MIP_X[] = { 0, 1024, 1536, 1792, 1920, 1984, 2016, 2032, 2040, 2044, 2046, 2047 };   // (Model3::r3d_upload's)
+const int MIP_Y[] = { 0, 512, 768, 896, 960, 992, 1008, 1016, 1020, 1022, 1023 };
+
+// The block at `at` (from the state's start) in the texture RAM: its row's first texel's place in its sheet. False
+// for none (another part of the state, or not a whole block)
+bool tex_block(size_t at, size_t tex_at, size_t n, unsigned &sheet, unsigned &x, unsigned &y)
+{
+	if (at < tex_at || at + BLOCK > tex_at + 2048 * 2048 * 2 || at + BLOCK > n || (at - tex_at) % BLOCK) return false;
+	const size_t t = (at - tex_at) / 2;
+	x = unsigned(t % 2048);
+	y = unsigned(t / 2048) % 1024;
+	sheet = unsigned(t / 2048 / 1024);
+	return true;
+}
+
+// Mipmap level k's 32 texels at (x, y) of a sheet as the level above makes them: false if not in level k's place, or
+// its texels there not all in rows before this one
+bool mip_guess(const uint8_t *tex, unsigned sheet, unsigned x, unsigned y, int k, uint8_t out[BLOCK])
+{
+	if (k < 1 || k > MIP_LEVELS || int(x) < MIP_X[k] || int(y) < MIP_Y[k]) return false;
+	const unsigned sx = unsigned(MIP_X[k - 1] + 2 * (int(x) - MIP_X[k])), sy = unsigned(MIP_Y[k - 1] + 2 * (int(y) - MIP_Y[k]));
+	if (sy + 1 >= y || sx + 2 * (BLOCK / 2) > 2048) return false;   // (its 2 rows before this one, its 64 texels in the sheet)
+	const uint8_t *r0 = tex + (size_t(sheet) * 1024 + sy) * 4096 + sx * 2, *r1 = r0 + 4096;
+	for (unsigned i = 0; i < BLOCK / 2; i++) {
+		uint16_t a, b, c, d;
+		memcpy(&a, r0 + 4 * i, 2);
+		memcpy(&b, r0 + 4 * i + 2, 2);
+		memcpy(&c, r1 + 4 * i, 2);
+		memcpy(&d, r1 + 4 * i + 2, 2);
+		auto avg = [&](int shift, unsigned mask) { return ((((a >> shift) & mask) + ((b >> shift) & mask) + ((c >> shift) & mask) + ((d >> shift) & mask)) / 4) << shift; };
+		const uint16_t v = uint16_t(avg(15, 1) | avg(10, 31) | avg(5, 31) | avg(0, 31));
+		memcpy(out + 2 * i, &v, 2);
+	}
+	return true;
+}
+
+// The guess of a kind for the block at `at` (len bytes): false if it can't be made there
+bool guess(const std::vector<uint8_t> &base, size_t tex_at, const uint8_t *st, size_t n, size_t at, size_t len, uint8_t kind, uint8_t out[BLOCK])
+{
+	if (kind == AS_NEW) { memset(out, 0, len); return true; }
+	if (kind == AS_BASE) {
+		const size_t have = at < base.size() ? std::min(len, base.size() - at) : 0;
+		if (have) memcpy(out, base.data() + at, have);
+		memset(out + have, 0, len - have);
+		return true;
+	}
+	unsigned sheet, x, y;
+	if (kind > AS_MIP + MIP_LEVELS - 1 || len != BLOCK || !tex_block(at, tex_at, n, sheet, x, y)) return false;
+	return mip_guess(st + tex_at, sheet, x, y, kind - AS_MIP + 1, out);
+}
+
+// The texture RAM's bytes (the differences) in 64 x 64 texel squares, one after another, each's rows in order, not the
+// sheets' rows (deflate finds more alike within a texture than along a row of many: 2.4 MB to 2.1 a snapshot), or back
+void tex_squares(uint8_t *tex, bool to_squares)
+{
+	constexpr size_t SQ = 64, ROW = SQ * 2;   // (a square's texels a side; a row of it, bytes)
+	std::vector<uint8_t> was(tex, tex + 2048 * 2048 * 2);
+	size_t k = 0;
+	for (size_t ty = 0; ty < 2048 / SQ; ty++)
+		for (size_t tx = 0; tx < 2048 / SQ; tx++)
+			for (size_t yy = 0; yy < SQ; yy++, k++) {
+				const size_t sheet_at = ((ty * SQ + yy) * 2048 + tx * SQ) * 2, square_at = k * ROW;
+				if (to_squares) memcpy(tex + square_at, was.data() + sheet_at, ROW);
+				else memcpy(tex + sheet_at, was.data() + square_at, ROW);
+			}
+}
+
+size_t differ(const uint8_t *a, const uint8_t *b, size_t n)
+{
+	size_t d = 0;
+	for (size_t i = 0; i < n; i++) d += a[i] != b[i];
+	return d;
+}
+
+} // namespace
+
+void snap_pack(const std::vector<uint8_t> &base, size_t tex_at, std::vector<uint8_t> &state, std::vector<uint8_t> &kinds)
+{
+	const size_t head = m3::Model3::STATE_HEADER, n = state.size();
+	kinds.assign(n > head ? (n - head + BLOCK - 1) / BLOCK : 0, AS_BASE);
+	uint8_t *st = state.data();
+	// (from the last block to the first: a mipmap's guess reads rows before its own, still the state's own bytes)
+	for (size_t i = kinds.size(); i-- > 0;) {
+		const size_t at = head + i * BLOCK, len = std::min(BLOCK, n - at);
+		uint8_t best[BLOCK], g[BLOCK];
+		guess(base, tex_at, st, n, at, len, AS_BASE, best);
+		size_t least = differ(st + at, best, len);
+		uint8_t kind = AS_BASE;
+		if (least) {   // (another's bytes than base's: as new unless base's are much nearer, else an unrelated block's bytes (exclusive or) cost more than its own)
+			uint8_t z[BLOCK];
+			guess(base, tex_at, st, n, at, len, AS_NEW, z);
+			const size_t d = differ(st + at, z, len);
+			if (d <= 2 * least) { least = d; kind = AS_NEW; memcpy(best, z, len); }
+			else least = 0;   // (base's)
+		}
+		if (least) {
+			unsigned sheet, x, y;
+			const bool tex = tex_block(at, tex_at, n, sheet, x, y);
+			for (uint8_t k = AS_MIP; tex && k < AS_MIP + MIP_LEVELS && least; k++) {
+				if (!guess(base, tex_at, st, n, at, len, k, g)) continue;
+				const size_t d = differ(st + at, g, len);
+				if (d < least) { least = d; kind = k; memcpy(best, g, len); }
+			}
+		}
+		kinds[i] = kind;
+		for (size_t j = 0; j < len; j++) st[at + j] ^= best[j];
+	}
+	if (tex_at + 2048 * 2048 * 2 <= n) tex_squares(st + tex_at, true);
+}
+
+bool snap_unpack(const std::vector<uint8_t> &base, size_t tex_at, std::vector<uint8_t> &state, const std::vector<uint8_t> &kinds)
+{
+	const size_t head = m3::Model3::STATE_HEADER, n = state.size();
+	if (n <= head || kinds.size() != (n - head + BLOCK - 1) / BLOCK || tex_at + 2048 * 2048 * 2 > n) return false;
+	uint8_t *st = state.data();
+	tex_squares(st + tex_at, false);
+	for (size_t i = 0; i < kinds.size(); i++) {   // (in order: a mipmap's guess reads the rows before it, put back already)
+		const size_t at = head + i * BLOCK, len = std::min(BLOCK, n - at);
+		uint8_t g[BLOCK];
+		if (!guess(base, tex_at, st, n, at, len, kinds[i], g)) return false;
+		for (size_t j = 0; j < len; j++) st[at + j] ^= g[j];
+	}
+	return true;
 }
 
 std::pair<size_t, size_t> Adapter::snap_state_bytes() const
