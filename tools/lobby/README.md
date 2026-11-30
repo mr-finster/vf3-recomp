@@ -93,7 +93,9 @@ off. (`ROOMS` and `WATCHES` are the Durable Objects' bindings, hence the `SWITCH
 One the other way round: `SWITCH_SNAP` is off unless it's `on`. On, a watcher come late (the match more than ~35 s in)
 gets the host's latest snapshot (its game's state at a confirmed frame, a few MB, asked of the host when none is fresh:
 `/v1/watch/snap`, src/net/watch.h's Snapper) and runs only the frames after it, a few seconds, not the whole match;
-off, or with an older build on either side, the watcher runs the match from its start as before. Off by default: a
+off, or with an older build on either side, the watcher runs the match from its start as before. It can name games
+instead of `on`: `vf1,vf2` turns it on for VF1 and VF2 only (VF3's snapshot, 5–6 MB packed, takes 20 s or more to
+send and slows the match on an upload of 2 Mbit/s or less: review/snap-trial in the private repo). Off by default: a
 snapshot is a state the host's game made, loaded by every late watcher's game, so it stays off until each game's
 state loading has been checked against states made to do harm.
 
