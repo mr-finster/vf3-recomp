@@ -97,6 +97,13 @@ await reset("ok", r2s([r2(), room("playing")], { rooms: true, watch: false }));
 r = await run();
 got = r.json.rooms;
 check(got.length === 1 && got[0].v === 2 && got[0].state === "playing" && JSON.stringify(got[0].room2) === '{"code":"QRS2TU"}' && got[0].watchers === 0 && !("score" in got[0]), "watching off: a Rooms 2 room to join only", got);
+// (who's in the room and its players at most: passed on as whole numbers, at most 34; none from an older lobby)
+await reset("ok", r2s([r2({ members: 2, max: 6 }), r2({ members: 6, max: 6 }), r2({ members: 5, max: 0 }), r2(), r2({ members: 1e6, max: -3 }), r2({ members: "4", max: 6 }), r2({ members: 0, max: 6 })]));
+r = await run();
+got = r.json.rooms;
+check(JSON.stringify(got.map((x) => ("members" in x ? x.members + "/" + x.max : "-"))) === JSON.stringify(["2/6", "6/6", "5/0", "-", "34/0", "-", "-"]),
+	"a room's members and max passed on (cleaned; none from an older lobby, none for a bad count)", got.map((x) => [x.members, x.max]));
+{ const { members: _m, max: _x, ...rest } = got[0]; check(JSON.stringify(rest) === JSON.stringify(got[3]), "with members and max, the row otherwise the same", Object.keys(got[0])); }
 
 // 30 at once with nothing kept: each asks for itself (no promise shared between requests), all answered
 await reset("ok");

@@ -12,6 +12,7 @@ files.push('room2-pair.test.mjs');   // (6h: the same two whose session never st
 const quiet = process.argv.includes('--quiet');   // (only the failures and the summary)
 const failed = [];
 files.push('snap.test.mjs');
+files.push('room2-count.test.mjs');   // (a Rooms 2 room's head count on the list: members and max, "2/6" on the online page)
 files.push('vf4.test.mjs');   // (VF4 Recomp's five sets: each meets only its own, counted under its own key)   // (watching's snapshots: their own line, so the list above can grow apart)
 for (const f of files) {
 	const code = await new Promise((done) => {
