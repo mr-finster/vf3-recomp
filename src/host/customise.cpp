@@ -177,6 +177,14 @@ int sent_fighter = -1;
 uint64_t cam_last = 0;
 bool demo_on = false;
 
+// The outfit a look's played in: its own, else as picked: the select's, the first for player 1, the second for player 2
+// (whose looks these are: the profile's player; another profile's as player 1's)
+int outfit_played(const Host &h, const looks::Look &l)
+{
+	if (l.outfit >= 0) return l.outfit;
+	return prof != h.book.player[0] && prof == h.book.player[1] ? 1 : 0;
+}
+
 void steer(float dt)
 {
 	float turn = 0, zoom = 0, rise = 0;
@@ -253,10 +261,15 @@ menu_page page(Host &h)
 	auto guard_why = [&h, look, with](int c, int t) -> std::string {
 		if (!is_part(c) || !h.parts_refusal || head_costume(t) < 0) return "";
 		const looks::Look l = with(look(), c, t);
-		const int body = fighter() + (look().outfit == 1 ? 13 : 0);
+		const int body = fighter() + 13 * outfit_played(h, l);
 		return h.parts_refusal(body, l.head, l.upper, l.lower);
 	};
-	auto send = [&h](const looks::Look &l) {
+	// (shown as it's played: "as picked" is the select's own outfit for the player whose looks these are, the first for
+	// player 1, the second for player 2 (the select gives player 2 the second unless Start's held): a look on Player 2's
+	// looks showed the first outfit, and the match the second; another profile's as player 1's)
+	auto send = [&h](const looks::Look &look) {
+		looks::Look l = look;
+		if (l.outfit < 0) l.outfit = int8_t(outfit_played(h, l));
 		if (sent_fighter == fighter() && sent == l) return;
 		sent = l, sent_fighter = fighter();
 		if (h.show) h.show(fighter(), l);
@@ -285,7 +298,7 @@ menu_page page(Host &h)
 			l.head = l.upper = l.lower = -1;
 			for (int c : { C_HEAD, C_UPPER, C_LOWER }) {
 				if (rng() % 3 == 0 || !h.parts_refusal) continue;
-				const int body = f + (l.outfit == 1 ? 13 : 0);
+				const int body = f + 13 * outfit_played(h, l);
 				std::vector<int> fit;
 				for (int t = 1; t < HEADS_N; t++) {
 					if (head_costume(t) % 13 == f) continue;
