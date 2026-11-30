@@ -169,6 +169,18 @@ vfnet::Config Online::config(const OnlineSettings &s) const
 	return c;
 }
 
+// Customize's looks for a match by address: none (no lobby's word that the other's game knows them), and nothing left of
+// the last match's or watch's (room_session sets its own). Left, a watched looks match's watch_looks made this match's
+// start read the host's blob as a watch blob, and fail; a played one's extras and side went with this match's hello
+void Online::no_looks(bool host)
+{
+	identity.extra.clear();
+	adapter.own_extra.clear();
+	adapter.their_extra.clear();
+	adapter.hosting = host;
+	adapter.watch_looks = false;
+}
+
 bool Online::open_host(tr::line &error)
 {
 	drop_session();
@@ -178,6 +190,7 @@ bool Online::open_host(tr::line &error)
 	if (adapter.settle) adapter.settle();
 	identity.name = started_with.name;
 	use_terms("");
+	no_looks(true);
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*link), adapter, match_identity(), config(started_with), true, adapter.host_blob());
 	session->trace = log_line;
@@ -290,6 +303,7 @@ bool Online::join(const OnlineSettings &s, tr::line &error)
 	if (std::string e; !link->connect(host, uint16_t(p), e)) { error = e; link.reset(); return false; }
 	identity.name = s.name;
 	use_terms("");
+	no_looks(false);
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*link), adapter, match_identity(), config(s), false);
 	session->trace = log_line;
@@ -1168,7 +1182,11 @@ bool Online::watch_start(const vfnet::watch::Start &st, tr::line &why)
 	if (st.meta.game != identity.game) { why = st.meta.game == "vf3tb" ? tr::WATCH_IS_TEAM_BATTLE : tr::WATCH_IS_REVISION_D; return false; }
 	if (st.meta.content != hex64(identity.content)) { why = tr::WATCH_OTHER_ROM; return false; }
 	if (!use_terms(st.meta.terms)) { why = tr::line(tr::WATCH_OTHER_VERSION, { { "version", online_menu::clean_name(st.meta.build) } }); return false; }
-	{   // (a looks match's: both players' looks from its start blob; Customize's patches on for a snapshot's)
+	{   // (a looks match's: both players' looks from its start blob; Customize's patches on for a snapshot's. A match this
+		// game played before left its own extras in the adapter: never a watched one's, whose looks are its blob's alone (a
+		// match with none watched after a looks match played in a room went on with those looks, and out of step at once)
+		adapter.own_extra.clear();
+		adapter.their_extra.clear();
 		vf3net::Terms m;
 		adapter.watch_looks = vf3net::terms_of(st.meta.terms, identity.build, pool, tb, m) && m.looks;
 		if (adapter.watch_looks && board.set_customize(true) == 0) { why = tr::line(tr::WATCH_OTHER_VERSION, { { "version", online_menu::clean_name(st.meta.build) } }); return false; }

@@ -380,6 +380,7 @@ private:
 	void room_session(bool host);       // the session, with the lobby's token, on the room's link
 	bool use_terms(const std::string &as, const std::string &them = "");   // the match's terms (the lobby's "as", or "": this side's own): the adapter set for them
 	vfnet::Identity match_identity() const { vfnet::Identity i = identity; i.build = terms; return i; }
+	void no_looks(bool host);           // (a match by address: Customize's looks none, the last match's or watch's gone)
 	tr::line match_said() const;        // (what the match plays, said to both players: the stage select and the rest)
 	void room_failed(const tr::line &why);
 	void joined(const vfnet::json::Value &v);   // (the room found: connecting to its host)
