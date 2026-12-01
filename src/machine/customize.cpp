@@ -40,6 +40,7 @@ constexpr uint32_t xor_(int ra, int rs, int rb) { return X(uint32_t(rs), uint32_
 constexpr uint32_t or_dot(int ra, int rs) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rs), 444) | 1; }   // (mr. ra,rs)
 constexpr uint32_t xoris(int ra, int rs, uint32_t v) { return D(27, uint32_t(rs), uint32_t(ra), int32_t(v)); }
 constexpr uint32_t rlwnm_dot(int ra, int rs, int rb, int mb, int me) { return 23u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(rb) << 11 | uint32_t(mb) << 6 | uint32_t(me) << 1 | 1; }
+constexpr uint32_t rlwinm(int ra, int rs, int sh, int mb, int me) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(sh) << 11 | uint32_t(mb) << 6 | uint32_t(me) << 1; }
 constexpr uint32_t slwi(int ra, int rs, int n) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(n) << 11 | uint32_t(31 - n) << 1; }
 constexpr uint32_t b(uint32_t from, uint32_t to) { return 18u << 26 | ((to - from) & 0x3FFFFFC); }
 constexpr uint32_t lhz(int rt, int d, int ra) { return D(40, uint32_t(rt), uint32_t(ra), d); }
@@ -282,9 +283,11 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	a.push_back(b(at(), back));
 	w.push_back({ s.record_store, stw(3, 0x64, 14), b(s.record_store, custom::STUBS) });
 	for (size_t k = 0; k < a.size(); k++) w.push_back({ custom::STUBS + 4 * uint32_t(k), 0xFFFFFFFFu, a[k] });
-	// The select's pick: Start held as the player presses it, or the look's outfit when it's the side's other (player
-	// 1's second, player 2's first): the game's own Start held then, whatever follows (another player's same costume:
-	// the other). r3 the side, r7 the fighter, r4/r5 the Start test's; r0, r8 free (r8 loaded before it's read)
+	// The select's pick: Start held as the player presses it, or, for a look with its outfit (every look the match
+	// wears: the outfit it was made on), that outfit whatever Start is: the game's own Start held for the side's other
+	// (player 1's second, player 2's first), not for its own; whatever follows the game's (another player on that same
+	// costume already, a mirror: the other outfit, the look's parts refitted to it as ever: a part that body refuses
+	// comes off). r3 the side, r7 the fighter, r4/r5 the Start test's; r0, r8 free (r8 loaded before it's read)
 	const uint32_t pick = custom::STUBS + 4 * uint32_t(a.size());
 	std::vector<uint32_t> p;
 	auto pat = [&] { return pick + 4 * uint32_t(p.size()); };
@@ -324,14 +327,12 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	p.push_back(lbz(0, lo(custom::ENTRIES) + custom::E_OUTFIT, 8));
 	p.push_back(cmplwi(0, 1));
 	const size_t d2 = p.size(); p.push_back(0);            // bgt done (own)
-	p.push_back(xor_(0, 0, 3));
-	p.push_back(cmplwi(0, 0));
-	const size_t d3 = p.size(); p.push_back(0);            // beq done (the side's own outfit)
-	p.push_back(xoris(2, 2, 0x8000));                      // Start held, or not
+	p.push_back(xor_(0, 0, 3));                            // (1: the side's other outfit)
+	p.push_back(rlwinm(2, 0, 31, 0, 0));                   // Start held for the side's other, not for its own: the look's
+	                                                       // outfit whatever Start is (the outfit it was made on)
 	const uint32_t done = pat();
 	p[d1] = bc(true, EQ, pick + 4 * uint32_t(d1), done);
 	p[d2] = bc(true, GT, pick + 4 * uint32_t(d2), done);
-	p[d3] = bc(true, EQ, pick + 4 * uint32_t(d3), done);
 	p.push_back(or_dot(2, 2));                             // (cr0 as the test left it)
 	const size_t ret = p.size(); p.push_back(0);           // b back (each site its own return: below)
 	for (size_t k = 0; k < p.size(); k++) w.push_back({ pick + 4 * uint32_t(k), 0xFFFFFFFFu, p[k] });

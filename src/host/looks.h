@@ -49,7 +49,15 @@ struct Book
 	bool save(const std::string &path) const;   // (to path.new, flushed, then swapped in over it; false: the old one kept)
 	// What player 0 or 1 wears, by fighter (custom::write_looks'); and whether anything's set at all (none: the game's
 	// code left as it was)
+	// (each look on the outfit it was made on, "as picked" too: made_outfit's, the outfit Customize's preview showed it
+	// on, so the match plays what the preview showed whatever the side, Start or the mirror; online, the outfit in the
+	// look's online form)
 	std::array<Look, FIGHTERS> worn_by(int player) const;
+	// The outfit a profile's looks are made on (and shown on): Player 2's (and not Player 1's too) the second, the select's
+	// own for player 2; any other profile's the first, player 1's
+	int made_outfit(int profile) const { return profile != player[0] && profile == player[1] ? 1 : 0; }
+	// A look as it's played: "as picked" the outfit it was made on (a look as made stays as made: no look)
+	static Look on_outfit(const Look &l, int outfit) { Look o = l; if (!o.made() && o.outfit == fighter_look::OWN) o.outfit = int8_t(outfit); return o; }
 	bool any() const;
 };
 

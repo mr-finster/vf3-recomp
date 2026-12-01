@@ -115,8 +115,9 @@ bool Book::save(const std::string &path) const
 std::array<Look, FIGHTERS> Book::worn_by(int pl) const
 {
 	std::array<Look, FIGHTERS> out{};
-	const Profile &p = profiles[size_t(std::clamp(player[size_t(pl & 1)], 0, PROFILES - 1))];
-	for (int f = 0; f < FIGHTERS; f++) out[size_t(f)] = p.worn(f);
+	const int pr = std::clamp(player[size_t(pl & 1)], 0, PROFILES - 1);
+	const Profile &p = profiles[size_t(pr)];
+	for (int f = 0; f < FIGHTERS; f++) out[size_t(f)] = on_outfit(p.worn(f), made_outfit(pr));
 	return out;
 }
 

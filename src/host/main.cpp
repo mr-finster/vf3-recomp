@@ -2107,9 +2107,11 @@ int main(int argc, char **argv)
 	book.load(looks_path);
 	// (the look this player takes online: Player 1's looks' online fighter's, OnlineSettings::look)
 	auto online_look = [&] {
-		const looks::Profile &p = book.profiles[size_t(std::clamp(book.player[0], 0, looks::PROFILES - 1))];
+		const int pr = std::clamp(book.player[0], 0, looks::PROFILES - 1);
+		const looks::Profile &p = book.profiles[size_t(pr)];
 		const int f = p.online_fighter();
-		return f < 0 ? std::string("C") : looks::online_extra(f, p.worn(f));
+		// (on the outfit it was made on, in its online form: whichever side it plays, both sides put it on that outfit)
+		return f < 0 ? std::string("C") : looks::online_extra(f, looks::Book::on_outfit(p.worn(f), book.made_outfit(pr)));
 	};
 	auto write_looks = [&] {
 		if (!board.customize_on()) return;

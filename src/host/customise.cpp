@@ -177,12 +177,12 @@ int sent_fighter = -1;
 uint64_t cam_last = 0;
 bool demo_on = false;
 
-// The outfit a look's played in: its own, else as picked: the select's, the first for player 1, the second for player 2
-// (whose looks these are: the profile's player; another profile's as player 1's)
+// The outfit a look's played in: its own, else the outfit it's made on (Book::made_outfit: the second for Player 2's
+// looks, the first for any other profile's), which the match then plays it on whatever the side (Book::worn_by)
 int outfit_played(const Host &h, const looks::Look &l)
 {
 	if (l.outfit >= 0) return l.outfit;
-	return prof != h.book.player[0] && prof == h.book.player[1] ? 1 : 0;
+	return h.book.made_outfit(prof);
 }
 
 void steer(float dt)
