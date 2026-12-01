@@ -274,9 +274,27 @@ menu_page page(Host &h)
 		sent = l, sent_fighter = fighter();
 		if (h.show) h.show(fighter(), l);
 	};
-	auto show = [look, send] { hover = -1; send(look()); };
-	auto put_on = [&h, look, with, send](int c, int t) {
-		look() = looks::normalise(fighter(), with(look(), c, t));
+	// a look's parts as the match wears them: a part saved that won't go on this body with the others (an older
+	// version's look, or the outfit changed under it) is taken off as the match's own fallback does (custom::donors_for:
+	// the head kept first, then the upper body), so what's marked worn, what's dimmed, the preview and the match agree
+	// (the owner: Taka-Arashi with another's chest and legs on the screen, worn by none in the match)
+	auto fit = [&h](looks::Look l) {
+		if (!h.parts_refusal || (l.head < 0 && l.upper < 0 && l.lower < 0)) return l;
+		const int body = fighter() + 13 * outfit_played(h, l);
+		const int8_t hd = l.head, up = l.upper, lo = l.lower;
+		const int8_t tries[7][3] = { { hd, up, lo }, { hd, up, -1 }, { hd, -1, lo }, { hd, -1, -1 }, { -1, up, lo }, { -1, up, -1 }, { -1, -1, lo } };
+		for (const auto &t : tries)
+			if (h.parts_refusal(body, t[0], t[1], t[2]).empty()) { l.head = t[0], l.upper = t[1], l.lower = t[2]; return l; }
+		l.head = l.upper = l.lower = -1;
+		return l;
+	};
+	auto show = [&h, look, send, fit] {
+		hover = -1;
+		if (const looks::Look f = looks::normalise(fighter(), fit(look())); f != look()) { look() = f; h.changed(); }
+		send(look());
+	};
+	auto put_on = [&h, look, with, send, fit](int c, int t) {
+		look() = looks::normalise(fighter(), fit(with(look(), c, t)));
 		h.changed();
 		send(look());
 	};
