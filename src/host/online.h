@@ -534,7 +534,23 @@ private:
 	bool room2_win_sequence() const;
 	bool room2_wait_holder();
 	mutable double r2_local_out_at = 0;   // (the loser out on this game's own frames, the arcade's ending: room2_win_sequence)   // (decided, the arcade's KO, replay and win poses still on: the seat's changes wait)   // (this seat's decided match: the lobby calling the next in line, or about to: the rematch held)
-	bool rematch_coming() const;    // (a decided match's out player back in, or their Start pressed since: a rematch on its way)
+	bool rematch_coming() const;
+	// The room's Winner may change character On, the same two playing on (a play-on: the arcade keeps its winner in, only the
+	// loser picks): at the loser's Start for the rematch both games quit the session (QUIT_REPICK) and the same seat starts
+	// a fresh one, both at the select as a new pair, the winner free to pick. Only when both games know it: each sets
+	// REPICK_BIT on its own input word through a seat's session (a bit no board reads: an older build passes it to its
+	// board, which ignores it, in step), and a game does it only once the other's inputs have shown it. An older one never
+	// sees a quit for it; with one, the arcade's play-on as before
+	static constexpr uint16_t REPICK_BIT = 0x4000;
+	static constexpr uint8_t QUIT_REPICK = 3;
+	bool r2_peer_repick = false;   // (the other's inputs have had REPICK_BIT: its game knows the re-pick)
+	size_t r2_repick_scan = 0;     // (the other's inputs looked through so far)
+	// (each re-pick's session on its own token: the seat's, turned by how many times the same seat's been started again so,
+	// both sides alike. On the seat's own token the other's quit of the session before, still on its way, ended the new one)
+	uint32_t r2_repick_gen = 0;
+	std::string r2_repick_seat;    // (the seat's token r2_repick_gen counts for)
+	bool room2_repick_due();
+	void room2_repick();    // (a decided match's out player back in, or their Start pressed since: a rematch on its way)
 	void room2_next_cell(game_menu::net_cells &c) const;   // (the footer's: who plays next in the room)
 	void stop_activity(bool said = false, uint8_t quit_reason = 0);   // (stop as it was: whatever's on, a room's membership kept)
 	void watch_begin(const std::string &w);   // (watching w from here: what's on stopped first, a room's membership kept)

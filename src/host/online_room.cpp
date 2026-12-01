@@ -775,6 +775,8 @@ void Online::room2_poll()
 		room2_send("started", ",\"n\":" + std::to_string(m.n), true, m.n);
 	}
 	if (m.in_seat) room2_decided();
+	if (r2 && room2_repick_due()) room2_repick();
+	if (!r2) return;
 	room2_shown();
 	// tests: the ROOM2_READY hook's press (now: Start while getting ready; esc: AWAY the first time; away: AWAY once in)
 	if (m.ready_you && !m.ready_sent && m.ready_auto_at > 0 && now >= m.ready_auto_at) {
@@ -1055,6 +1057,8 @@ void Online::room2_seat()
 	peer_name = m.seat.peer.name;
 	country_peer = country(m.seat.peer.country);
 	room_token = strtoull(m.seat.token.c_str(), nullptr, 16);
+	if (r2_repick_seat != m.seat.token) { r2_repick_seat = m.seat.token; r2_repick_gen = 0; }
+	if (r2_repick_gen) room_token = (room_token ^ (0x9E3779B97F4A7C15ull * r2_repick_gen)) | 1;
 	wid = m.wid;
 	wkey = is_host ? m.seat.wkey : "";
 	m.played_token = m.seat.token;
@@ -1120,6 +1124,15 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 	RoomMember &m = *r2;
 	const auto why = session->end_reason();
 	const bool was_playing = ph == Phase::playing;
+	// (the other's game quit for the winner's re-pick (room2_repick): this one too, the same seat started again)
+	if (was_playing && why == vfnet::Session::End::opponent_quit && session->opponent_quit_reason() == QUIT_REPICK) {
+		log("Rooms 2: the other's game started the same two again for the winner's re-pick (match " + std::to_string(m.n) + "): a fresh session");
+		stop_activity(true);
+		m.played_token.clear();
+		if (r2_repick_seat == m.seat.token) r2_repick_gen++;
+		room2_react();
+		return;
+	}
 	// (or the match decided and reported, the line moving on: the winner's game made way at the loser-out on the frames run for
 	// good, its quit lost or late (a lag's: the gate's VF1, "connection lost" and a disconnect told for a match over): the line
 	// moved, never a disconnect, round 11b)
@@ -1296,6 +1309,31 @@ bool Online::room2_win_sequence() const
 	if (score.players_now() == 3) r2_local_out_at = 0;
 	return (score.players_now() == 3 || (score_conf.players() == 3 && now - r2_local_out_at < 2000)) && fight &&
 	       (now - r2->decided_at < WIN_SEQUENCE_MS || session->frame() - r2->decided_frame < WIN_SEQUENCE_FRAMES) && now - r2->decided_at < WIN_SEQUENCE_MAX_MS;
+}
+
+// The room's Winner may change character On and the same two playing on (the lobby's PLAYING n+1 for a play-on, its
+// match n this side's decided and reported, nobody READY): the loser's Start for the rematch, seen in the frames run, the
+// winner still in and the loser not back in yet, both games knowing the re-pick (REPICK_BIT). Then the session's quit
+// and the seat started again cold, both at the select (the winner's fighter not kept: the rule's On). Either game may see
+// it first; the other, its session quit with QUIT_REPICK, does the same (room2_session_ended)
+bool Online::room2_repick_due()
+{
+	const RoomMember &m = *r2;
+	if (!m.in_seat || ph != Phase::playing || !session || session->state() != vfnet::Session::State::running) return false;
+	if (!m.has_rules || !m.rule_change || !r2_peer_repick) return false;
+	if (decided_in != 1 && decided_in != 2) return false;   // (a won match: no draw)
+	if (m.next_ready() || m.phase != "PLAYING" || m.reported_n < 0 || m.n != m.reported_n + 1) return false;
+	return rematch_coming() && score.players_now() != 3;
+}
+
+void Online::room2_repick()
+{
+	RoomMember &m = *r2;
+	log("Rooms 2: the same two play on (match " + std::to_string(m.n) + "), Winner may change character On: the session started again, both at the select");
+	stop_activity(true, QUIT_REPICK);
+	m.played_token.clear();
+	if (r2_repick_seat == m.seat.token) r2_repick_gen++;
+	room2_react();
 }
 
 bool Online::room2_moving_on() const

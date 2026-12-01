@@ -2342,6 +2342,8 @@ void Online::begin_match(const std::string &who)
 	out_from[0] = out_from[1] = SIZE_MAX;
 	in_before = 0;
 	decided_in = 3;
+	r2_peer_repick = false;
+	r2_repick_scan = 0;
 	held_before = 0;
 	select_off_from = UINT32_MAX;
 	select_was = -1;
@@ -2636,7 +2638,7 @@ bool Online::step(uint16_t input)
 	else if (r2_to_win >= 1 && r2_to_win <= 5 ? score.rounds_now(me ^ 1) >= r2_to_win && score.rounds_now(me ^ 1) > score.rounds_now(me) : score.rounds_now(me ^ 1) > score.rounds_now(me)) r2_lost = true;   // (R-49: a tie at the rounds to win isn't lost)
 	else if (score.players_now() == 3 && score.rounds_now(0) == 0 && score.rounds_now(1) == 0) r2_lost = false;
 	const bool r2_beaten = r2_lost;
-	if (room2_in_seat() && (input & 0x7fff)) r2->touched = true;   // (this player's own input in this match: not away)
+	if (room2_in_seat() && (input & 0x7fff & ~REPICK_BIT)) r2->touched = true;   // (this player's own input in this match: not away)
 	if (room2_in_seat() && r2_lost && (input & vf3net::START_BUTTON)) r2->playon_pressed = true;   // (their rematch's Start: the play-on's 20 s stopped)
 	// The loser's Start for a rematch, with the lobby moving on to the next in the room's line: taken out. Once the match is
 	// decided (room2_moving_on: the lobby calling the next, or about to), the player out of the game's; and before the held
@@ -2809,7 +2811,13 @@ bool Online::step(uint16_t input)
 		}
 	}
 	if (session) snapper.before_step(*session);   // (a snapshot's copy the step could save over: stopped first, tried again)
+	if (room2_in_seat() && ph == Phase::playing && session) input = uint16_t(input | REPICK_BIT);   // (this game knows the winner's re-pick: room2_repick)
 	if (!(ph == Phase::playing && session && session->step(input))) return false;
+	if (room2_in_seat() && !r2_peer_repick) {
+		const std::vector<uint16_t> &theirs = session->inputs(local_player() ^ 1);
+		for (; r2_repick_scan < theirs.size(); r2_repick_scan++)
+			if (theirs[r2_repick_scan] & REPICK_BIT) { r2_peer_repick = true; log_line("Rooms 2: the other's game knows the winner's re-pick"); break; }
+	}
 	score.frame(board);   // (the score between the two, from the game's RAM: vf3net::Score)
 	if (feed.on()) {   // (the frames confirmed since, to go to the lobby with the score: nothing waits for it)
 		feed.take(*session);
