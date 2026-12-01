@@ -3,6 +3,7 @@
 #include "look_preview.h"
 
 #include <chrono>
+#include <cstdio>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -25,6 +26,7 @@ struct Preview::Impl
 	float yaw = look_preview::YAW, distance = look_preview::DISTANCE, height = 0, ax = 0, ay = 0, aspect = 16.0f / 9;
 	std::vector<Step> steps;
 	int view_w = 0, view_h = 0, view_aa = 1;
+	bool smooth_bg = true;
 	float crop[4] = { 0, 0, 1, 1 };
 	// (made: the newest picture)
 	std::vector<uint32_t> px;
@@ -98,6 +100,12 @@ void Preview::view(int w, int h, int aa, float u0, float v0, float u1, float v1)
 	d->crop[0] = u0, d->crop[1] = v0, d->crop[2] = u1, d->crop[3] = v1;
 }
 
+void Preview::smooth_bg(bool on)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->smooth_bg = on;
+}
+
 void Preview::demo(const std::vector<Step> &steps)
 {
 	std::lock_guard<std::mutex> lk(d->mx);
@@ -142,6 +150,7 @@ void Preview::run()
 		d->seq++;
 	};
 	bool started = false;
+	uint64_t failed_gen = 0;   // (the request that failed: tried again only when another comes)
 	uint64_t demo_seen = 0;
 	auto next = clock_::now();
 	for (;;) {
@@ -150,6 +159,7 @@ void Preview::run()
 		looks::Look l;
 		float yaw, dist, height, ax, ay, aspect, crop[4];
 		int vw, vh, vaa;
+		bool sbg;
 		std::vector<Step> steps;
 		{
 			std::unique_lock<std::mutex> lk(d->mx);
@@ -157,7 +167,7 @@ void Preview::run()
 			if (d->quit) return;
 			g = d->gen, dg = d->demo_gen, f = d->fighter, st = d->stage, l = d->look, shown = d->shown;
 			yaw = d->yaw, dist = d->distance, height = d->height, ax = d->ax, ay = d->ay, aspect = d->aspect;
-			vw = d->view_w, vh = d->view_h, vaa = d->view_aa;
+			vw = d->view_w, vh = d->view_h, vaa = d->view_aa, sbg = d->smooth_bg;
 			for (int k = 0; k < 4; k++) crop[k] = d->crop[k];
 			if (dg != demo_seen) steps = d->steps;
 		}
@@ -166,20 +176,41 @@ void Preview::run()
 		pv->shape(aspect);
 		if (vw > 0 && vh > 0) pv->set_view(vw, vh, vaa, crop[0], crop[1], crop[2], crop[3]);
 		pv->set_stage(st);
+		pv->set_smooth_bg(sbg);
 		if (dg != demo_seen) {
 			std::vector<look_preview::Step> s;
 			for (const Step &x : steps) s.push_back({ x.in, x.frames });
 			pv->demo(s);
 			demo_seen = dg;
 		}
-		if (!started || g != shown) {
+		if ((!started && g != failed_gen) || (started && g != shown)) {
 			state_ = started ? State::loading : State::booting;
 			const auto t0 = clock_::now();
 			bool ok;
 			if (!started) ok = started = pv->start(f, l);
 			else ok = pv->show(f, l).ok;
 			if (d->quit) return;
-			if (!ok) { state_ = State::failed; return; }
+			if (!ok) {
+				// (failed: said, the picture it had dropped (it was another fighter's, or another look's: the screen
+				// went on showing it as this one, the owner's Kage 2P for Taka-Arashi), and the next change tried afresh on a
+				// board booted again. It ended the thread: nothing more was shown until the game was restarted)
+				fprintf(stderr, "Customize's preview: fighter %d couldn't be shown (%s)\n", f, started ? "its round's start" : "the boot");
+				{
+					std::lock_guard<std::mutex> lk(d->mx);
+					d->shown = g;
+					d->px.clear();
+					d->w = d->h = 0;
+					d->seq++;
+				}
+				state_ = State::failed;
+				failed_gen = g;
+				pv = std::make_unique<look_preview>(d->profile, d->zip);
+				if (!pv->ok()) return;
+				pv->cancel_when([this] { return d->quit.load(); });
+				started = false;
+				demo_seen = 0;
+				continue;
+			}
 			{
 				std::lock_guard<std::mutex> lk(d->mx);
 				d->shown = g;
@@ -188,6 +219,11 @@ void Preview::run()
 			publish();
 			state_ = State::showing;
 			next = clock_::now();
+			continue;
+		}
+		if (!started) {   // (failed: nothing to step until the next change)
+			std::unique_lock<std::mutex> lk(d->mx);
+			d->cv.wait(lk, [&] { return d->quit || d->gen != g; });
 			continue;
 		}
 		// the showroom's next frame, at the arcade's pace (57.5 a second); a recording's: one a tick of the host's

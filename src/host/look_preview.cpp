@@ -118,6 +118,10 @@ bool look_preview::boot()
 	b.hide_free_play_text();
 	for (int i = 0; i < 300 && b.coin_setting() < 0; i++) { if (stopping()) return false; b.run_frame(); }
 	b.set_coin_setting(m3::Model3::COIN_FREE_PLAY);
+	// the stage screen off, as a match online has it when not chosen (vf3_netplay's): the versus's stage is then the
+	// list's place set_stage chose. Team Battle's is on as a fresh board's backup has it: its stage screen came up
+	// for the challenger, nothing chose there, and every stage asked for showed the dojo, its first
+	if (b.profile->settings.at) b.backup[vf3net::stage_select(b)] = 1;
 	b.reset();
 	std::vector<uint32_t> seeds(b.profile->map, b.profile->map + b.profile->map_count);
 	if (m_rec.build(b.cpu, b.program_image(), seeds.data(), seeds.size())) b.cpu.rec = &m_rec;
@@ -137,15 +141,17 @@ bool look_preview::to_select()
 	const bool tb = std::strcmp(b.profile->set, "vf3tb") == 0;
 	auto run = [&](int n) { for (int i = 0; i < n; i++) frame(false); };
 	auto press = [&](bool &flag, int n) { flag = true; run(n); flag = false; };
-	// (Team Battle: its 1 vs 1, Down with Start when 3 vs 3 is its own; held for both)
+	// (Team Battle: its 1 vs 1, Down with Start when 3 vs 3 is its own; held with each Start, then let go while the
+	// select comes up: player 2's Down was still held when the select was saved, so the replays' Down, to the bottom
+	// row, was no new press and was missed (the cursor stayed on Kage: Kage 2P shown for Taka-Arashi, the owner's picture))
 	b.controls.down[0] = tb;
 	press(b.controls.start[0], 6);
-	run(54);
 	b.controls.down[0] = false;
+	run(54);
 	b.controls.down[1] = tb;
 	press(b.controls.start[1], 6);
-	run(194);
 	b.controls.down[1] = false;
+	run(194);
 	if (stopping()) return false;
 	b.save_state(m_select);
 	m_select_stage = m_stage;
@@ -184,9 +190,15 @@ bool look_preview::replay(int fighter, const fighter_look::Look &look)
 	press(c.punch[0], 4);
 	run(26);
 	press(c.punch[1], 4);
-	if (std::strcmp(b.profile->set, "vf3tb") == 0) { run(300); press(c.punch[1], 4); }   // (Team Battle's stage screen: the challenger's first)
 	run(READY_FRAMES);
 	if (b.cpu.s.fatal || stopping()) return false;
+	// (the fighter shown must be the one asked for, in the outfit asked for: else what's drawn is another fighter's
+	// (Team Battle's select missed a press: Kage 2P shown as Taka-Arashi) and the screen says so instead)
+	{
+		const uint32_t obj = *reinterpret_cast<const uint32_t *>(&b.ram[0x102108 + 4 * SIDE]);
+		const int got = obj >= 0x100000 && obj < 0x200000 ? b.ram[(obj + 0x70) ^ 3] : -1, want = fighter + 13 * std::max<int>(0, look.outfit);
+		if (got != want) { fprintf(stderr, "Customize's preview: the select gave costume %d, not %d (%s)\n", got, want, b.profile->set); return false; }
+	}
 	b.save_state(m_ready);
 	m_ready_stage = m_stage;
 	m_fighter = fighter;
@@ -284,17 +296,30 @@ void look_preview::draw()
 			for (int i = 0; i < 3; i++) r.m[12 + i] = -(r.m[i] * m[12] + r.m[4 + i] * m[13] + r.m[8 + i] * m[14]);
 			return r;
 		};
-		const video::Model *now = nullptr;
-		if (m_since_ready > 1 && m_ref_ok) {   // (the model chosen then: its viewport first, else any)
-			auto find = [&](const video::Viewport &vp) {
-				for (const video::Model &m : vp.models) if (m.addr == m_ref_addr && m.node_path == m_ref_path) return &m;
+		if (m_since_ready > 1 && m_ref_ok) {   // (the models chosen then: their viewport first, else any)
+			auto find = [&](const video::Viewport &vp, const Ref &r) {
+				for (const video::Model &m : vp.models) if (m.addr == r.addr && m.node_path == r.path) return &m;
 				return static_cast<const video::Model *>(nullptr);
 			};
-			if (m_ref_vp < sc.viewports.size()) now = find(sc.viewports[m_ref_vp]);
-			for (size_t v = 0; !now && v < sc.viewports.size(); v++) now = find(sc.viewports[v]);
-			if (now) m_back = m_ref * affine_inverse(now->matrix);
-		} else {   // (the round's start: a model of the ROM's in the viewport with the most of them, the stage's)
+			std::vector<video::Mat4> backs;
+			for (const Ref &r : m_refs) {
+				const video::Model *now = m_ref_vp < sc.viewports.size() ? find(sc.viewports[m_ref_vp], r) : nullptr;
+				for (size_t v = 0; !now && v < sc.viewports.size(); v++) now = find(sc.viewports[v], r);
+				if (now) backs.push_back(r.m * affine_inverse(now->matrix));
+			}
+			// (the one nearest the others, by its turn and its move: a model that moves by itself is far from the rest)
+			float best = 1e30f;
+			for (const video::Mat4 &x : backs) {
+				float d = 0;
+				for (const video::Mat4 &y : backs) {
+					const float dyaw = std::fabs(std::remainder(std::atan2(-x.m[8], x.m[10]) - std::atan2(-y.m[8], y.m[10]), 6.2831853f));
+					d += dyaw * 1000 + std::fabs(x.m[12] - y.m[12]) + std::fabs(x.m[13] - y.m[13]) + std::fabs(x.m[14] - y.m[14]);
+				}
+				if (d < best) best = d, m_back = x;
+			}
+		} else {   // (the round's start: models of the ROM's in the viewport with the most of them, the stage's)
 			m_ref_ok = false;
+			m_refs.clear();
 			m_back = video::Mat4::identity();
 			size_t best = 0;
 			for (size_t v = 0; v < sc.viewports.size(); v++) {
@@ -302,9 +327,16 @@ void look_preview::draw()
 				for (const video::Model &m : sc.viewports[v].models) k += m.addr >= 0x100000;
 				if (k > best) best = k, m_ref_vp = v;
 			}
-			if (best > 48)   // (not a shadows' viewport)
-				for (const video::Model &m : sc.viewports[m_ref_vp].models)
-					if (m.addr >= 0x100000) { m_ref = m.matrix, m_ref_addr = m.addr, m_ref_path = m.node_path, m_ref_ok = true; break; }
+			if (best > 48) {   // (not a shadows' viewport): up to 9, spread through its list
+				std::vector<const video::Model *> rom;
+				for (const video::Model &m : sc.viewports[m_ref_vp].models) if (m.addr >= 0x100000) rom.push_back(&m);
+				for (size_t i = 0; i < 9; i++) {
+					const video::Model &m = *rom[i * (rom.size() - 1) / 8];
+					if (std::none_of(m_refs.begin(), m_refs.end(), [&](const Ref &r) { return r.addr == m.addr && r.path == m.node_path; }))
+						m_refs.push_back({ m.addr, m.node_path, m.matrix });
+				}
+				m_ref_ok = !m_refs.empty();
+			}
 		}
 		if (m_ref_ok && !getenv("VF3_PREVIEW_FOLLOW_GAME_CAMERA")) {
 			const video::Mat4 &e = m_back;
@@ -496,6 +528,31 @@ void look_preview::draw()
 	m_tiles.panorama(b, m_pano);
 	const video::TileGen::Panorama &pn = m_pano;
 	const int rw = m_raster.width(), rh = m_raster.height();
+	// (a pixel of a 2D layer at u, v (its pixels' corners whole numbers): as the game shows its backgrounds, smoothed
+	// between its pixels when Display's background filter is on (bilinear, as its texture's linear scale mode), else
+	// the nearest. It was always the nearest: the stage behind the fighter enlarged 2 to 10 times as blocks (the owner: the
+	// dojo's windows), the match's smooth)
+	auto sample = [this](const uint32_t *px, int w, int h, float u, float v, bool wrap) -> uint32_t {
+		if (!m_smooth_bg) {
+			const int x = wrap ? ((int(std::floor(u)) % w) + w) % w : std::clamp(int(u), 0, w - 1);
+			return px[size_t(std::clamp(int(v), 0, h - 1)) * size_t(w) + size_t(x)];
+		}
+		const float fu = u - 0.5f, fv = v - 0.5f;
+		const int x0 = int(std::floor(fu)), y0 = int(std::floor(fv));
+		const float ax = fu - float(x0), ay = fv - float(y0);
+		auto cx = [&](int x) { return wrap ? ((x % w) + w) % w : std::clamp(x, 0, w - 1); };
+		const int xa = cx(x0), xb = cx(x0 + 1), ya = std::clamp(y0, 0, h - 1), yb = std::clamp(y0 + 1, 0, h - 1);
+		const uint32_t q[4] = { px[size_t(ya) * size_t(w) + size_t(xa)], px[size_t(ya) * size_t(w) + size_t(xb)],
+		                        px[size_t(yb) * size_t(w) + size_t(xa)], px[size_t(yb) * size_t(w) + size_t(xb)] };
+		const float wt[4] = { (1 - ax) * (1 - ay), ax * (1 - ay), (1 - ax) * ay, ax * ay };
+		uint32_t o = 0;
+		for (int c = 0; c < 4; c++) {
+			float t = 0;
+			for (int i = 0; i < 4; i++) t += wt[i] * float(q[i] >> (8 * c) & 0xFF);
+			o |= uint32_t(std::min(255.0f, t + 0.5f)) << (8 * c);
+		}
+		return o;
+	};
 	// (each of the output's columns and rows as the whole picture's: the arcade's 496 x 384)
 	std::vector<float> gxs(static_cast<size_t>(rw)), gys(static_cast<size_t>(rh));
 	for (int x = 0; x < rw; x++) gxs[size_t(x)] = (cu0 + (float(x) + 0.5f) / float(rw) * cuw) * video::W;
@@ -514,7 +571,7 @@ void look_preview::draw()
 					float u = float(pn.x) + (turn - back_yaw) * SKY_PX + (gxs[size_t(x)] - video::W / 2.0f) * LENS_W + video::W / 2.0f;
 					if (wraps) { u = std::fmod(u, float(pn.w)); if (u < 0) u += float(pn.w); }
 					else u = std::clamp(u, 0.0f, float(pn.w - 1));
-					p = pn.px[size_t(int(v)) * size_t(pn.w) + size_t(std::min(pn.w - 1, int(u)))];
+					p = sample(pn.px.data(), pn.w, pn.h, u, v, wraps);
 				}
 				m_under[size_t(y) * size_t(rw) + size_t(x)] = p | 0xFF000000u;
 			}
@@ -522,9 +579,8 @@ void look_preview::draw()
 	} else {
 		const std::vector<uint32_t> &below = m_tiles.below;
 		for (int y = 0; y < rh; y++) {
-			const size_t gy = size_t(std::clamp(int(gys[size_t(y)]), 0, video::H - 1));
 			for (int x = 0; x < rw; x++) {
-				const uint32_t p = below[gy * video::W + size_t(std::clamp(int(gxs[size_t(x)]), 0, video::W - 1))];
+				const uint32_t p = sample(below.data(), video::W, video::H, gxs[size_t(x)], gys[size_t(y)], false);
 				m_under[size_t(y) * size_t(rw) + size_t(x)] = (p >> 24) ? p : 0xFF000000u;
 			}
 		}

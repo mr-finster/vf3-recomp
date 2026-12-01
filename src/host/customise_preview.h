@@ -31,6 +31,7 @@ public:
 	void camera(float yaw, float distance, float height);
 	void across(float x, float y);
 	void shape(float aspect);   // (the window's: look_preview::shape)
+	void smooth_bg(bool on);    // (Display's background filter: look_preview::set_smooth_bg)
 	// The part of the picture shown, its size and antialiasing (look_preview::set_view: the window's pixels at the game's
 	// render scale)
 	void view(int w, int h, int aa, float u0, float v0, float u1, float v1);

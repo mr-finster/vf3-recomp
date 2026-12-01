@@ -657,6 +657,14 @@ int main(int argc, char **argv)
 			tlast = t;
 		} else if (c == "echo") {
 			printf("%s\n", l.c_str() + 5);
+		} else if (c == "dural") {   // dural on|off: Play as Dural's patches, live (as Customize's preview has them)
+			const int n = board.set_dural(a.size() > 1 && a[1] == "on", true);
+			printf("dural %s: %d words\n", a.size() > 1 ? a[1].c_str() : "?", n);
+			rec_built = false;
+			if (rec_on) ensure_rec();
+		} else if (c == "versus") {   // versus N: the versus count (vf3_netplay's set_versus_count: the stage)
+			uint32_t v = uint32_t(num(1));
+			if (board.profile->versus_count) memcpy(board.ram.data() + board.profile->versus_count, &v, 4);
 		} else if (c == "custom") {   // custom on|off: Customize's patches, live (the program in RAM and the CROM); the recompiled code made again
 			const int n = board.set_customize(a.size() > 1 && a[1] == "on", true);
 			printf("custom %s: %d words\n", a.size() > 1 ? a[1].c_str() : "?", n);

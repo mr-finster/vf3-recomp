@@ -4225,6 +4225,8 @@ int main(int argc, char **argv)
 			if (preview_tex) SDL_UpdateTexture(preview_tex, nullptr, preview_px.data(), w * 4);
 		}
 		const int st = cu.status();
+		if (st == 3 && preview_tex) { SDL_DestroyTexture(preview_tex); preview_tex = nullptr; }   // (failed: never the last picture, another fighter's, under "No preview")
+		preview->smooth_bg(cfg.smooth_bg);
 		int ow = 0, oh = 0;
 		SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
 		const SDL_FRect whole{ 0, 0, float(ow), float(oh) };
@@ -4254,7 +4256,9 @@ int main(int argc, char **argv)
 			// (the game's 3D: 384 x the render scale lines over the picture's height, the window's or its 4:3's; at most
 			// about 8 million pixels drawn, the antialiasing lowered first, then the lines)
 			const float pic_h = std::max(1.0f, std::min(whole.h, whole.w * 3 / 4));
-			float lines = 384.0f * float(std::max(1, scale));
+			// (never fewer lines than the window's own pixels: the preview is a close view, and below them it was enlarged
+			// on the screen, its edges in steps; the owner's Mac, a retina window at 2x and less, "low res")
+			float lines = std::max(384.0f * float(std::max(1, scale)), std::round(pic_h));
 			int k = aa_now();
 			auto drawn = [&] { const float d = lines / pic_h; return double(whole.w * d * k) * double(whole.h * d * k); };
 			while (k > 1 && drawn() > 8e6) k--;

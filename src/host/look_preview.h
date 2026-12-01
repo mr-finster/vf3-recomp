@@ -61,6 +61,8 @@ public:
 	// The stage behind the fighter: the versus's stage list's place (0-15, vf3net::set_versus_count's count + 1): a
 	// change replays from the attract
 	void set_stage(int place);
+	// The 2D backgrounds behind the 3D smoothed between their pixels when enlarged (Display's background filter), or blocks
+	void set_smooth_bg(bool on) { m_smooth_bg = on; }
 	int stage() const { return m_stage; }
 	// The moves shown: these inputs (0x40 forward, 0x80 back, 0x20 up, 0x10 down, 1 P, 2 K, 4 G, each for its frames)
 	// given to the fighter from the round's start, over and over; none: standing
@@ -78,7 +80,7 @@ private:
 	video::TileGen::Panorama m_pano;
 	video::SceneBuilder m_builder;
 	video::Raster m_raster;
-	bool m_ok = false, m_booted = false;
+	bool m_ok = false, m_booted = false, m_smooth_bg = true;
 	int m_head = -1, m_upper = -1, m_lower = -1;   // (the parts worn in the round's start saved: others need the match's loads again)
 	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_w = 0, m_h = 0, m_aa = 1;
 	float m_crop[4] = { 0, 0, 1, 1 };   // (the part of the whole picture drawn: u0, v0, u1, v1)
@@ -95,8 +97,11 @@ private:
 	// every frame, so its camera's own moves (a stage's opening sweep still going) don't turn the preview's)
 	bool m_ref_ok = false;
 	size_t m_ref_vp = 0;
-	uint32_t m_ref_addr = 0, m_ref_path = 0;
-	video::Mat4 m_ref = video::Mat4::identity(), m_back = video::Mat4::identity();
+	// (the stage's models the scene is put back by: several, the one most agree with taken each frame, as one of them may
+	// move by itself (Team Battle's night beach, its roof: the stage turned out of the picture))
+	struct Ref { uint32_t addr, path; video::Mat4 m; };
+	std::vector<Ref> m_refs;
+	video::Mat4 m_back = video::Mat4::identity();
 	bool m_showroom = false;   // (the round's start loaded: the demo's inputs given, the rest let go)
 	std::function<bool()> m_cancel;
 	bool stopping() const { return m_cancel && m_cancel(); }
