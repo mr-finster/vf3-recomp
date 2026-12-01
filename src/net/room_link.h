@@ -29,6 +29,14 @@ public:
 	void use_turn(const std::string &server, const std::string &user, const std::string &password);
 	bool gathered() const;                          // done (or given up): the addresses below are what there are
 	std::vector<std::string> candidates() const;    // this side's: on its network, and public (STUN's)
+	// This side's address on its network for a stranger (a random match): scrambled with its public address and written
+	// as an address no one has (IPv6's documentation range, 2001:db8::/32, which the lobby passes on and nothing routes),
+	// so only a player on the same network (the same public address) reads it: two games in one house meet directly
+	// though their router won't send to its own public address. set_peer reads one given it. Empty: none to give.
+	// (The scheme is VF4 Recomp's, "vf-lan-v1": the same in every game.)
+	std::string lan_hint() const;
+	static std::string lan_hint_of(const std::string &lan, const std::string &pub);   // "10.0.0.5:4000" with "1.2.3.4:5" ("" if not a LAN's)
+	static std::string lan_of_hint(const std::string &hint, const std::string &pub);  // back ("" if not one, or another network's)
 	std::string relay_address() const;              // the relay's ("" if none)
 	std::string public_address() const;             // as STUN saw it ("" if not)
 

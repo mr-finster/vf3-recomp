@@ -573,13 +573,80 @@ std::vector<std::string> RoomLink::candidates() const
 	return out;
 }
 
+namespace {
+// (the scrambling: an FNV-1a 64 of the public address (its IP, the port left off: each game's own), XOR'd over the
+// LAN address's 4 bytes, its port and a 16-bit check of them; "vf-lan-v1" as VF4 Recomp's, so every game reads every other's)
+uint64_t lan_key(const std::string &pub)
+{
+	const std::string ip = pub.substr(0, pub.rfind(':'));
+	uint64_t h = 0xcbf29ce484222325ull;
+	for (char c : "vf-lan-v1|" + ip) h = (h ^ uint8_t(c)) * 0x100000001b3ull;
+	return h;
+}
+uint16_t lan_check(uint64_t v)
+{
+	uint64_t h = 0xcbf29ce484222325ull;
+	for (int i = 0; i < 6; i++) h = (h ^ uint8_t(v >> (8 * i))) * 0x100000001b3ull;
+	return uint16_t(h ^ h >> 16 ^ h >> 32);
+}
+bool v4_lan(const std::string &a, uint32_t &ip, uint16_t &port)
+{
+	unsigned b[4], p;
+	if (sscanf(a.c_str(), "%u.%u.%u.%u:%u", &b[0], &b[1], &b[2], &b[3], &p) != 5 || p == 0 || p > 65535) return false;
+	for (unsigned x : b) if (x > 255) return false;
+	if (!(b[0] == 10 || (b[0] == 172 && b[1] >= 16 && b[1] <= 31) || (b[0] == 192 && b[1] == 168))) return false;
+	ip = b[0] << 24 | b[1] << 16 | b[2] << 8 | b[3], port = uint16_t(p);
+	return true;
+}
+} // namespace
+
+std::string RoomLink::lan_hint_of(const std::string &lan, const std::string &pub)
+{
+	uint32_t ip;
+	uint16_t port;
+	if (pub.empty() || !v4_lan(lan, ip, port)) return "";
+	const uint64_t body = uint64_t(ip) << 16 | port;
+	const uint64_t v = (body << 16 | lan_check(body)) ^ lan_key(pub);
+	char b[80];
+	snprintf(b, sizeof b, "[2001:db8:5646:%x:%x:%x:%x:1]:7", unsigned(v >> 48 & 0xFFFF), unsigned(v >> 32 & 0xFFFF), unsigned(v >> 16 & 0xFFFF), unsigned(v & 0xFFFF));
+	return b;
+}
+
+std::string RoomLink::lan_of_hint(const std::string &h, const std::string &pub)
+{
+	unsigned g[4];
+	if (pub.empty() || sscanf(h.c_str(), "[2001:db8:5646:%x:%x:%x:%x:1]:7", &g[0], &g[1], &g[2], &g[3]) != 4) return "";
+	for (unsigned x : g) if (x > 0xFFFF) return "";
+	const uint64_t v = (uint64_t(g[0]) << 48 | uint64_t(g[1]) << 32 | uint64_t(g[2]) << 16 | g[3]) ^ lan_key(pub);
+	const uint64_t body = v >> 16;
+	if (lan_check(body) != uint16_t(v)) return "";   // (another network's: not ours to read)
+	const uint32_t ip = uint32_t(body >> 16);
+	const std::string a = std::to_string(ip >> 24) + "." + std::to_string(ip >> 16 & 255) + "." + std::to_string(ip >> 8 & 255) + "." +
+	                      std::to_string(ip & 255) + ":" + std::to_string(body & 0xFFFF);
+	uint32_t i2;
+	uint16_t p2;
+	return v4_lan(a, i2, p2) ? a : "";
+}
+
+std::string RoomLink::lan_hint() const
+{
+	if (m->relay_only || m->pub.empty()) return "";
+	const std::string lan = lan_address();
+	return lan.empty() ? "" : lan_hint_of(lan + ":" + std::to_string(local_port()), m->pub);
+}
+
 std::string RoomLink::relay_address() const { return m->turn == Impl::READY ? m->relay : ""; }
 std::string RoomLink::public_address() const { return m->pub; }
 
 void RoomLink::set_peer(const std::vector<std::string> &cands, const std::string &relay, bool host)
 {
 	m->peer.clear();
-	for (const std::string &given : cands) {
+	std::vector<std::string> all;   // (a same-network hint read first, if it's this network's: its address tried first)
+	for (const std::string &given : cands)
+		if (const std::string lan = lan_of_hint(given, m->pub); !lan.empty()) all.push_back(lan);
+	for (const std::string &given : cands)
+		if (given.rfind("[2001:db8:5646:", 0) != 0) all.push_back(given);   // (a hint's never an address itself)
+	for (const std::string &given : all) {
 		sockaddr_storage ss;
 		socklen_t len;
 		const std::string a = canon(given);

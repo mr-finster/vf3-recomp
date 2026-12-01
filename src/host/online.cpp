@@ -636,6 +636,7 @@ std::string Online::me_json(const std::string &extra) const
 			return a.size() > 3 && a[0] == '[' && (tolower(uint8_t(a[1])) == 'f') && strchr("cdeCDE", a[2]) != nullptr;
 		};
 		cands.erase(std::remove_if(cands.begin(), cands.end(), lan), cands.end());
+		if (const std::string h = room ? room->lan_hint() : std::string(); !h.empty()) cands.push_back(h);   // (readable on this network only)
 	}
 	return "{\"game\":" + vfnet::json::quote(identity.game) + ",\"version\":" + vfnet::json::quote(identity.build) + ",\"content\":" +
 	       vfnet::json::quote(hex64(identity.content)) + ",\"name\":" + vfnet::json::quote(identity.name) + ",\"cands\":" + vfnet::json::list(cands) +
