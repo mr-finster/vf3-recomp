@@ -845,7 +845,7 @@ struct settings
 			int a = 0, b = 0, c = 0, d = 0, e = 1, f = 0;
 			const int got = sscanf(it->second.c_str(), "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &f);   // (a sixth, change: the winner may change character)
 			if (got >= 5) {
-				online.rule_side = a != 0; online.rule_dural = b != 0; online.rule_custom = c != 0; online.rule_max = std::clamp(d, 0, 32); online.rule_stage = e != 0;
+				online.rule_side = false; (void)a; online.rule_dural = b != 0; online.rule_custom = c != 0; online.rule_max = std::clamp(d, 0, 32); online.rule_stage = e != 0;
 				online.rule_change = got >= 6 && f != 0;
 			}
 		}

@@ -82,6 +82,7 @@ public:
 	bool row_box(int i, box &out);                         // (tests: row i's element as drawn: false not there or not drawn)
 	std::string class_text(const std::string &classes);    // (tests: the words in the first element with all these classes, space apart)
 	size_t row_count() const { return m_stack.empty() ? 0 : m_stack.back().items.size(); }   // (tests: the page's rows, and a row's value)
+	std::string row_label(size_t i) const { return i < row_count() ? m_stack.back().items[i].label : std::string(); }   // (tests: row i's label)
 	std::string row_value(size_t i) const { return i < row_count() && m_stack.back().items[i].value ? m_stack.back().items[i].value() : std::string(); }
 	void set_fps(const std::string &text);      // the small FPS at the top right; empty hides it
 	// Practice: player p's inputs (practice::InputLog's RML, at that side) and the damage under their name (a hit on

@@ -459,7 +459,7 @@ bool Online::try_again(const OnlineSettings &s, tr::line &error)
 	case Try::room2_create: {   // (a Rooms 2 room's again: made, or entered by the same code; the rules the room was
 		// asked with, the create form's, not the ones saved)
 		OnlineSettings w = s;
-		w.rule_side = started_with.rule_side;
+		w.rule_side = false;   // (Winner may change side: no longer offered (the owner, 2 Dec; VF4 too): a room is always made and set with it Off; one an older build made with it On still plays it as the lobby says, rule_side)
 		w.rule_change = started_with.rule_change;
 		w.rule_dural = started_with.rule_dural;
 		w.rule_custom = started_with.rule_custom;
@@ -3493,7 +3493,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	struct rules_now { bool change = false, side = false, dural = false, stage = true, custom = false; int max = 0; std::vector<bool> extra; };
 	auto r = std::make_shared<rules_now>();
 	// (the rules the player last made a room with, kept with their settings: the owner, 28 Nov (none kept before))
-	r->change = s.rule_change; r->side = s.rule_side; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max; r->custom = s.rule_custom;
+	r->change = s.rule_change; r->side = false; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max; r->custom = s.rule_custom;
 	r->extra.assign(size_t(std::max(0, test_create_extra)), false);
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
 	const int name = 0, listed = listing ? 1 : -1;
@@ -3503,7 +3503,6 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		p.items.push_back({ tr::LISTED_IN_ROOMS, tr::CREATE_ROOM_NOTE, [&s, onoff] { return onoff(s.room_who != 0); }, [&s, changed](int) { s.room_who = s.room_who ? 0 : 2; changed(); } });
 	// the rules, in Room settings' order: Left / Right, Enter, the pad's A or a click its next value (the "<" back)
 	const int first_rule = int(p.items.size());
-	p.items.push_back({ tr::ROOM2_RULE_SIDE, tr::ROOM2_RULE_SIDE_HELP, [r, onoff] { return onoff(r->side); }, [r](int) { r->side = !r->side; } });
 	p.items.push_back({ tr::ROOM2_RULE_DURAL, tr::ROOM2_RULE_DURAL_HELP, [r, onoff] { return onoff(r->dural); }, [r](int) { r->dural = !r->dural; } });
 	p.items.push_back({ tr::ROOM2_RULE_MAX, tr::ROOM2_RULE_MAX_HELP, [r] { return r->max ? std::to_string(r->max) : std::string(tr::ROOM2_NO_LIMIT); },
 		[r](int d) { r->max = room2_next_max(r->max, d); } });
@@ -3517,7 +3516,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		if (s.room_name.empty()) s.room_name = room_name_of(s);
 		// (the form's rules kept as this player's, the next room's to start with: its name and Listed are already)
 		s.rule_change = r->change;
-		s.rule_side = r->side; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max; s.rule_custom = r->custom;
+		s.rule_side = false; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max; s.rule_custom = r->custom;
 		changed();
 		OnlineSettings with = s;
 		tr::line err;
@@ -3605,11 +3604,10 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		f(r);
 		OnlineSettings with = s;   // (the room's, never kept as this player's: Create room starts at the defaults)
 		with.rule_change = r.change;
-		with.rule_side = r.side; with.rule_dural = r.dural; with.rule_stage = r.stage; with.rule_max = r.max; with.rule_custom = r.custom;
+		with.rule_side = false; with.rule_dural = r.dural; with.rule_stage = r.stage; with.rule_max = r.max; with.rule_custom = r.custom;
 		o.room2_rules(with);
 	};
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
-	p.items.push_back({ tr::ROOM2_RULE_SIDE, tr::ROOM2_RULE_SIDE_HELP, [now, onoff] { return onoff(now().side); }, [rules](int) { rules([](ruled &r) { r.side = !r.side; }); } });
 	p.items.push_back({ tr::ROOM2_RULE_DURAL, tr::ROOM2_RULE_DURAL_HELP, [now, onoff] { return onoff(now().dural); }, [rules](int) { rules([](ruled &r) { r.dural = !r.dural; }); } });
 	p.items.push_back({ tr::ROOM2_RULE_MAX, tr::ROOM2_RULE_MAX_HELP, [now] { const int n = now().max; return n ? std::to_string(n) : std::string(tr::ROOM2_NO_LIMIT); },
 		[rules](int d) {   // (no limit, 2 to 16, then no limit again)

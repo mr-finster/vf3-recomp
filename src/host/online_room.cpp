@@ -173,7 +173,7 @@ bool Online::room2_begin(const OnlineSettings &s, const std::string &code_in, bo
 	if (create) {   // (the rules it's made with, as the room's till the lobby's word: Room settings shows them, never this player's saved ones)
 		r2->has_rules = true;
 		r2->rule_change = s.rule_change;
-		r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_custom = s.rule_custom;
+		r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_custom = s.rule_custom;
 	}
 	r2->step = 0;
 	code = code_in;
@@ -600,7 +600,7 @@ void Online::room2_poll()
 			if (m.creating) {
 				extra += std::string(",\"listed\":") + (w.room_who >= 1 ? "true" : "false") + (w.room_name.empty() ? "" : ",\"room\":" + quote(w.room_name));
 				if (!release.empty()) extra += ",\"build\":" + quote(release);   // (an older build given this room's code is told "The host has <it>")
-				extra += std::string(",\"rules\":{\"side\":") + (w.rule_side ? "true" : "false") + ",\"dural\":" + (w.rule_dural ? "true" : "false") +
+				extra += std::string(",\"rules\":{\"side\":") + "false" + ",\"dural\":" + (w.rule_dural ? "true" : "false") +
 				         ",\"custom\":false,\"max\":" + std::to_string(w.rule_max) + ",\"stage\":" + (w.rule_stage ? "true" : "false") +
 				         ",\"random\":" + (w.rule_custom ? "true" : "false") + ",\"change\":" + (w.rule_change ? "true" : "false") + "}";
 			} else {
@@ -1500,14 +1500,14 @@ void Online::room2_rules(const OnlineSettings &s)
 		notices.push_back({ Notice::left_room, tr::line(tr::ROOM2_RULES_OWNER_ONLY) });
 		return;
 	}
-	const std::string body = "{\"code\":" + quote(r2->code) + ",\"owner_key\":" + quote(r2->owner_key) + ",\"rules\":{\"side\":" + (s.rule_side ? "true" : "false") +
+	const std::string body = "{\"code\":" + quote(r2->code) + ",\"owner_key\":" + quote(r2->owner_key) + ",\"rules\":{\"side\":" + "false" +   // (Winner may change side: no longer offered (the owner, 2 Dec; VF4 too): a room is always made and set with it Off, never sent On; one an older build made with it On still plays it as the lobby says, rule_side)
 	                         ",\"dural\":" + (s.rule_dural ? "true" : "false") + ",\"custom\":false,\"max\":" + std::to_string(s.rule_max) +
 	                         ",\"stage\":" + (s.rule_stage ? "true" : "false") + ",\"random\":" + (s.rule_custom ? "true" : "false") +
 	                         ",\"change\":" + (s.rule_change ? "true" : "false") + "}}";   // (Random and custom fighters on the lobby's "random" key, as VF1's and VF2's; "custom" unused)
 	room2_owner_send("rules", body);
 	r2->has_rules = true;   // (as asked, till the lobby's state says)
 	r2->rule_change = s.rule_change;
-	r2->rule_side = s.rule_side; r2->rule_dural = s.rule_dural; r2->rule_custom = s.rule_custom; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max;
+	r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_custom = s.rule_custom; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max;
 	r2->version++;
 	log("Rooms 2: the room's rules: the winner may change side " + std::string(s.rule_side ? "yes" : "no") + ", character " + (s.rule_change ? "yes" : "no") + ", random and custom fighters " + (s.rule_custom ? "yes" : "no") + ", Dural " + (s.rule_dural ? "yes" : "no") + ", players at most " + (s.rule_max ? std::to_string(s.rule_max) : std::string("no limit")) + ", the challenger's stage select " + (s.rule_stage ? "yes" : "no"));
 }
