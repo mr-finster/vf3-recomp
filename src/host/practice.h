@@ -17,6 +17,7 @@ namespace practice {
 
 // The players' inputs, as the game's own byte has them (a fighter's record + 0x1800, below; pressed = 1)
 constexpr uint8_t P = 0x01, K = 0x02, G = 0x04, E = 0x08, DOWN = 0x10, UP = 0x20, RIGHT = 0x40, LEFT = 0x80;
+inline uint8_t mirror(uint8_t v) { return uint8_t((v & ~(RIGHT | LEFT)) | ((v & RIGHT) ? LEFT : 0) | ((v & LEFT) ? RIGHT : 0)); }   // (left and right swapped)
 
 // The dummy's fighter (Practice's setting 0-11): the select's twelve, row by row as it shows them (its row 0-1 and
 // column 0-5; Dural, the Cheats' seventh column, left out: she's no fighter of the arcade's select)
@@ -115,10 +116,12 @@ struct DummyInput {
 				hold = 20 + int((rng >> 8) % 60);
 			}
 			return uint8_t(G | (low ? DOWN : 0));
-		case PLAYBACK:
+		case PLAYBACK: {   // (kept as if facing left: turned round when it faces right, so forward stays forward after a switch of sides)
 			if (rec.empty()) return 0;
 			if (at >= rec.size()) at = 0;
-			return rec[at++];
+			const uint8_t r = rec[at++];
+			return v.facing_right ? mirror(r) : r;
+		}
 		default: return 0;
 		}
 	}

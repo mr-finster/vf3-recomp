@@ -4986,7 +4986,7 @@ int main(int argc, char **argv)
 			// the dummy: player 2's own controls left out
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)
-				prac.dummy.rec.push_back(mine);
+				prac.dummy.rec.push_back(ram.facing_right(1) ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
 				set_bits(1, mine); set_bits(0, 0);
 				if (prac.dummy.rec.size() >= RECORD_MAX) prac.recording = false;
 			} else {
