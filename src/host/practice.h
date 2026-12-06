@@ -1,0 +1,313 @@
+// Practice mode (Main menu > Practice): a versus against a dummy that never ends (both energies kept full, the clock
+// held, the rounds won kept at none, a ring out back to the round's start), with each hit's damage and both players'
+// inputs on screen. The game's own pieces do the fight (the select, its stages); this is what practice adds: the
+// dummy's inputs, the damage read off the energies before they're refilled, the inputs' history, and where the game
+// keeps what it needs (Revision D's work RAM, below). No board's run here: the host feeds it each frame. As VF2
+// Recomp's Practice, but for VF3's own program and its fourth button, Escape.
+#pragma once
+#include "../machine/model3.h"
+#include <cstdio>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <string>
+#include <vector>
+
+namespace practice {
+
+// The players' inputs, as the game's own byte has them (a fighter's record + 0x1800, below; pressed = 1)
+constexpr uint8_t P = 0x01, K = 0x02, G = 0x04, E = 0x08, DOWN = 0x10, UP = 0x20, RIGHT = 0x40, LEFT = 0x80;
+
+// The dummy's fighter (Practice's setting 0-11): the select's twelve, row by row as it shows them (its row 0-1 and
+// column 0-5; Dural, the Cheats' seventh column, left out: she's no fighter of the arcade's select)
+constexpr int N_FIGHTERS = 12;
+constexpr const char *FIGHTER_NAME[N_FIGHTERS] = { "Akira", "Pai", "Lau", "Wolf", "Jeffry", "Kage", "Sarah", "Jacky", "Shun", "Lion", "Aoi", "Taka" };
+inline int fighter_row(int f) { return f / 6; }
+inline int fighter_col(int f) { return f % 6; }
+
+// The stage (Practice's setting 0-13): 0 the game's own, else the stage screen's 13 in its order (its table, Revision
+// D 0x70418: 6 in the top row, 7 below), as the stage's number in the game's RAM (STAGE below)
+constexpr int N_STAGES = 13;
+constexpr uint8_t STAGE_ID[N_STAGES] = { 14, 9, 12, 4, 1, 5, 2, 7, 11, 8, 6, 15, 13 };
+
+// The dummy: what player 2 does. Guard is VF's own button: standing it guards highs and mids, crouching (Down) lows
+enum Dummy { STAND, CROUCH, GUARD, GUARD_CROUCH, GUARD_RANDOM, CPU_UNUSED, COUNTER, PLAYBACK, N_DUMMY };   // (COUNTER: guards, then counters; PLAYBACK: a recording, on a loop; 5 kept free: VF2's CPU, not offered)
+
+// COUNTER's moves (Practice's Counter): the buttons, and a direction as the dummy faces (f toward the other fighter)
+enum Dir { NONE, FWD, BACK, DOWN_, DOWN_FWD, DOWN_BACK, UP_, UP_FWD, UP_BACK, N_DIRS };
+struct CounterMove { std::string name; Dir dir; uint8_t buttons; };
+constexpr int N_BUTTON_SETS = 7;
+constexpr uint8_t BUTTON_SET[N_BUTTON_SETS] = { P, K, P | K, P | G, K | G, P | K | G, E };   // (E: Escape, VF3's dodge)
+inline std::string button_name(uint8_t b)
+{
+	std::string s;
+	if (b & P) s += "P";
+	if (b & K) s += s.empty() ? "K" : "+K";
+	if (b & G) s += s.empty() ? "G" : "+G";
+	if (b & E) s += s.empty() ? "E" : "+E";
+	return s;
+}
+// every direction with every button set: 63, the direction's 7 together (none, f, b, d, df, db, u, uf, ub)
+inline const std::vector<CounterMove> &counters()
+{
+	static const std::vector<CounterMove> list = [] {
+		static const char *const DIR_NAME[N_DIRS] = { "", "f+", "b+", "d+", "df+", "db+", "u+", "uf+", "ub+" };
+		std::vector<CounterMove> v;
+		for (int d = 0; d < N_DIRS; d++)
+			for (uint8_t b : BUTTON_SET) v.push_back({ std::string(DIR_NAME[d]) + button_name(b), Dir(d), b });
+		return v;
+	}();
+	return list;
+}
+inline int n_counters() { return int(counters().size()); }
+constexpr int COUNTER_DEFAULT = int(DOWN_) * N_BUTTON_SETS;   // (d+P)
+constexpr size_t RECORD_MAX = 575;   // (a recording's frames: 10 s at the Model 3's 57.5 Hz)
+
+// What the dummy needs from the game each frame (Ram::dummy_view)
+struct View {
+	int phase = 0;        // its record's +0x72: 0 free, 1 a move of its own, 2 and 3 reeling (a hit's or a guard's), 4 down, 5 and 6 getting up
+	int impact = 0;       // its record's +0x44 on the frame a strike lands: 15 guarded, 14 a hit, 10 knocked away, 11 hit while down; 0 none
+	bool hurt = false;    // it lost energy this frame
+	bool facing_right = false;
+};
+
+struct DummyInput {
+	int kind = GUARD;
+	uint32_t rng = 0x9e3779b9u;
+	bool low = false;           // (GUARD_RANDOM: crouching now)
+	std::vector<uint8_t> rec;   // (PLAYBACK: the inputs recorded, a frame each; none: it stands)
+	size_t at = 0;
+	int hold = 0;               // (GUARD_RANDOM: frames left before it may switch)
+	int counter = COUNTER_DEFAULT;   // (COUNTER: its move, counters()')
+	bool guarded = false, hit = false;
+	int rest = 0;               // (COUNTER: frames left with nothing held after its move)
+	int fire = 0;               // (COUNTER: frames left of the move held)
+	// The dummy's input for the next frame (pressed = 1). COUNTER's from the game (View): a strike guarded (its impact
+	// 15) and then free (phase 0) again, the move at once; a hit meanwhile, guard on
+	uint8_t next(const View &v = View())
+	{
+		switch (kind) {
+		case COUNTER: {
+			if (fire == 0 && guarded && v.phase == 0 && v.impact == 0) {   // (free again: after a guard, the counter at once, the first frame it can; after a hit, guard on)
+				if (!hit) fire = 4;
+				guarded = hit = false;
+			}
+			if (rest > 0) { rest--; return 0; }   // (after the move: no guard till it's over, else G cancels it)
+			if (fire > 0) {   // (the move, held a few frames: the first frame it's free)
+				if (--fire == 0) rest = 40;
+				const CounterMove &c = counters()[size_t(counter) % counters().size()];
+				const uint8_t f = v.facing_right ? RIGHT : LEFT, b = v.facing_right ? LEFT : RIGHT;
+				const uint8_t vert = c.dir == DOWN_ || c.dir == DOWN_FWD || c.dir == DOWN_BACK ? DOWN : c.dir == UP_ || c.dir == UP_FWD || c.dir == UP_BACK ? UP : 0;
+				const uint8_t h = c.dir == FWD || c.dir == DOWN_FWD || c.dir == UP_FWD ? f : c.dir == BACK || c.dir == DOWN_BACK || c.dir == UP_BACK ? b : 0;
+				return uint8_t(c.buttons | vert | h);
+			}
+			if (v.impact == 15) guarded = true;
+			if (v.hurt) { hit = true; guarded = true; }   // (hit: once it's free again, guard on, no counter)
+			return G;
+		}
+		case CROUCH: return DOWN;
+		case GUARD: return G;
+		case GUARD_CROUCH: return uint8_t(DOWN | G);
+		case GUARD_RANDOM:
+			if (--hold <= 0) {   // (a new stance every 0.3 to 1.3 s, either at random)
+				rng = rng * 1664525u + 1013904223u;
+				low = (rng >> 16) & 1;
+				hold = 20 + int((rng >> 8) % 60);
+			}
+			return uint8_t(G | (low ? DOWN : 0));
+		case PLAYBACK:
+			if (rec.empty()) return 0;
+			if (at >= rec.size()) at = 0;
+			return rec[at++];
+		default: return 0;
+		}
+	}
+	void calm() { guarded = hit = false; fire = rest = 0; }
+};
+
+// Each hit's damage and a combo's total, read off a fighter's energy each frame before it's refilled. Hits on one
+// fighter less than COMBO_GAP frames apart, or before it's been free again (launched, juggled, down), are one combo
+struct Damage {
+	static constexpr int COMBO_GAP = 24, COMBO_MAX_GAP = 115, SHOW = 144;   // (frames at 57.5 Hz: 0.4 s between a combo's hits; 2 s at most while not free; shown 2.5 s after the last)
+	int last = -1;              // (the energy last frame; -1 not known yet)
+	int hit = 0, hits = 0, total = 0, all = 0, best = 0;
+	uint64_t at = 0;            // (the frame of the last hit)
+	bool any = false;
+	int free_for = 0;           // (frames the fighter's been free (its phase 0) since the last hit)
+	// a frame's energy: a fall is a hit. phase: the fighter's (View::phase; -1 not known)
+	void frame(int energy, uint64_t now, int phase = -1)
+	{
+		if (phase == 0) free_for++;
+		if (last >= 0 && energy < last) {
+			const int d = last - energy;
+			const bool on = now - at <= uint64_t(COMBO_GAP) || (phase >= 0 && free_for < 3 && now - at <= uint64_t(COMBO_MAX_GAP));
+			free_for = 0;
+			if (any && on) { hits++; total += d; }
+			else { hits = 1; total = d; }
+			hit = d; at = now; any = true; all += d;
+			if (total > best) best = total;
+		}
+		last = energy;
+	}
+	void refilled(int energy) { last = energy; }   // (put back full: not a hit)
+	void reset() { *this = Damage(); }
+	bool shown(uint64_t now) const { return any && now - at <= uint64_t(SHOW); }
+	std::string text() const
+	{
+		if (!any) return "";
+		if (hits > 1) return std::to_string(hits) + " hits " + std::to_string(total);
+		return std::to_string(hit);
+	}
+	// The overlay's rows, the number first: the last combo's damage, its hits under it (over 1). Labels: the menu
+	// language's "Damage" and "Hit Combo" (escaped)
+	std::string rml(const std::string &l_damage, const std::string &l_combo) const
+	{
+		std::string out;
+		auto row = [&](int n, const std::string &label) { out += "<div class=\"dr\"><span class=\"dv\">" + std::to_string(n) + "</span><span class=\"dl\">" + label + "</span></div>"; };
+		row(total, l_damage);
+		if (hits > 1) row(hits, l_combo);
+		return out;
+	}
+};
+
+// A player's inputs as lines: one a change, its frames held counted on it, the newest first
+struct InputLog {
+	static constexpr size_t LINES = 13;
+	struct line { uint8_t bits; int frames; };
+	std::deque<line> lines;
+	void frame(uint8_t bits)
+	{
+		bits &= uint8_t(P | K | G | E | DOWN | UP | RIGHT | LEFT);
+		if (!lines.empty() && lines.front().bits == bits) { if (lines.front().frames < 999) lines.front().frames++; return; }
+		// (buttons pressed together by hand land a frame or two apart: P then P+K within 2 frames is one P+K line, as
+		// fighting games' input displays show it; the direction the same, only buttons added)
+		constexpr uint8_t BTN = P | K | G | E;
+		if (!lines.empty() && lines.front().frames <= 2 && (bits & ~BTN) == (lines.front().bits & ~BTN) &&
+		    (bits & BTN) != (lines.front().bits & BTN) && (bits & lines.front().bits & BTN) == (lines.front().bits & BTN) && (lines.front().bits & BTN)) {
+			lines.front().bits = bits; lines.front().frames++; return;
+		}
+		lines.push_front({ bits, 1 });
+		while (lines.size() > LINES) lines.pop_back();
+	}
+	void reset() { lines.clear(); }
+	// a line's direction as an arrow ("" neutral)
+	static std::string arrow(uint8_t b)
+	{
+		const bool u = b & UP, d = b & DOWN, l = b & LEFT, r = b & RIGHT;
+		if (u && l) return "\xe2\x86\x96";   // ↖
+		if (u && r) return "\xe2\x86\x97";   // ↗
+		if (d && l) return "\xe2\x86\x99";   // ↙
+		if (d && r) return "\xe2\x86\x98";   // ↘
+		if (u) return "\xe2\x86\x91";
+		if (d) return "\xe2\x86\x93";
+		if (l) return "\xe2\x86\x90";
+		if (r) return "\xe2\x86\x92";
+		return "";
+	}
+	// the lines as RML, each: its frames, the direction's arrow (neutral: none), the buttons pressed as badges
+	std::string rml() const
+	{
+		std::string out;
+		bool any = false;
+		for (const line &l : lines) any |= l.bits != 0;
+		if (!any) return out;   // (nothing pressed in it: no lone count of frames)
+		for (const line &l : lines) {
+			out += "<div class=\"l\"><span class=\"n\">" + std::to_string(l.frames) + "</span><span class=\"a\">" + arrow(l.bits) + "</span><span class=\"pad\">";
+			// (the pressed buttons only, as VF's own badges: P blue, K red, G green, E yellow)
+			if (l.bits & P) out += "<span class=\"sp\"></span><span class=\"d p\">P</span>";
+			if (l.bits & K) out += "<span class=\"sp\"></span><span class=\"d k\">K</span>";
+			if (l.bits & G) out += "<span class=\"sp\"></span><span class=\"d g\">G</span>";
+			if (l.bits & E) out += "<span class=\"sp\"></span><span class=\"d e\">E</span>";
+			out += "</span></div>";
+		}
+		return out;
+	}
+};
+
+// Where Revision D keeps what practice reads and writes (work RAM, the game's addresses; found by RAM diffs, pokes and
+// the program's own code, tools/vf3run and a probe of states saved in a fight). The board's RAM is the PowerPC's
+// big-endian words in the host's order: a byte at address a is ram[a ^ 3].
+//   0x102008  the game's mode (the profile's): 5 the select, 6 and 7 the VS screen and the fight
+//   0x102010  the screen within it: 18 the character select, 22 the VS screen, 25-28 a round's way in, 105 then 106
+//             fighting, 29-34 a round over (the KO or ring out, the replay), back to 25 for the next round
+//   0x102108, 0x10210C  each fighter's record (player 1's 0x108780, player 2's 0x10A780), the fight's code's r14:
+//             +0x00 a word, its 0x40000000 the fighter facing left (the code's own test, 0x109F8, of which way is
+//                   forward: Left then, else Right)
+//             +0x44 a byte set the frame a strike lands on it: 15 guarded, 14 a hit, 10 knocked away, 11 hit down
+//             +0x56 its energy, a halfword (201 full at the arcade's 200)
+//             +0x58 a word of its state; +0x1684 its move's flags (0x00800000 a strike); +0x16A2 the move's damage
+//             +0x72 a byte, its phase (View::phase)
+//             +0x1800 its input byte (P K G E, then Down Up Right Left)
+//   A counter hit (0x13DE8-0x14084): the one hit's state word with 0x40000000 and move flags with 0x00800000 (a
+//   strike of its own starting), its damage plus half that strike's damage, at most 1.5 times
+//   0x106014  the round's clock, a word in frames (30 s: 1725)
+//   0x10601A, 0x10601B  each player's rounds won (the profile's)
+//   0x10607C  the stage (its number; written at the select or the VS screen, the fight's on it)
+//   0x108044, 0x108045  player 1's row and column at the character select (the profile's), player 2's 0x80 on
+//   0x10009F  who's pressed Start into the game: 0x10 player 1, 0x20 player 2 (vf3_netplay.h's joined)
+struct Ram {
+	static constexpr uint32_t MODE = 0x102008, SCREEN = 0x102010, RECORDS = 0x102108, CLOCK = 0x106014, ROUNDS = 0x10601A,
+	                          STAGE = 0x10607C, SELECT_ROW = 0x108044, SELECT_COL = 0x108045, JOINED = 0x10009F;
+	static constexpr int FIGHTING = 106;
+	m3::Model3 &b;
+	uint8_t u8(uint32_t a) const { return a < b.ram.size() ? b.ram[a ^ 3] : 0; }
+	void set8(uint32_t a, uint8_t v) { if (a < b.ram.size()) b.ram[a ^ 3] = v; }
+	uint32_t u32(uint32_t a) const { uint32_t v = 0; if (a + 4 <= b.ram.size()) memcpy(&v, &b.ram[a & ~3u], 4); return v; }
+	void set32(uint32_t a, uint32_t v) { if (a + 4 <= b.ram.size()) memcpy(&b.ram[a & ~3u], &v, 4); }
+	int s16(uint32_t a) const { return int16_t(uint16_t(u8(a) << 8 | u8(a + 1))); }
+	void set16(uint32_t a, int v) { set8(a, uint8_t(uint16_t(v) >> 8)); set8(a + 1, uint8_t(v)); }
+	int mode() const { return u8(MODE); }
+	int screen() const { return u8(SCREEN); }
+	bool fighting() const { return mode() == 7 && screen() == FIGHTING; }
+	// fighter p's record, 0 if it isn't where a fight keeps them
+	uint32_t record(int p) const
+	{
+		const uint32_t r = u32(RECORDS + 4 * uint32_t(p));
+		return r >= 0x100000 && r + 0x1900 <= b.ram.size() ? r : 0;
+	}
+	bool energy(int p, int &e) const { const uint32_t r = record(p); if (!r) return false; e = s16(r + 0x56); return e >= -64 && e <= 1000; }
+	void set_energy(int p, int e) { if (const uint32_t r = record(p)) set16(r + 0x56, e); }
+	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + 0x72) : -1; }
+	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + 0x44) : 0; }
+	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r) & 0x40); }
+	bool striking(int p) const { const uint32_t r = record(p); return r && (u8(r + 0x1685) & 0x80); }   // (its move's flags: a strike)
+	// player p's place at the character select (row 0-1, column 0-6), false when not at it
+	bool select_cursor(int p, int &row, int &col) const
+	{
+		if (mode() != 5 || screen() != 18) return false;
+		const uint32_t o = p ? 0x80u : 0u;
+		row = u8(SELECT_ROW + o) & 1; col = u8(SELECT_COL + o);
+		return col <= 6;
+	}
+	bool joined(int p) const { return (u8(JOINED) >> (4 + p)) & 1; }
+};
+
+// Counter hit: the dummy's record made a strike's starting (its state word's 0x40000000, its move's flags' 0x00800000,
+// the move's damage the most) while player 1's strike is out and the dummy's free, put back as it was after
+struct CounterHit {
+	bool set = false;
+	uint8_t was[3] = {};
+	void frame(Ram &ram, bool on)
+	{
+		const uint32_t r = ram.record(1);
+		const bool want = on && r && ram.striking(0) && ram.phase(1) == 0;
+		if (want && !set) {
+			was[0] = ram.u8(r + 0x58); was[1] = ram.u8(r + 0x1685); was[2] = ram.u8(r + 0x16A2);
+			set = true;
+		}
+		if (want) {
+			ram.set8(r + 0x58, uint8_t(ram.u8(r + 0x58) | 0x40));
+			ram.set8(r + 0x1685, uint8_t(ram.u8(r + 0x1685) | 0x80));
+			ram.set8(r + 0x16A2, 0xFF);
+		} else if (set) {   // (taken off again, unless the dummy's started a move of its own meanwhile)
+			if (r && ram.phase(1) == 0) {
+				ram.set8(r + 0x58, uint8_t((ram.u8(r + 0x58) & ~0x40) | (was[0] & 0x40)));
+				ram.set8(r + 0x1685, uint8_t((ram.u8(r + 0x1685) & ~0x80) | (was[1] & 0x80)));
+				ram.set8(r + 0x16A2, was[2]);
+			}
+			set = false;
+		}
+	}
+};
+
+} // namespace practice
