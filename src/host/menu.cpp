@@ -139,6 +139,20 @@ void game_menu::set_fps(const std::string &text)
 	if (Rml::Element *e = m->overlay->GetElementById("fps")) e->SetInnerRML(escape(text));
 }
 
+void game_menu::set_practice(int p, const std::string &inputs, const std::string &damage)
+{
+	if (!m->overlay || p < 0 || p > 1) return;
+	static const char *const IN[2] = { "pin0", "pin1" }, *const DMG[2] = { "pdmg0", "pdmg1" };
+	if (inputs != m_pin[p]) {
+		m_pin[p] = inputs;
+		if (Rml::Element *e = m->overlay->GetElementById(IN[p])) e->SetInnerRML(inputs);   // (practice.h's own RML)
+	}
+	if (damage != m_pdmg[p]) {
+		m_pdmg[p] = damage;
+		if (Rml::Element *e = m->overlay->GetElementById(DMG[p])) e->SetInnerRML(damage);   // (practice.h's own RML)
+	}
+}
+
 void game_menu::show_net(const std::string &rml, const char *cls)
 {
 	const std::string key = rml + "\n" + cls;
@@ -1210,7 +1224,7 @@ void game_menu::render(bool fps)
 	if (m_toast_wait > 0 && (!m_open || page_owns_note()) && !held) { m_toast_until = SDL_GetTicks() + uint64_t(m_toast_wait * 1000); m_toast_wait = 0; }
 	if (m_toast_until && SDL_GetTicks() >= m_toast_until) toast("");
 	place_note();
-	if (!m_open && (m_fps.empty() || !fps) && m_net.empty() && !m_toast_until && m_notice == "\n\n" && !m_vs_until && m_banner == "\n\n") return;   // (nothing over the game)
+	if (!m_open && (m_fps.empty() || !fps) && m_pin[0].empty() && m_pin[1].empty() && m_pdmg[0].empty() && m_pdmg[1].empty() && m_net.empty() && !m_toast_until && m_notice == "\n\n" && !m_vs_until && m_banner == "\n\n") return;   // (nothing over the game)
 	if (Rml::Element *e = m->overlay ? m->overlay->GetElementById("fps") : nullptr)
 		e->SetProperty("visibility", fps && !m_open && !m_fps.empty() ? "visible" : "hidden");
 	// the menu is laid out in window pixels, not the game's letterboxed picture
@@ -1222,6 +1236,12 @@ void game_menu::render(bool fps)
 	SDL_GetCurrentRenderOutputSize(m->ren, &w, &h);
 	m->ctx->SetDimensions(Rml::Vector2i(w, h));
 	m->ctx->SetDensityIndependentPixelRatio(dp_of(w, h));
+	if (Rml::Element *e = m->overlay && (!m_pin[0].empty() || !m_pin[1].empty() || !m_pdmg[0].empty() || !m_pdmg[1].empty()) ? m->overlay->GetElementById("prac") : nullptr) {
+		// (Practice's: the game's 4:3 picture in the middle of the window, its numbers kept by the fighters on a wide one)
+		const int pw = std::min(w, h * 4 / 3);
+		e->SetProperty("left", std::to_string((w - pw) / 2) + "px");
+		e->SetProperty("width", std::to_string(pw) + "px");
+	}
 	if (m_open && !m_stack.empty() && m_stack.back().by_height && on_screen() && std::lround(height_dp()) != m_built_h) build();   // (a taller or shorter window: its page for it)
 	m->ctx->Update();
 	// (the versus screen under the menu, never over it: an open page (a room's, the lobby's) hides it, names and all, the

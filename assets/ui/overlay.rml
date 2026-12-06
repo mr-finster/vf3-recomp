@@ -8,6 +8,31 @@
 		   connection interrupted) */
 		body { width: 100%; height: 100%; font-family: "Barlow Condensed"; pointer-events: none; }
 		div { display: block; }
+		/* Practice (Main menu > Practice), in the game's own 4:3 picture whatever the window's shape (#prac: placed and
+		   sized by game_menu::render): each player's inputs down their side (newest at the top: the frames held, the
+		   arrow, the pressed buttons as VF's badges P blue, K red, G green, E yellow), and under each name the damage
+		   of the last hit or combo on that fighter */
+		#prac { position: absolute; top: 0; height: 100%; }
+		#pin0, #pin1 { position: absolute; top: 16%; margin-top: 76dp; width: 108dp; font-size: 16dp; font-weight: 700; color: #ffffff; }
+		#pin0 { left: 2.4%; }   /* (the 1P bar's left edge; 2P's right) */
+		#pin1 { right: 3.2%; }
+		#prac .l { height: 22dp; line-height: 22dp; margin-bottom: 1dp; padding: 0 4dp; background-color: #00000066; text-align: right; white-space: nowrap; }   /* (the frames at the left, the move right justified) */
+		#prac .n { float: left; text-align: left; color: #ffd23f; }
+		#prac .a { display: inline-block; vertical-align: middle; width: 18dp; text-align: center; font-family: "JetBrains Mono"; font-size: 16dp; }   /* (Barlow has no arrows) */
+		#prac .pad { display: inline-block; white-space: nowrap; vertical-align: middle; }
+		#prac .sp { display: inline-block; width: 2dp; }
+		#prac .d { display: inline-block; vertical-align: middle; position: relative; top: -3dp; width: 17dp; height: 17dp; border-radius: 9dp; text-align: center; font-size: 12dp; line-height: 17dp; color: #ffffff; }   /* (no margin: a margin pushed it past its box, which cut its right side off) */
+		#prac .d.p { background-color: #2f7bff; }
+		#prac .d.k { background-color: #e8443a; }
+		#prac .d.g { background-color: #2fb35a; }
+		#prac .d.e { background-color: #e0a800; }
+		/* the damage: rows as the input list's, under each fighter's name */
+		#pdmg0, #pdmg1 { position: absolute; top: 16%; width: 168dp; font-family: "Barlow Condensed"; font-size: 16dp; font-weight: 700; color: #ffffff; }
+		#pdmg0 { left: 2.4%; }
+		#pdmg1 { right: 3.2%; }
+		#prac .dr { height: 22dp; line-height: 22dp; margin-bottom: 1dp; padding: 0 5dp; background-color: #00000066; white-space: nowrap; }
+		#prac .dv { display: inline-block; min-width: 30dp; color: #ffd23f; }
+		#prac .dl { }
 		#fps {
 			position: absolute;
 			right: 18dp;
@@ -194,5 +219,5 @@
 		#vs .sub { margin-top: 10dp; font-size: 26dp; font-weight: 500; color: #d8ddf5; }
 	</style>
 </head>
-<body><div id="vs"></div><div id="banner"></div><div id="notice"></div><div id="fps"></div><div id="net"></div><div id="toast"></div></body>
+<body><div id="vs"></div><div id="banner"></div><div id="notice"></div><div id="fps"></div><div id="prac"><div id="pin0"></div><div id="pin1"></div><div id="pdmg0"></div><div id="pdmg1"></div></div><div id="net"></div><div id="toast"></div></body>
 </rml>
