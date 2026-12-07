@@ -4614,9 +4614,9 @@ int main(int argc, char **argv)
 			[&] { return std::string(DUMMY[cfg.practice_dummy]); },
 			[&](int d) {
 				const bool had_row = cfg.practice_dummy == practice::COUNTER;
-				// (CPU not offered, as VF2's; Playback only once something's been recorded)
+				// (CPU not offered, as VF2's; Playback always, as VF1's and VF2's: nothing recorded yet, the dummy stands)
 				do cfg.practice_dummy = wrap(cfg.practice_dummy + d, practice::N_DUMMY);
-				while (cfg.practice_dummy == practice::CPU_UNUSED || (cfg.practice_dummy == practice::PLAYBACK && prac.dummy.rec.empty()));
+				while (cfg.practice_dummy == practice::CPU_UNUSED);
 				cfg_dirty = true;
 				if (had_row != (cfg.practice_dummy == practice::COUNTER))   // (the Counter row comes or goes at once, Dummy still selected)
 					menu.replace(practice_page(), prac.phase == practice_state::OFF ? 1 : 0);
@@ -4662,7 +4662,7 @@ int main(int argc, char **argv)
 		if (cfg.practice_fighter == practice::DURAL && !cfg.dural) { prac_dural = true; reset_game(); }   // (her spot on the select)
 		prac.phase = practice_state::STARTING; prac.dummy.kind = cfg.practice_dummy;
 	}
-	auto online_row = [&] { return board.profile->settings.at ? 5 : 4; };   // (the main page's Online row: Arcade settings before it when known)
+	auto online_row = [&] { return (board.profile->settings.at ? 5 : 4) + (practice_allowed() ? 1 : 0); };   // (the main page's Online row: Arcade settings and Practice before it when there)
 	// a newer release out, to be said: the check on, nothing online going on (never in or around a match)
 	auto update_out = [&] {
 		return update_check::AVAILABLE && cfg.update_check && update_check::newer(cfg.update_tag, VF3_VERSION) && update_check::page_ok(cfg.update_url, "vf3-recomp") &&
@@ -4685,13 +4685,13 @@ int main(int argc, char **argv)
 		if (board.profile->settings.at)   // (where the program keeps them known)
 			p.items.push_back({ tr::M_ARCADE, tr::M_ARCADE_HELP, {}, {},
 								[&] { if (arcade_before.empty()) arcade_before = arcade_bytes(); menu.push(arcade_page()); } });
+		if (practice_allowed())   // (after Game and Arcade settings, before Online: VF1's and VF2's order; online_row counts it)
+			p.items.push_back({ tr::P_PRACTICE, tr::M_PRACTICE_HELP, {}, {}, [&] { menu.push(practice_page()); } });
 		if (board.profile->online)
 			p.items.push_back({ tr::P_ONLINE, tr::M_ONLINE_HELP, {}, {}, [&] { menu.push(online_page()); } });
 		else
 			p.items.push_back({ tr::P_ONLINE, tr::fill(tr::M_ONLINE_NOT_READY, { { "game", board.profile->name } }), {}, {}, {} });
 		p.items.push_back({ tr::P_CONTROLS, tr::M_CONTROLS_HELP, {}, {}, [&] { menu.push(controls_page()); } });
-		if (practice_allowed())   // (after Online and Controls: online_row's place kept)
-			p.items.push_back({ tr::P_PRACTICE, tr::M_PRACTICE_HELP, {}, {}, [&] { menu.push(practice_page()); } });
 		if (board.profile->dural)   // (issue #12; after Online and Controls, as VF1's and VF2's main page: online_row's place kept)
 			p.items.push_back({ tr::P_CHEATS, cfg.dural ? tr::M_CHEATS_ON_HELP : tr::M_CHEATS_HELP, {}, {}, [&] { menu.push(cheats_page()); } });
 		if (update_out()) {   // (Version X is out: Get it opens the release's page; selected the first time it's seen)
