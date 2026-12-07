@@ -19,17 +19,32 @@ namespace practice {
 constexpr uint8_t P = 0x01, K = 0x02, G = 0x04, E = 0x08, DOWN = 0x10, UP = 0x20, RIGHT = 0x40, LEFT = 0x80;
 inline uint8_t mirror(uint8_t v) { return uint8_t((v & ~(RIGHT | LEFT)) | ((v & RIGHT) ? LEFT : 0) | ((v & LEFT) ? RIGHT : 0)); }   // (left and right swapped)
 
-// The dummy's fighter (Practice's setting 0-11): the select's twelve, row by row as it shows them (its row 0-1 and
-// column 0-5; Dural, the Cheats' seventh column, left out: she's no fighter of the arcade's select)
-constexpr int N_FIGHTERS = 12;
-constexpr const char *FIGHTER_NAME[N_FIGHTERS] = { "Akira", "Pai", "Lau", "Wolf", "Jeffry", "Kage", "Sarah", "Jacky", "Shun", "Lion", "Aoi", "Taka" };
-inline int fighter_row(int f) { return f / 6; }
-inline int fighter_col(int f) { return f % 6; }
+// The dummy's fighter (Practice's setting 0-12): the select's twelve, row by row as it shows them (its row 0-1 and
+// column 0-5), then Dural (12), the select's 13th spot past Kage (row 0, column 6) that Cheats > Dural on the select
+// gives: Practice turns her spot on for itself when she's asked for (Model3::set_dural, at its restart)
+constexpr int N_FIGHTERS = 13, DURAL = 12;
+constexpr const char *FIGHTER_NAME[N_FIGHTERS] = { "Akira", "Pai", "Lau", "Wolf", "Jeffry", "Kage", "Sarah", "Jacky", "Shun", "Lion", "Aoi", "Taka", "Dural" };
+inline int fighter_row(int f) { return f == DURAL ? 0 : f / 6; }
+inline int fighter_col(int f) { return f == DURAL ? 6 : f % 6; }
 
-// The stage (Practice's setting 0-13): 0 the game's own, else the stage screen's 13 in its order (its table, Revision
-// D 0x70418, Team Battle 0x76CF0: 6 in the top row, 7 below), as the stage's number in the game's RAM (the profile's
-// PracticeRam::stage_id, Ram::set_stage)
-constexpr int N_STAGES = 13;
+// The stage (Practice's setting): 0 the game's own, else stage_choices()[setting - 1]. The stage screen's 13 (its table,
+// Revision D 0x70418, Team Battle 0x76CF0) are the fighters' own in the select's order, Dural's last (the program's
+// stage names: BUKAN Akira's dojo, YANE Pai's roofs, BANRI Lau's Great Wall, CAVE Wolf's, ISLANDS Jeffry's, EDOMURA
+// Kage's, SUBWAY Sarah's, KOUJI Jacky's, IKADA Shun's raft, LIBRARY Lion's, KEIRYU Aoi's river, DOHYOU Taka's, DESERT
+// Dural's); each its Dural version too (+16: the names' D versions; not the cave's or the river's, which the stage
+// screen never gives, nor Dural's own), and in Team Battle VF3's version (+32, as Revision D had them)
+constexpr int N_STAGES_MAX = 13 + 10 + 13;   // (the 13, 10 Dural versions, 13 VF3 versions)
+struct StageChoice { uint8_t id; int fighter; int version; };   // (version 0 the stage, 1 Dural's, 2 VF3's)
+inline std::vector<StageChoice> stage_choices(const uint8_t (&ids)[13], bool team_battle)
+{
+	std::vector<StageChoice> v;
+	for (int i = 0; i < 13; i++) v.push_back({ ids[i], i, 0 });
+	for (int i = 0; i < 12; i++)
+		if (ids[i] != 4 && ids[i] != 6) v.push_back({ uint8_t(ids[i] + 16), i, 1 });
+	if (team_battle)
+		for (int i = 0; i < 13; i++) v.push_back({ uint8_t(ids[i] + 32), i, 2 });
+	return v;
+}
 
 // The dummy: what player 2 does. Guard is VF's own button: standing it guards highs and mids, crouching (Down) lows
 enum Dummy { STAND, CROUCH, GUARD, GUARD_CROUCH, GUARD_RANDOM, CPU_UNUSED, COUNTER, PLAYBACK, N_DUMMY };   // (COUNTER: guards, then counters; PLAYBACK: a recording, on a loop; 5 kept free: VF2's CPU, not offered)
@@ -128,27 +143,33 @@ struct DummyInput {
 	void calm() { guarded = hit = false; fire = rest = 0; }
 };
 
-// Each hit's damage and a combo's total, read off a fighter's energy each frame before it's refilled. Hits on one
-// fighter less than COMBO_GAP frames apart, or before it's been free again (launched, juggled, down), are one combo
+// Each hit's damage and a combo's total, read off a fighter's energy each frame before it's refilled. A hit is part
+// of the combo before it only while the fighter hasn't been able to act since that hit: reeling (its phase 2, 3),
+// launched or down (4) the whole time; once it's been free (0), in a move of its own (1) or getting up (5, 6), the
+// next hit starts a new combo (a jab string with gaps between: each its own). Its phase not known: a gap in time
 struct Damage {
-	static constexpr int COMBO_GAP = 24, COMBO_MAX_GAP = 115, SHOW = 144;   // (frames at 57.5 Hz: 0.4 s between a combo's hits; 2 s at most while not free; shown 2.5 s after the last)
+	static constexpr int COMBO_GAP = 24, SHOW = 144;   // (frames at 57.5 Hz: 0.4 s between a combo's hits when the phase isn't known; shown 2.5 s after the last)
 	int last = -1;              // (the energy last frame; -1 not known yet)
 	int hit = 0, hits = 0, total = 0, all = 0, best = 0;
 	uint64_t at = 0;            // (the frame of the last hit)
 	bool any = false;
-	int free_for = 0;           // (frames the fighter's been free (its phase 0) since the last hit)
+	bool recovered = true;      // (the fighter able to act since the last hit: 3 frames in a row, a hit's own first frames still showing it free)
+	int free_run = 0;
+	static bool can_act(int phase) { return phase == 0 || phase == 1 || phase == 5 || phase == 6; }
 	// a frame's energy: a fall is a hit. phase: the fighter's (View::phase; -1 not known)
 	void frame(int energy, uint64_t now, int phase = -1)
 	{
-		if (phase == 0) free_for++;
 		if (last >= 0 && energy < last) {
 			const int d = last - energy;
-			const bool on = now - at <= uint64_t(COMBO_GAP) || (phase >= 0 && free_for < 3 && now - at <= uint64_t(COMBO_MAX_GAP));
-			free_for = 0;
+			const bool on = phase >= 0 ? !recovered : now - at <= uint64_t(COMBO_GAP);
 			if (any && on) { hits++; total += d; }
 			else { hits = 1; total = d; }
 			hit = d; at = now; any = true; all += d;
 			if (total > best) best = total;
+			recovered = false; free_run = 0;
+		} else if (phase >= 0) {
+			free_run = can_act(phase) ? free_run + 1 : 0;
+			if (free_run >= 3) recovered = true;
 		}
 		last = energy;
 	}
@@ -251,7 +272,6 @@ struct InputLog {
 // The addresses are the profile's (m3::PracticeRam): Revision D's above, Team Battle's the same
 struct Ram {
 	static constexpr int FIGHTING = 106;
-	static constexpr size_t N_STAGE_IDS = sizeof m3::PracticeRam::stage_id;
 	m3::Model3 &b;
 	const m3::PracticeRam &a = *b.profile->practice;   // (Practice only where the profile has it: practice_allowed)
 	uint8_t u8(uint32_t a) const { return a < b.ram.size() ? b.ram[a ^ 3] : 0; }
@@ -263,7 +283,7 @@ struct Ram {
 	int mode() const { return u8(b.profile->mode); }
 	int screen() const { return u8(a.screen); }
 	uint8_t stage() const { return u8(a.stage); }
-	void set_stage(int i) { set8(a.stage, a.stage_id[size_t(i) % N_STAGE_IDS]); }   // (i: the stage screen's, from 0)
+	void set_stage(uint8_t id) { set8(a.stage, id); }   // (the stage's number: stage_choices')
 	uint32_t clock() const { return u32(a.clock); }
 	void set_clock(uint32_t v) { set32(a.clock, v); }
 	void no_rounds_won() { set8(b.profile->rounds_p1, 0); set8(b.profile->rounds_p2, 0); }

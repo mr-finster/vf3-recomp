@@ -802,7 +802,7 @@ struct settings
 		if (practice_dummy == practice::CPU_UNUSED || practice_dummy == practice::PLAYBACK) practice_dummy = practice::GUARD;
 		num("practice_counter", practice_counter, 0, practice::n_counters() - 1);
 		num("practice_fighter", practice_fighter, 0, practice::N_FIGHTERS - 1);
-		num("practice_stage", practice_stage, 0, practice::N_STAGES);
+		num("practice_stage", practice_stage, 0, practice::N_STAGES_MAX);
 		num("practice_inputs", practice_inputs, 0, 2);
 		flag("practice_damage", practice_damage);
 		flag("practice_counter_hit", practice_counter_hit);
@@ -2077,12 +2077,13 @@ int main(int argc, char **argv)
 	auto skip_boot = [&] { return g_pc_mode && !show_boot && !scripted; };
 	uint64_t game_frame = 0;   // frames since the boot (the script's frame numbers)
 	// The PC way: the FREE PLAY notices hidden (always free play: nothing to say); the arcade way: shown
+	bool prac_dural = false;   // (Practice with Dural the dummy: her spot on the select at its restart, cleared after it)
 	auto apply_play_style = [&] {
 		if (game.emu_thread.joinable()) game.job_wait();   // (not while a frame runs alongside)
 		if (!g_pc_mode) board.show_free_play_text();
 		else if (board.hide_free_play_text() != 2) fprintf(stderr, "not the data known: the FREE PLAY notices stay\n");
 		// Play as Dural's patches (her portrait, the dojo's model checked: the arcade froze there with her), for it only
-		const bool dural = cfg.dural && board.profile->dural && !nvram_away;
+		const bool dural = (cfg.dural || prac_dural) && board.profile->dural && !nvram_away;
 		if (dural && board.set_dural(true, true) == 0) fprintf(stderr, "not the program known: no Dural on the select\n");   // (offline: her boss stages varied too)
 		if (!dural) board.set_dural(false);
 		game.dural_players = dural && board.dural_on() ? 3 : 0;
@@ -4565,6 +4566,7 @@ int main(int argc, char **argv)
 	};
 	auto practice_begin = [&](bool keep_recording) {
 		const auto rec = prac.dummy.rec;
+		prac_dural = cfg.practice_fighter == practice::DURAL;   // (her spot on the select for this restart only)
 		reset_game();   // (closes the menu)
 		prac = practice_state();
 		prac.phase = practice_state::STARTING;
@@ -4583,10 +4585,20 @@ int main(int argc, char **argv)
 	// (any restart of the game (a setting changed, F3) ends Practice: its own start restarts the game first, then sets it)
 	practice_restarted = [&] {
 		practice_stage_select(false);
+		prac_dural = false;   // (Practice's own restart booted with her spot: any later one as the cheat has it)
 		if (prac.phase == practice_state::OFF) return;
 		prac = practice_state();
 		practice_hide();
 		fprintf(stderr, "practice: off (the game restarted)\n");
+	};
+	// Practice > Stage's choices for this program (practice.h's stage_choices) and the setting's name: the fighter's stage,
+	// its Dural or VF3 version
+	auto practice_stages = [&] { return board.profile->practice ? practice::stage_choices(board.profile->practice->stage_id, board.profile == &m3::VF3_TB) : std::vector<practice::StageChoice>(); };
+	auto practice_stage_name = [&] {
+		const auto v = practice_stages();
+		if (cfg.practice_stage <= 0 || cfg.practice_stage > int(v.size())) return std::string(tr::PR_RANDOM);
+		const practice::StageChoice &c = v[size_t(cfg.practice_stage - 1)];
+		return tr::fill(c.version == 1 ? tr::PR_STAGE_OF_DURAL : c.version == 2 ? tr::PR_STAGE_OF_VF3 : tr::PR_STAGE_OF, { { "fighter", practice::FIGHTER_NAME[c.fighter] } });
 	};
 	std::function<menu_page()> practice_page;
 	practice_page = [&] {
@@ -4628,8 +4640,8 @@ int main(int argc, char **argv)
 			[&] { return std::string(practice::FIGHTER_NAME[cfg.practice_fighter]); },
 			[&](int d) { cfg.practice_fighter = wrap(cfg.practice_fighter + d, practice::N_FIGHTERS); cfg_dirty = true; if (prac.phase != practice_state::OFF) prac.redo = true; } });
 		p.items.push_back({ tr::PR_STAGE, tr::PR_STAGE_HELP,
-			[&] { return cfg.practice_stage ? tr::fill(tr::PR_STAGE_N, { { "n", std::to_string(cfg.practice_stage) } }) : std::string(tr::PR_RANDOM); },
-			[&](int d) { cfg.practice_stage = wrap(cfg.practice_stage + d, practice::N_STAGES + 1); cfg_dirty = true; if (prac.phase != practice_state::OFF) prac.redo = true; } });
+			[&] { return practice_stage_name(); },
+			[&](int d) { cfg.practice_stage = wrap(std::min(cfg.practice_stage, int(practice_stages().size())) + d, int(practice_stages().size()) + 1); cfg_dirty = true; if (prac.phase != practice_state::OFF) prac.redo = true; } });
 		p.items.push_back({ tr::PR_INPUTS, tr::PR_INPUTS_HELP,
 			[&] { return std::string(INPUTS[cfg.practice_inputs]); },
 			[&](int d) { cfg.practice_inputs = wrap(cfg.practice_inputs + d, 3); cfg_dirty = true; } });
@@ -4645,8 +4657,9 @@ int main(int argc, char **argv)
 		int d = 2, f = 0, st = 0, ct = practice::COUNTER_DEFAULT, ch = 0;
 		sscanf(tp, "%d,%d,%d,%d,%d", &d, &f, &st, &ct, &ch);
 		cfg.practice_dummy = std::clamp(d, 0, practice::N_DUMMY - 1); cfg.practice_fighter = std::clamp(f, 0, practice::N_FIGHTERS - 1);
-		cfg.practice_stage = std::clamp(st, 0, practice::N_STAGES); cfg.practice_counter = std::clamp(ct, 0, practice::n_counters() - 1);
+		cfg.practice_stage = std::clamp(st, 0, practice::N_STAGES_MAX); cfg.practice_counter = std::clamp(ct, 0, practice::n_counters() - 1);
 		cfg.practice_counter_hit = ch != 0;
+		if (cfg.practice_fighter == practice::DURAL && !cfg.dural) { prac_dural = true; reset_game(); }   // (her spot on the select)
 		prac.phase = practice_state::STARTING; prac.dummy.kind = cfg.practice_dummy;
 	}
 	auto online_row = [&] { return board.profile->settings.at ? 5 : 4; };   // (the main page's Online row: Arcade settings before it when known)
@@ -4956,6 +4969,7 @@ int main(int argc, char **argv)
 		} else if (mode == 5 && prac.phase == practice_state::STARTING) {
 			prac.phase = practice_state::SELECT; prac.phase_at = prac.frame; prac.picked = false;
 		}
+		game.hud_practice = mode == 7;   // (from the round's way in (Ready, Fight) on: no clock, no round markers on the HUD)
 		// (Team Battle set to 3 vs 3 (its team_mode byte 0): Down held with each Start, the arcade's way into 1 vs 1)
 		const m3::Profile::Settings &set = board.profile->settings;
 		const bool down_start = set.team_mode && board.backup.size() > size_t(set.at + set.team_mode) && board.backup[set.at + set.team_mode] == 0;
@@ -4982,7 +4996,7 @@ int main(int argc, char **argv)
 		}
 		// (the stage asked for: set from the select till the fight's on, the game's own pick overwritten)
 		if (prac.phase == practice_state::SELECT && cfg.practice_stage && (mode == 5 || mode == 6 || (mode == 7 && screen < 105)))
-			ram.set_stage(cfg.practice_stage - 1);
+			if (const auto v = practice_stages(); cfg.practice_stage <= int(v.size())) ram.set_stage(v[size_t(cfg.practice_stage - 1)].id);
 		if (prac.phase != practice_state::FIGHT) return;
 		game.hud_practice = true;   // (its fight: no clock, no round markers on the HUD)
 		if (prac.was_recording && !prac.recording) {   // (a recording over, stopped or 10 s: played back)
@@ -5011,8 +5025,9 @@ int main(int argc, char **argv)
 				const uint64_t at = prac.dmg[p].at;
 				prac.dmg[p].frame(e, prac.frame, ram.phase(p));
 				if (prac.dmg[p].at != at || prac.dmg[p].hits != was)
-					fprintf(stderr, "practice: a hit on player %d: %d (%d of %d left; %s)\n", p + 1, prac.dmg[p].hit, e, prac.full[p], prac.dmg[p].text().c_str());
+					fprintf(stderr, "practice: a hit on player %d: %d (%d of %d left; %s; frame %llu, its phase %d)\n", p + 1, prac.dmg[p].hit, e, prac.full[p], prac.dmg[p].text().c_str(), (unsigned long long)prac.frame, ram.phase(p));
 			}
+			if (static int was_ph = -1; getenv("VF3_TEST_PRACTICE_LOG") && ram.phase(1) != was_ph) { was_ph = ram.phase(1); fprintf(stderr, "practice: frame %llu the dummy's phase %d\n", (unsigned long long)prac.frame, was_ph); }
 			if (static int was_f = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.facing_right(0) << 1 | ram.facing_right(1)) != was_f) {   // (tests: each change of sides)
 				was_f = ram.facing_right(0) << 1 | ram.facing_right(1);
 				fprintf(stderr, "practice: frame %llu facing: player 1 %s, the dummy %s (its phase %d)\n", (unsigned long long)prac.frame,
