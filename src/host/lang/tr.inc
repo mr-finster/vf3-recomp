@@ -867,6 +867,8 @@ T(PR_RECORD_HELP, "Kontrollerin 10 saniyeye kadar mankeni hareket ettirir, döv�
 T(PR_RECORDING, "Kayıt: mankeni sen kontrol ediyorsun")
 T(PR_COUNTER_HIT, "Kontra vuruş")
 T(PR_COUNTER_HIT_HELP, "Mankene her vuruş kontra vuruş olur: vuruşlar 1,5 kat hasar.")
+T(PR_HITBOXES, "Vuruş kutuları")
+T(PR_HITBOXES_HELP, "Oyunun kendi çarpışma küreleri dövüşün üstünde: kırmızı vurabildiği sürece saldırı, mavi senin vücudun, yeşil mankeninki.")
 T(PR_FIGHTER, "Mankenin dövüşçüsü")
 T(PR_FIGHTER_HELP, "Seçimde manken için seçilir. Kendininkini sen seçersin.")
 T(PR_STAGE, "Sahne")

@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "I tuoi comandi muovono il manichino fino a 10 secondi mentre 
 T(PR_RECORDING, "Registrazione: controlli il manichino")
 T(PR_COUNTER_HIT, "Colpo in contro")
 T(PR_COUNTER_HIT_HELP, "Ogni colpo sul manichino è un colpo in contro: colpi danno x1,5.")
+T(PR_HITBOXES, "Hitbox")
+T(PR_HITBOXES_HELP, "Le sfere di collisione del gioco sul combattimento: rosso l'attacco finché può colpire, blu il tuo corpo, verde quello del manichino.")
 T(PR_FIGHTER, "Lottatore del manichino")
 T(PR_FIGHTER_HELP, "Scelto per il manichino alla selezione. Il tuo lo scegli tu.")
 T(PR_STAGE, "Arena")

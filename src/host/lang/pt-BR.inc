@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "Seus comandos movem o boneco por até 10 segundos enquanto se
 T(PR_RECORDING, "Gravando: você controla o boneco")
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "Todo golpe no boneco é golpe de contra: golpes x1,5 de dano.")
+T(PR_HITBOXES, "Hitboxes")
+T(PR_HITBOXES_HELP, "As esferas de colisão do próprio jogo sobre a luta: em vermelho o ataque enquanto pode acertar, em azul o seu corpo, em verde o do boneco.")
 T(PR_FIGHTER, "Lutador do boneco")
 T(PR_FIGHTER_HELP, "Escolhido para o boneco na seleção. Você escolhe o seu.")
 T(PR_STAGE, "Cenário")

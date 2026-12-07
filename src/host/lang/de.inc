@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "Deine Steuerung bewegt bis zu 10 Sekunden den Dummy, dein Kä
 T(PR_RECORDING, "Aufnahme: du steuerst den Dummy")
 T(PR_COUNTER_HIT, "Counter-Treffer")
 T(PR_COUNTER_HIT_HELP, "Jeder Treffer am Dummy ist ein Counter-Treffer: Schläge 1,5-fach Schaden.")
+T(PR_HITBOXES, "Hitboxen")
+T(PR_HITBOXES_HELP, "Die Kollisionskugeln des Spiels über dem Kampf: rot der Angriff, solange er treffen kann, blau dein Körper, grün der des Dummys.")
 T(PR_FIGHTER, "Kämpfer des Dummys")
 T(PR_FIGHTER_HELP, "Wird bei der Auswahl für den Dummy gewählt. Deinen wählst du selbst.")
 T(PR_STAGE, "Stage")

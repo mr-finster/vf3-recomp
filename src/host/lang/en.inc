@@ -872,6 +872,8 @@ T(PR_RECORD_HELP, "Your controls move the dummy for up to 10 seconds while your 
 T(PR_RECORDING, "Recording: you control the dummy")
 T(PR_COUNTER_HIT, "Counter hit")
 T(PR_COUNTER_HIT_HELP, "Every hit on the dummy is a counter hit: strikes do 1.5x damage.")
+T(PR_HITBOXES, "Hitboxes")
+T(PR_HITBOXES_HELP, "The game's own collision spheres over the fight: red the attack while it can hit, blue your body, green the dummy's.")
 T(PR_FIGHTER, "Dummy's fighter")
 T(PR_FIGHTER_HELP, "Picked for the dummy at the select. You pick your own.")
 T(PR_STAGE, "Stage")

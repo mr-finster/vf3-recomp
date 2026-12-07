@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "最多10秒内由你操作木桩，你的角色保持不动�
 T(PR_RECORDING, "录制中：你在操作木桩")
 T(PR_COUNTER_HIT, "反击命中")
 T(PR_COUNTER_HIT_HELP, "对木桩的每次命中都算反击命中：打击伤害1.5倍。")
+T(PR_HITBOXES, "判定框")
+T(PR_HITBOXES_HELP, "在对战上显示游戏自身的碰撞球：红色为可命中时的攻击，蓝色为你的身体，绿色为木桩的身体。")
 T(PR_FIGHTER, "木桩的角色")
 T(PR_FIGHTER_HELP, "在选人时为木桩选择。你的角色由你自己选。")
 T(PR_STAGE, "场地")

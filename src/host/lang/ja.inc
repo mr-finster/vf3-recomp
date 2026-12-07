@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "最大10秒、自分の操作でダミーを動かす（自�
 T(PR_RECORDING, "記録中：ダミーを操作中")
 T(PR_COUNTER_HIT, "カウンターヒット")
 T(PR_COUNTER_HIT_HELP, "ダミーへの攻撃がすべてカウンターヒット：打撃1.5倍のダメージ。")
+T(PR_HITBOXES, "当たり判定")
+T(PR_HITBOXES_HELP, "ゲーム自身の当たり判定の球を表示：赤は当たる間の攻撃、青は自分の体、緑はダミーの体。")
 T(PR_FIGHTER, "ダミーのキャラクター")
 T(PR_FIGHTER_HELP, "セレクトでダミーに選ばれる。自分のキャラは自分で選ぶ。")
 T(PR_STAGE, "ステージ")

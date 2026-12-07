@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "Vos commandes déplacent le mannequin jusqu'à 10 secondes, v
 T(PR_RECORDING, "Enregistrement : vous contrôlez le mannequin")
 T(PR_COUNTER_HIT, "Contre-coup")
 T(PR_COUNTER_HIT_HELP, "Chaque coup sur le mannequin est un contre-coup : frappes x1,5 de dégâts.")
+T(PR_HITBOXES, "Hitbox")
+T(PR_HITBOXES_HELP, "Les sphères de collision du jeu sur le combat : en rouge l'attaque tant qu'elle peut toucher, en bleu votre corps, en vert celui du mannequin.")
 T(PR_FIGHTER, "Combattant du mannequin")
 T(PR_FIGHTER_HELP, "Choisi pour le mannequin à la sélection. Vous choisissez le vôtre.")
 T(PR_STAGE, "Arène")

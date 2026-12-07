@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "최대 10초 동안 내 조작으로 더미를 움직임(내 
 T(PR_RECORDING, "녹화 중: 더미를 조작 중")
 T(PR_COUNTER_HIT, "카운터 히트")
 T(PR_COUNTER_HIT_HELP, "더미에 대한 모든 공격이 카운터 히트: 타격 1.5배 대미지.")
+T(PR_HITBOXES, "히트박스")
+T(PR_HITBOXES_HELP, "게임 자체의 충돌 구체를 표시: 빨강은 맞힐 수 있는 동안의 공격, 파랑은 내 몸, 초록은 더미의 몸.")
 T(PR_FIGHTER, "더미 캐릭터")
 T(PR_FIGHTER_HELP, "선택 화면에서 더미에게 골라짐. 내 캐릭터는 직접 고름.")
 T(PR_STAGE, "스테이지")

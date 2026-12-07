@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "最多10秒內由你操作木樁，你的角色保持不動�
 T(PR_RECORDING, "錄製中：你在操作木樁")
 T(PR_COUNTER_HIT, "反擊命中")
 T(PR_COUNTER_HIT_HELP, "對木樁的每次命中都算反擊命中：打擊傷害1.5倍。")
+T(PR_HITBOXES, "判定框")
+T(PR_HITBOXES_HELP, "在對戰上顯示遊戲自身的碰撞球：紅色為可命中時的攻擊，藍色為你的身體，綠色為木樁的身體。")
 T(PR_FIGHTER, "木樁的角色")
 T(PR_FIGHTER_HELP, "在選人時為木樁選擇。你的角色由你自己選。")
 T(PR_STAGE, "場地")

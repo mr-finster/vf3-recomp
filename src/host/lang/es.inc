@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "Tus controles mueven al muñeco hasta 10 segundos mientras tu
 T(PR_RECORDING, "Grabando: controlas al muñeco")
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "Cada golpe al muñeco es un golpe de contra: golpes x1,5 de daño.")
+T(PR_HITBOXES, "Hitboxes")
+T(PR_HITBOXES_HELP, "Las esferas de colisión del propio juego sobre el combate: en rojo el ataque mientras puede golpear, en azul tu cuerpo, en verde el del muñeco.")
 T(PR_FIGHTER, "Luchador del muñeco")
 T(PR_FIGHTER_HELP, "Se elige para el muñeco en la selección. Tú eliges el tuyo.")
 T(PR_STAGE, "Escenario")

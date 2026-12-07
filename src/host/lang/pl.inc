@@ -866,6 +866,8 @@ T(PR_RECORD_HELP, "Twoje sterowanie porusza manekinem do 10 sekund, a twoja post
 T(PR_RECORDING, "Nagrywanie: sterujesz manekinem")
 T(PR_COUNTER_HIT, "Trafienie z kontry")
 T(PR_COUNTER_HIT_HELP, "Każde trafienie manekina to trafienie z kontry: ciosy x1,5 obrażeń.")
+T(PR_HITBOXES, "Hitboxy")
+T(PR_HITBOXES_HELP, "Własne sfery kolizji gry nad walką: czerwone to atak, póki może trafić, niebieskie twoje ciało, zielone ciało manekina.")
 T(PR_FIGHTER, "Postać manekina")
 T(PR_FIGHTER_HELP, "Wybierana dla manekina przy wyborze. Swoją wybierasz sam.")
 T(PR_STAGE, "Arena")

@@ -142,10 +142,13 @@
 //   VF3_TEST_LOAD=ms:s   each picture ms longer (by the scale's square, from 1x) for the first s seconds after the
 //                        start's grace (the governor's tests)
 //   VF3_TEST_RAM_LOG=f   the game's RAM hashed every 30 game frames to f (a display setting changes no frame)
-//   VF3_TEST_PRACTICE=d,f[,s[,c[,h]]] Practice started at once (2P versus): the dummy d (0 Stand, 1 Crouch, 2 Guard,
+//   VF3_TEST_PRACTICE=d,f[,s[,c[,h[,x]]]] Practice started at once (2P versus): the dummy d (0 Stand, 1 Crouch, 2 Guard,
 //                        3 Guard low, 4 Guard all, 6 Counter, 7 Playback), its fighter f (0-11, the select's order),
 //                        the stage s (0 any, else the stage screen's order from 1), the counter c (an index of
-//                        practice.h's counters()), counter hit h (1 on). VF3_TEST_RECORD=n: Record dummy n frames into
+//                        practice.h's counters()), counter hit h (1 on), hitboxes x (1 on, 0 off; none: as set).
+//                        VF3_TEST_HITBOXES_LOG=1: each frame a strike can hit, whether its spheres touch the dummy
+//                        (hitboxes.h's test) and the impact the game gave it. VF3_TEST_HITBOXES_SHOT=n: the first n
+//                        pictures with an attack's spheres to build/host_hitboxes_k.png. VF3_TEST_RECORD=n: Record dummy n frames into
 //                        the fight, 3 s of it, then played back. VF3_TEST_PRACTICE_LOG=1: the select's joins logged
 //   VF3_TEST_CHIME_WAV=f the match found chime's sound (the game's coin, made at the start) to f, a .wav
 //   VF3_TEST_FREECAM_PATH=f the free camera flown along the path in f (free_cam_path.h: keys, orbits round the fighters,
@@ -186,6 +189,7 @@
 #include "input_script.h"
 #include "dural_stage.h"
 #include "practice.h"      // (Main menu > Practice: the dummy, hit damage, the inputs' display)
+#include "hitboxes.h"      // (Practice > Hitboxes: the game's collision spheres drawn over the fight)
 #include "wide_select.h"
 #include "free_cam.h"
 #include "free_cam_path.h"
@@ -716,6 +720,7 @@ struct settings
 	int practice_inputs = 2;        // Practice: the input display: 0 off, 1 player 1, 2 both
 	bool practice_damage = true;    // Practice: each hit's damage shown
 	bool practice_counter_hit = false;   // Practice: every strike on the dummy while it's free a counter hit
+	bool practice_hitboxes = false;      // Practice: the game's collision spheres drawn over the fight (hitboxes.h)
 	bool tb_one = true; // Team Battle: a Start that begins a game held Down with it, the arcade's way into 1 vs 1 (false: 3 vs 3)
 	std::string game;   // the program played, its set's name ("vf3", "vf3tb"): Game > Version, when the zips hold both
 	static constexpr const char *BUILD = VF3_VERSION " " VF3_DATE " " VF3_COMMIT;   // (what gpu3d_failed was learnt by)
@@ -806,6 +811,7 @@ struct settings
 		num("practice_inputs", practice_inputs, 0, 2);
 		flag("practice_damage", practice_damage);
 		flag("practice_counter_hit", practice_counter_hit);
+		flag("practice_hitboxes", practice_hitboxes);
 		flag("cheat_debug_mode", debug_mode);
 		if (auto it = kv.find("online_name"); it != kv.end()) online.name = online_menu::clean_name(it->second);
 		if (auto it = kv.find("online_address"); it != kv.end()) online.address = online_menu::clean_address(it->second);
@@ -946,8 +952,8 @@ struct settings
 		if (random_order) fprintf(f, "arcade_random_order = 1\n");
 		if (debug_mode) fprintf(f, "cheat_debug_mode = 1\n");
 		fprintf(f, "team_battle_1v1 = %d\n", int(tb_one));
-		fprintf(f, "practice_dummy = %d\npractice_counter = %d\npractice_fighter = %d\npractice_stage = %d\npractice_inputs = %d\npractice_damage = %d\npractice_counter_hit = %d\n",
-		        practice_dummy == practice::PLAYBACK ? int(practice::GUARD) : practice_dummy, practice_counter, practice_fighter, practice_stage, practice_inputs, int(practice_damage), int(practice_counter_hit));
+		fprintf(f, "practice_dummy = %d\npractice_counter = %d\npractice_fighter = %d\npractice_stage = %d\npractice_inputs = %d\npractice_damage = %d\npractice_counter_hit = %d\npractice_hitboxes = %d\n",
+		        practice_dummy == practice::PLAYBACK ? int(practice::GUARD) : practice_dummy, practice_counter, practice_fighter, practice_stage, practice_inputs, int(practice_damage), int(practice_counter_hit), int(practice_hitboxes));
 		if (!log) fprintf(f, "log = 0\n");
 		fprintf(f, "update_check = %d\nupdate_checked = %lld\n", int(update_check), (long long)update_checked);
 		if (!update_tag.empty()) fprintf(f, "update_tag = %s\nupdate_url = %s\n", update_tag.c_str(), update_url.c_str());
@@ -1504,6 +1510,9 @@ struct Game
 		if (hud_tags[1] != t1) hud_tags[1] = t1;
 	}
 	std::atomic<bool> hud_practice{ false };   // (Practice's fight: the clock and the round markers not shown)
+	// Practice > Hitboxes: the fighters' spheres as the frame about to run starts (practice_frame sets it, the 3D shown
+	// after a frame being the board's of the frame before: hitboxes.h), kept with each frame's scene
+	hitboxes::Frame hb_next, hb[2];
 	std::atomic<bool> hud_room2{ false };   // (a Rooms 2 room's match, played or watched: the game's CHAMPION line not shown, the room's streak in its place)
 	video::HudFlag hud_flags[2];   // (and their countries' flags, beside them: none if not known)
 	std::atomic<int> hud_in{ 3 };   // (who's in the game, as the score holds it: each name shown only while they are; the host's)
@@ -1570,6 +1579,7 @@ struct Game
 		frame++;
 		if (!picture) { tile_worker.finish(); have_prev = false; sky.reset(); return; }
 		newest ^= 1;
+		hb[newest] = hb_next;
 		// the 2D layers put together on the tile worker (its last lines first) while the 3D's scene is built here
 		tile_worker.then([this] {
 			tiles.aligned(below, above);
@@ -1672,6 +1682,7 @@ struct Game
 	// (job_start, job_wait) while the pictures are drawn: the pictures never read what the game is writing.
 	struct View {
 		video::Scene scene[2];
+		hitboxes::Frame hb[2];   // (each scene's fighters' spheres: Practice > Hitboxes)
 		int newest = 0;
 		bool have_prev = false, full_3d = false, bg_moved = false, no_stage_screen = false, fight_screen = false, select_screen = false;
 		int select_kind = 0;
@@ -1692,6 +1703,7 @@ struct Game
 	{
 		view.newest ^= 1;
 		view.scene[view.newest] = scene[newest];
+		view.hb[view.newest] = hb[newest];
 		view.have_prev = have_prev;
 		view.full_3d = full_3d;
 		view.no_stage_screen = no_stage_screen;
@@ -2528,6 +2540,7 @@ int main(int argc, char **argv)
 	// The free camera (free_cam.h; Display > Free camera, F4, a pad's View + R3)
 	freecam::Cam fc;
 	bool fc_drawn = false;                  // (the picture on show is the free camera's)
+	std::vector<hitboxes::Circle> hb_circles;   // (Practice > Hitboxes: the picture's spheres, 496 x 384; drawn by compose)
 	uint32_t fc_sky_colour = 0xFF000000u;   // the stage's sky's colour (the layer's top line, averaged): past what the layer holds
 	// Its sky: the stage's whole backdrop from the game's map (TileGen::panorama), a texture made again when the
 	// picture is; fc_base: the sky's move without the free camera's turn (the lead, smooth motion's in-between)
@@ -2762,6 +2775,11 @@ int main(int argc, char **argv)
 				bg_shift_y -= ky;
 			}
 		}
+		// Practice > Hitboxes: the spheres of the frame shown, through its camera (blended as its picture is); not over
+		// the free camera's
+		hb_circles.clear();
+		if (!fc_drawn && game.view.hb[game.view.newest].ok())
+			hitboxes::project(*s, game.view.hb[game.view.newest], s == &between ? &game.view.hb[game.view.newest ^ 1] : nullptr, float(t), hb_circles);
 		pano_shown = false;
 		if (const video::TileGen::Panorama &pn = game.view.pano; fc_drawn && pn.ok && pn.w > 0 && pn.w <= 8192 && pn.h > 0 && pn.px.size() == size_t(pn.w) * pn.h) {
 			if (!tex_pano || pano_w != pn.w || pano_h != pn.h) {
@@ -3307,6 +3325,40 @@ int main(int argc, char **argv)
 			SDL_RenderTexture(ren, t, nullptr, &dst);
 		}
 	};
+	// Practice > Hitboxes' circles over the 3D (mid: the 4:3 picture's place, the 496 x 384 screen's): each see-through,
+	// its edge stronger
+	auto draw_hitboxes = [&](const SDL_FRect &mid) {
+		if (hb_circles.empty() || shown_3d_hidden) return;
+		const float kx = mid.w / float(video::W), ky = mid.h / float(video::H);
+		constexpr int N = 32;
+		static std::vector<SDL_Vertex> vx;
+		static std::vector<int> idx;
+		static std::vector<SDL_FPoint> edge;
+		vx.clear(); idx.clear();
+		SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+		for (const hitboxes::Circle &c : hb_circles) {
+			const float cx = mid.x + c.x * kx, cy = mid.y + c.y * ky, rx = std::max(1.5f, c.r * kx), ry = std::max(1.5f, c.r * ky);
+			const SDL_FColor fill{ float(c.rgba & 0xFF) / 255, float((c.rgba >> 8) & 0xFF) / 255, float((c.rgba >> 16) & 0xFF) / 255, (c.rgba & 0xFFFFFF) == hitboxes::RED ? 0.5f : 0.2f };
+			const int at = int(vx.size());
+			vx.push_back({ { cx, cy }, fill, { 0, 0 } });
+			for (int i = 0; i < N; i++) {
+				const float a = float(i) * 6.2831853f / N;
+				vx.push_back({ { cx + rx * std::cos(a), cy + ry * std::sin(a) }, fill, { 0, 0 } });
+				idx.insert(idx.end(), { at, at + 1 + i, at + 1 + (i + 1) % N });
+			}
+		}
+		SDL_RenderGeometry(ren, nullptr, vx.data(), int(vx.size()), idx.data(), int(idx.size()));
+		for (const hitboxes::Circle &c : hb_circles) {
+			const float cx = mid.x + c.x * kx, cy = mid.y + c.y * ky, rx = std::max(1.5f, c.r * kx), ry = std::max(1.5f, c.r * ky);
+			edge.clear();
+			for (int i = 0; i <= N; i++) {
+				const float a = float(i) * 6.2831853f / N;
+				edge.push_back({ cx + rx * std::cos(a), cy + ry * std::sin(a) });
+			}
+			SDL_SetRenderDrawColor(ren, uint8_t(c.rgba), uint8_t(c.rgba >> 8), uint8_t(c.rgba >> 16), (c.rgba & 0xFFFFFF) == hitboxes::RED ? 255 : 200);
+			SDL_RenderLines(ren, edge.data(), int(edge.size()));
+		}
+	};
 	auto compose = [&](bool filter = true) {
 		SDL_Texture *crt = crt_target();
 		if (crt) SDL_SetRenderTarget(ren, crt);
@@ -3338,6 +3390,7 @@ int main(int argc, char **argv)
 		// (Display > HUD Off: in a fight the 2D over the 3D isn't drawn, the energy bars, the timer, the names, the
 		// rounds won, the round calls' text, and the flags beside the names; the 3D and the backdrop under it are, and
 		// the game runs as ever: only this picture leaves it out)
+		draw_hitboxes(mid);
 		const bool hud = (cfg.hud || !game.view.fight_screen) && !fc_drawn;
 		if (hud) SDL_RenderTexture(ren, tex_above, nullptr, &mid);
 		if (!fc_drawn) draw_dural_wide(all, mid);
@@ -4639,6 +4692,9 @@ int main(int argc, char **argv)
 		p.items.push_back({ tr::PR_COUNTER_HIT, tr::PR_COUNTER_HIT_HELP,
 			[&] { return on_off(cfg.practice_counter_hit); },
 			[&](int) { cfg.practice_counter_hit = !cfg.practice_counter_hit; cfg_dirty = true; } });
+		p.items.push_back({ tr::PR_HITBOXES, tr::PR_HITBOXES_HELP,
+			[&] { return on_off(cfg.practice_hitboxes); },
+			[&](int) { cfg.practice_hitboxes = !cfg.practice_hitboxes; cfg_dirty = true; } });
 		p.items.push_back({ tr::PR_FIGHTER, tr::PR_FIGHTER_HELP,
 			[&] { return std::string(practice::FIGHTER_NAME[cfg.practice_fighter]); },
 			[&](int d) { cfg.practice_fighter = wrap(cfg.practice_fighter + d, practice::N_FIGHTERS); cfg_dirty = true; if (prac.phase != practice_state::OFF) prac.redo = true; } });
@@ -4657,8 +4713,9 @@ int main(int argc, char **argv)
 		return p;
 	};
 	if (const char *tp = getenv("VF3_TEST_PRACTICE")) {   // (tests: practice from the start: "dummy,fighter[,stage[,counter[,counter hit]]]")
-		int d = 2, f = 0, st = 0, ct = practice::COUNTER_DEFAULT, ch = 0;
-		sscanf(tp, "%d,%d,%d,%d,%d", &d, &f, &st, &ct, &ch);
+		int d = 2, f = 0, st = 0, ct = practice::COUNTER_DEFAULT, ch = 0, hb = -1;
+		sscanf(tp, "%d,%d,%d,%d,%d,%d", &d, &f, &st, &ct, &ch, &hb);
+		if (hb >= 0) cfg.practice_hitboxes = hb != 0;
 		cfg.practice_dummy = std::clamp(d, 0, practice::N_DUMMY - 1); cfg.practice_fighter = std::clamp(f, 0, practice::N_FIGHTERS - 1);
 		cfg.practice_stage = std::clamp(st, 0, practice::N_STAGES_MAX); cfg.practice_counter = std::clamp(ct, 0, practice::n_counters() - 1);
 		cfg.practice_counter_hit = ch != 0;
@@ -4959,6 +5016,7 @@ int main(int argc, char **argv)
 	// the clock and the rounds held, a round's end undone, and the dummy's inputs (player 2's) for this frame
 	auto practice_frame = [&](m3::Controls &c) {
 		game.hud_practice = false;
+		game.hb_next = hitboxes::Frame();
 		if (prac.phase == practice_state::OFF) { practice_stage_select(false); return; }
 		if (!practice_allowed()) { prac = practice_state(); practice_hide(); practice_stage_select(false); return; }
 		if (!practice_offline() || match_on) { prac = practice_state(); practice_hide(); practice_stage_select(false); fprintf(stderr, "practice: off (online)\n"); return; }
@@ -5023,6 +5081,19 @@ int main(int argc, char **argv)
 		if (test_record >= 0 && prac.frame - prac.phase_at == uint64_t(test_record)) { prac.dummy.rec.clear(); prac.recording = true; fprintf(stderr, "practice: recording\n"); }
 		if (test_record >= 0 && prac.recording && prac.dummy.rec.size() >= 172) prac.recording = false;
 		const bool fight = ram.fighting();
+		if (fight && cfg.practice_hitboxes) {   // (the spheres as this frame starts: drawn with the 3D it shows, hitboxes.h)
+			static hitboxes::Frame hb_was;
+			game.hb_next = hitboxes::read(board, ram.a.records, hb_was);
+			hb_was = game.hb_next;
+			if (static const bool hl = getenv("VF3_TEST_HITBOXES_LOG") != nullptr; hl) {   // (tests: the overlay's hit against the game's)
+				static hitboxes::Frame was;
+				for (int k = 0; k < 2; k++)
+					if (game.hb_next.f[k].attack || was.f[k].attack || ram.impact(k ^ 1))
+						fprintf(stderr, "hitboxes: frame %llu player %d attack %08x touches %d (the frame before's %08x %d), player %d's impact %d\n", (unsigned long long)prac.frame, k + 1,
+						        game.hb_next.f[k].attack, int(hitboxes::hits(game.hb_next, k)), was.f[k].attack, int(hitboxes::hits(was, k)), (k ^ 1) + 1, ram.impact(k ^ 1));
+				was = game.hb_next;
+			}
+		}
 		if (fight) {
 			if (prac.start_state.empty()) {   // (the fight as it began: a round's end goes back to it)
 				board.save_state(prac.start_state);
@@ -6507,6 +6578,12 @@ int main(int argc, char **argv)
 			}
 			else ++it;
 		for (uint64_t s : shot_at) if (s == pass) read_window("build/host_window_at_" + std::to_string(pass) + ".png");
+		if (static const int hb_shots = getenv("VF3_TEST_HITBOXES_SHOT") ? atoi(getenv("VF3_TEST_HITBOXES_SHOT")) : 0; hb_shots > 0) {   // (tests: the first n pictures with an attack's spheres, build/host_hitboxes_k.png)
+			static int taken = 0;
+			bool red = false;
+			for (const hitboxes::Circle &c : hb_circles) red |= (c.rgba & 0xFFFFFF) == hitboxes::RED;
+			if (red && taken < hb_shots) { read_window("build/host_hitboxes_" + std::to_string(++taken) + ".png"); fprintf(stderr, "hitboxes: picture %d at game frame %llu\n", taken, (unsigned long long)game_frame); }
+		}
 		if (!story_shot.empty()) { read_window("build/" + story_shot + ".png"); story_shot.clear(); }
 		if (static const bool sel_shot = getenv("VF3_ROOM2_SELECT_SHOT") != nullptr; sel_shot) {   // (tests: the window 4 s after each room seat's select ends)
 			static int seen = 0;
