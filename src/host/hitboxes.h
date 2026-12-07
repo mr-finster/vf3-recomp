@@ -13,7 +13,7 @@
 //           0x00001000 clear) and one of its attacking spheres touched the other: the spheres are the mask at
 //           0xFF8084EC + 4 * its +0x16A0 (the move's limb: bit 31 - i for sphere i, e.g. 0x0003F800 a leg's 7) in the
 //           CROM; the other's spheres all count but for those its +0x1D18 masks off (all, at times: -1)
-// What's drawn: each fighter's 28 spheres (player 1 blue, player 2 green), and a strike's attacking spheres red while
+// What's drawn: each fighter's 28 spheres (player 1 green, player 2 blue, as in VF1 and VF2), and a strike's attacking spheres red while
 // it can hit, as circles of the sphere's size where the game's camera (the main viewport's root matrix) puts them.
 // The 3D on show at a frame is the board's of the frame before (its display list: the 3D's models lie on the spheres
 // of the frame before, 8 cm off on average, against 10 cm with the frame's own), so the spheres are taken before
@@ -144,7 +144,7 @@ inline void project(const video::Scene &s, const Frame &f, const Frame *b, float
 			const Fighter *bi = b && b->f[k].ok ? &b->f[k] : nullptr;
 			for (int i = 0; i < PARTS; i++) {
 				const bool att = fi.attack & (0x80000000u >> i);
-				if (pass == 0 && !att) one(fi.s[i], bi ? &bi->s[i] : nullptr, k ? GREEN : BLUE, 255);
+				if (pass == 0 && !att) one(fi.s[i], bi ? &bi->s[i] : nullptr, k ? BLUE : GREEN, 255);
 				if (pass == 1 && att) one(fi.s[i], bi ? &bi->s[i] : nullptr, RED, 255);
 			}
 		}
