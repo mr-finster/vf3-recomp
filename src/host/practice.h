@@ -144,33 +144,31 @@ struct DummyInput {
 };
 
 // Each hit's damage and a combo's total, read off a fighter's energy each frame before it's refilled. A hit is part
-// of the combo before it only while the fighter hasn't been able to act since that hit: reeling (its phase 2, 3),
-// launched or down (4) the whole time; once it's been free (0), in a move of its own (1) or getting up (5, 6), the
-// next hit starts a new combo (a jab string with gaps between: each its own). Its phase not known: a gap in time
+// of the combo before it only while the fighter hasn't been able to act, nor touched the ground lying, since that
+// hit: in a hit's stun standing or in the air (its phase 2, 3: launched and juggled; its height, the record's +0x14,
+// above the floor all the while) it goes on; once it's free (0), in a move of its own or guarding (1), down (4) or
+// getting up (5, 6) it's over, and the next hit (a jab after a gap, a down attack, a hit while rising) starts a new
+// one. A hit's own first 2 frames show it free or in a move still (logged: 0, then 1, then the stun), so 0 and 1
+// count from the third. Its phase not known: a gap in time
 struct Damage {
-	static constexpr int COMBO_GAP = 24, SHOW = 144;   // (frames at 57.5 Hz: 0.4 s between a combo's hits when the phase isn't known; shown 2.5 s after the last)
+	static constexpr int COMBO_GAP = 24, SHOW = 144, SETTLE = 2;   // (frames at 57.5 Hz: 0.4 s between a combo's hits when the phase isn't known; shown 2.5 s after the last; a hit's first frames)
 	int last = -1;              // (the energy last frame; -1 not known yet)
 	int hit = 0, hits = 0, total = 0, all = 0, best = 0;
 	uint64_t at = 0;            // (the frame of the last hit)
 	bool any = false;
-	bool recovered = true;      // (the fighter able to act since the last hit: 3 frames in a row, a hit's own first frames still showing it free)
-	int free_run = 0;
-	static bool can_act(int phase) { return phase == 0 || phase == 1 || phase == 5 || phase == 6; }
+	bool over = true;           // (the combo over: the fighter free, down or rising at some frame since the last hit)
 	// a frame's energy: a fall is a hit. phase: the fighter's (View::phase; -1 not known)
 	void frame(int energy, uint64_t now, int phase = -1)
 	{
 		if (last >= 0 && energy < last) {
 			const int d = last - energy;
-			const bool on = phase >= 0 ? !recovered : now - at <= uint64_t(COMBO_GAP);
+			const bool on = phase >= 0 ? !over : now - at <= uint64_t(COMBO_GAP);
 			if (any && on) { hits++; total += d; }
 			else { hits = 1; total = d; }
 			hit = d; at = now; any = true; all += d;
 			if (total > best) best = total;
-			recovered = false; free_run = 0;
-		} else if (phase >= 0) {
-			free_run = can_act(phase) ? free_run + 1 : 0;
-			if (free_run >= 3) recovered = true;
-		}
+			over = false;
+		} else if (phase >= 4 || ((phase == 0 || phase == 1) && now - at > uint64_t(SETTLE))) over = true;
 		last = energy;
 	}
 	void refilled(int energy) { last = energy; }   // (put back full: not a hit)
