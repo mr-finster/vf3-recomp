@@ -4728,7 +4728,13 @@ int main(int argc, char **argv)
 	auto open_menu = [&] {
 		if (game.emu_thread.joinable()) game.job_wait();
 		menu.set_title(menu_title());
-		if (menu.ready() && !menu.is_open()) menu.open(main_page());
+		if (menu.ready() && !menu.is_open()) {
+			menu.open(main_page());
+			if (prac.phase != practice_state::OFF && practice_allowed()) {   // (Practice on: straight to its page, the main page under it, as VF1's and VF2's)
+				menu.select_row(online_row() - 1);
+				menu.push(practice_page());
+			}
+		}
 		sync_menu_sound();
 	};
 
