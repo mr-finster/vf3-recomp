@@ -5317,6 +5317,20 @@ int main(int argc, char **argv)
 		else menu.set_banner(press ? std::string(tr::BANNER_PRESS) : wait ? tr::fill(tr::BANNER_WAITING_FOR, { { "name", online.opponent() } }) : "",
 		                     wait == 2 ? std::string(tr::BANNER_TO_PRESS_START) : wait == 3 ? std::string(tr::BANNER_FOR_REMATCH) : wait == 4 ? std::string(tr::BANNER_TO_PRESS_REMATCH) : "", press ? start_button() : "");
 		if (menu.is_open() && online.in_room2()) menu.set_banner("");   // (a Rooms 2 room's banners never over the menu's buttons: its page says the same)
+		{   // (the stage screen: the hidden picks Cheats > Dural's stage gives by its default way, Start + Guard / Punch,
+			// small in the picture's corner: Team Battle's VF3 stage and Dural's, Revision D's Dural's only (it has no VF3 version))
+			const uint32_t md = board.profile->mode;
+			const int scr = md && board.ram.size() > md + 8 ? board.ram[(md + 8) ^ 3] : 0;
+			const bool up = md && board.ram[md ^ 3] == 5 && (scr == 19 || scr == 20) && !menu.is_open() &&
+			                dural_stage::method_of(cfg.dural_stage) == dural_stage::START_GUARD_PUNCH;
+			std::string h;
+			if (up) {
+				if (board.profile == &m3::VF3_TB) h += "<div class=\"h\">" + menu_escape(tr::STAGE_HINT_VF3) + "</div>";
+				h += "<div class=\"h\">" + menu_escape(tr::STAGE_HINT_DURAL) + "</div>";
+			}
+			if (static bool was = false; was != !h.empty()) { was = !h.empty(); fprintf(stderr, "the stage screen's hint: %s (frame %llu, screen %d)\n", was ? "on" : "off", (unsigned long long)game_frame, scr); }
+			menu.set_stage_hint(h);
+		}
 		// (a Rooms 2 room's next match, seated or watched, on its way: its versus screen, the two at the table as the lobby has
 		// them, held over the last picture till the match is up, how it's going in its line (connecting, catching up), never a
 		// notice's card come and gone between the room's matches: one versus screen from the seat to the fight)

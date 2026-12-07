@@ -83,6 +83,9 @@ public:
 	// Practice: player p's inputs (practice::InputLog's RML, at that side) and the damage under their name (a hit on
 	// them); empty hides each
 	void set_practice(int p, const std::string &inputs, const std::string &damage);
+	// The stage screen's reminder of the hidden picks (Cheats > Dural's stage), its lines as RML: small, in the top left
+	// corner of the stage's big picture (overlay.rml's #shint) ("": none)
+	void set_stage_hint(const std::string &rml);
 	// Over the game, the menu open or not: online play's connection at the bottom (empty hides it; level 0 good,
 	// 1 fair, 2 poor), a notice for a few seconds near the bottom, and one that stays in the middle while it's
 	// true (empty title: gone)
@@ -147,7 +150,7 @@ private:
 	std::unique_ptr<impl> m;
 	bool m_open = false;
 	std::string m_banner = "\n\n";
-	std::string m_pin[2], m_pdmg[2];
+	std::string m_pin[2], m_pdmg[2], m_shint;
 	std::string m_fps, m_net = "-", m_notice = "\n\n";   // (m_net: the connection's RML and class; m_notice: its title and lines, "\n\n" none)
 	void show_net(const std::string &rml, const char *cls);
 	uint64_t m_toast_until = 0;   // (SDL_GetTicks)

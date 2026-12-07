@@ -153,6 +153,13 @@ void game_menu::set_practice(int p, const std::string &inputs, const std::string
 	}
 }
 
+void game_menu::set_stage_hint(const std::string &rml)
+{
+	if (!m->overlay || rml == m_shint) return;
+	m_shint = rml;
+	if (Rml::Element *e = m->overlay->GetElementById("shint")) e->SetInnerRML(rml);
+}
+
 void game_menu::show_net(const std::string &rml, const char *cls)
 {
 	const std::string key = rml + "\n" + cls;
@@ -1224,7 +1231,7 @@ void game_menu::render(bool fps)
 	if (m_toast_wait > 0 && (!m_open || page_owns_note()) && !held) { m_toast_until = SDL_GetTicks() + uint64_t(m_toast_wait * 1000); m_toast_wait = 0; }
 	if (m_toast_until && SDL_GetTicks() >= m_toast_until) toast("");
 	place_note();
-	if (!m_open && (m_fps.empty() || !fps) && m_pin[0].empty() && m_pin[1].empty() && m_pdmg[0].empty() && m_pdmg[1].empty() && m_net.empty() && !m_toast_until && m_notice == "\n\n" && !m_vs_until && m_banner == "\n\n") return;   // (nothing over the game)
+	if (!m_open && (m_fps.empty() || !fps) && m_pin[0].empty() && m_pin[1].empty() && m_pdmg[0].empty() && m_pdmg[1].empty() && m_shint.empty() && m_net.empty() && !m_toast_until && m_notice == "\n\n" && !m_vs_until && m_banner == "\n\n") return;   // (nothing over the game)
 	if (Rml::Element *e = m->overlay ? m->overlay->GetElementById("fps") : nullptr)
 		e->SetProperty("visibility", fps && !m_open && !m_fps.empty() ? "visible" : "hidden");
 	// the menu is laid out in window pixels, not the game's letterboxed picture
@@ -1236,7 +1243,7 @@ void game_menu::render(bool fps)
 	SDL_GetCurrentRenderOutputSize(m->ren, &w, &h);
 	m->ctx->SetDimensions(Rml::Vector2i(w, h));
 	m->ctx->SetDensityIndependentPixelRatio(dp_of(w, h));
-	if (Rml::Element *e = m->overlay && (!m_pin[0].empty() || !m_pin[1].empty() || !m_pdmg[0].empty() || !m_pdmg[1].empty()) ? m->overlay->GetElementById("prac") : nullptr) {
+	if (Rml::Element *e = m->overlay && (!m_pin[0].empty() || !m_pin[1].empty() || !m_pdmg[0].empty() || !m_pdmg[1].empty() || !m_shint.empty()) ? m->overlay->GetElementById("prac") : nullptr) {
 		// (Practice's: the game's 4:3 picture in the middle of the window, its numbers kept by the fighters on a wide one)
 		const int pw = std::min(w, h * 4 / 3);
 		e->SetProperty("left", std::to_string((w - pw) / 2) + "px");

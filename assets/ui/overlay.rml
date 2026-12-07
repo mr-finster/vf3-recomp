@@ -33,6 +33,10 @@
 		#prac .dr { height: 22dp; line-height: 22dp; margin-bottom: 1dp; padding: 0 5dp; background-color: #00000066; white-space: nowrap; }
 		#prac .dv { display: inline-block; min-width: 30dp; color: #ffd23f; }
 		#prac .dl { }
+		/* the stage screen's reminder of the hidden picks (Cheats > Dural's stage): small, in the top left corner of the
+		   stage's big picture (under the screen's header, over neither the stage cards nor the arcade's own text) */
+		#shint { position: absolute; left: 1.8%; top: 19.2%; font-size: 13dp; font-weight: 600; color: #ffffffdd; }
+		#shint .h { padding: 1dp 5dp; margin-top: 1dp; background-color: #00000088; white-space: nowrap; }
 		#fps {
 			position: absolute;
 			right: 18dp;
@@ -219,5 +223,5 @@
 		#vs .sub { margin-top: 10dp; font-size: 26dp; font-weight: 500; color: #d8ddf5; }
 	</style>
 </head>
-<body><div id="vs"></div><div id="banner"></div><div id="notice"></div><div id="fps"></div><div id="prac"><div id="pin0"></div><div id="pin1"></div><div id="pdmg0"></div><div id="pdmg1"></div></div><div id="net"></div><div id="toast"></div></body>
+<body><div id="vs"></div><div id="banner"></div><div id="notice"></div><div id="fps"></div><div id="prac"><div id="pin0"></div><div id="pin1"></div><div id="pdmg0"></div><div id="pdmg1"></div><div id="shint"></div></div><div id="net"></div><div id="toast"></div></body>
 </rml>
