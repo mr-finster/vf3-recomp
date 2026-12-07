@@ -1503,6 +1503,7 @@ struct Game
 		if (hud_tags[0] != t0) hud_tags[0] = t0;   // (as it was mostly: nothing done)
 		if (hud_tags[1] != t1) hud_tags[1] = t1;
 	}
+	std::atomic<bool> hud_practice{ false };   // (Practice's fight: the clock and the round markers not shown)
 	std::atomic<bool> hud_room2{ false };   // (a Rooms 2 room's match, played or watched: the game's CHAMPION line not shown, the room's streak in its place)
 	video::HudFlag hud_flags[2];   // (and their countries' flags, beside them: none if not known)
 	std::atomic<int> hud_in{ 3 };   // (who's in the game, as the score holds it: each name shown only while they are; the host's)
@@ -1589,6 +1590,7 @@ struct Game
 				}
 				video::hud_streak(board, above, tags);
 			}
+			if (hud_practice.load(std::memory_order_relaxed)) video::hud_practice(board, above);
 			dural_wide.on = false;
 			if (dural_players.load(std::memory_order_relaxed)) video::dural_cell(board, tiles, above, dural_pic, &dural_wide);   // (her spot's picture)
 			tiles.aligned_tall(below_wide);
@@ -2046,10 +2048,18 @@ int main(int argc, char **argv)
 	uint64_t saved_hash = nvram_hash();
 	bg_saver saver;
 	// (in play: copied for the writer thread, bg_saver; at the quit: written here, the writer finished first)
+	// Practice: the arcade's stage select kept off while it's on (its own stage, no stage screen); the player's own
+	// setting here (-1: not held), put back when Practice ends and the one saved meanwhile
+	int prac_stage_select = -1;
 	auto save_nvram = [&](bool now = false) {
 		if (game.emu_thread.joinable()) game.job_wait();   // (not while a frame runs alongside)
 		if (quit_after >= 0) return;   // test runs leave the saves alone
 		if (nvram_away) return;        // (a netplay match: the host's NVRAM, not this player's)
+		const size_t ss = vf3net::stage_select(board);
+		const bool held = prac_stage_select >= 0 && board.profile->settings.at && ss < board.backup.size();
+		const uint8_t forced = held ? board.backup[ss] : 0;
+		if (held) board.backup[ss] = uint8_t(prac_stage_select);   // (saved as the player has it)
+		struct put_back { std::vector<uint8_t> &b; size_t at; bool on; uint8_t v; ~put_back() { if (on) b[at] = v; } } pb{ board.backup, ss, held, forced };
 		const uint64_t h = nvram_hash();
 		if (h == saved_hash) return;
 		std::filesystem::create_directories(data, ec);
@@ -4540,6 +4550,19 @@ int main(int argc, char **argv)
 	auto practice_hide = [&] { for (int p = 0; p < 2; p++) menu.set_practice(p, "", ""); };
 	auto practice_allowed = [&] { return board.profile && board.profile->practice; };   // (the addresses known: Revision D's, Team Battle's)
 	auto practice_offline = [&] { return online.phase() == Online::Phase::off && !online.in_room2() && !nvram_away; };
+	// (Practice's stage select off: forced while it's on, the player's own back once it's off, every frame and as it ends)
+	auto practice_stage_select = [&](bool on) {
+		const size_t ss = vf3net::stage_select(board);
+		if (!board.profile->settings.at || ss >= board.backup.size() || nvram_away) return;
+		if (on) {
+			if (prac_stage_select < 0) { prac_stage_select = board.backup[ss]; fprintf(stderr, "practice: the stage select off for it (the setting %d kept)\n", prac_stage_select); }
+			board.backup[ss] = 1;
+		} else if (prac_stage_select >= 0) {
+			board.backup[ss] = uint8_t(prac_stage_select);
+			fprintf(stderr, "practice: the stage select setting back (%d)\n", prac_stage_select);
+			prac_stage_select = -1;
+		}
+	};
 	auto practice_begin = [&](bool keep_recording) {
 		const auto rec = prac.dummy.rec;
 		reset_game();   // (closes the menu)
@@ -4553,11 +4576,13 @@ int main(int argc, char **argv)
 		if (prac.phase == practice_state::OFF) return;
 		prac = practice_state();
 		practice_hide();
+		practice_stage_select(false);
 		reset_game();
 		fprintf(stderr, "practice: off\n");
 	};
 	// (any restart of the game (a setting changed, F3) ends Practice: its own start restarts the game first, then sets it)
 	practice_restarted = [&] {
+		practice_stage_select(false);
 		if (prac.phase == practice_state::OFF) return;
 		prac = practice_state();
 		practice_hide();
@@ -4906,9 +4931,11 @@ int main(int argc, char **argv)
 	// (the presses, the cursor, the stage), then in the fight the frame before's damage read, the energies refilled,
 	// the clock and the rounds held, a round's end undone, and the dummy's inputs (player 2's) for this frame
 	auto practice_frame = [&](m3::Controls &c) {
-		if (prac.phase == practice_state::OFF) return;
-		if (!practice_allowed()) { prac = practice_state(); practice_hide(); return; }
-		if (!practice_offline() || match_on) { prac = practice_state(); practice_hide(); fprintf(stderr, "practice: off (online)\n"); return; }
+		game.hud_practice = false;
+		if (prac.phase == practice_state::OFF) { practice_stage_select(false); return; }
+		if (!practice_allowed()) { prac = practice_state(); practice_hide(); practice_stage_select(false); return; }
+		if (!practice_offline() || match_on) { prac = practice_state(); practice_hide(); practice_stage_select(false); fprintf(stderr, "practice: off (online)\n"); return; }
+		practice_stage_select(true);
 		using namespace practice;
 		auto bits_of = [&](int p) {
 			return uint8_t((c.punch[p] ? P : 0) | (c.kick[p] ? K : 0) | (c.guard[p] ? G : 0) | (c.escape[p] ? E : 0) |
@@ -4957,6 +4984,7 @@ int main(int argc, char **argv)
 		if (prac.phase == practice_state::SELECT && cfg.practice_stage && (mode == 5 || mode == 6 || (mode == 7 && screen < 105)))
 			ram.set_stage(cfg.practice_stage - 1);
 		if (prac.phase != practice_state::FIGHT) return;
+		game.hud_practice = true;   // (its fight: no clock, no round markers on the HUD)
 		if (prac.was_recording && !prac.recording) {   // (a recording over, stopped or 10 s: played back)
 			prac.dummy.kind = cfg.practice_dummy = PLAYBACK; prac.dummy.at = 0;
 			fprintf(stderr, "practice: recorded %zu frames, played back\n", prac.dummy.rec.size());

@@ -356,4 +356,29 @@ bool hud_streak(const m3::Model3 &board, std::vector<uint32_t> &above, const std
 	return true;
 }
 
+bool hud_practice(const m3::Model3 &board, std::vector<uint32_t> &above)
+{
+	if (board.tile_ram.size() < 0x100000 || above.size() < size_t(W) * H) return false;
+	const uint32_t reg = board.tile_regs[0x60 / 4];
+	if (!(reg & 0x80000000u) || (reg & 0x3FF) || ((reg >> 16) & 0x1FF)) return false;   // (layer A on and unscrolled)
+	const uint32_t *map = reinterpret_cast<const uint32_t *>(board.tile_ram.data() + 0xF8000);
+	int p1_first = 0, p2_last = 0;
+	if (!fight_hud(map, p1_first, p2_last)) return false;
+	// (the map as a fight has it, both programs: the clock's box columns 27-34 of rows 2-6, the bars ending at 26 and
+	// 35; the round markers rows 6 and 7, fight_hud's columns. Whole cells cleared, as TileGen::aligned places them)
+	constexpr int S = 2;
+	auto clear = [&](int row, int c) {
+		for (int y = row * 8 - S; y < row * 8 - S + 8; y++)
+			for (int x = c * 8 - S; x < c * 8 - S + 8; x++)
+				if (x >= 0 && x < W && y >= 0 && y < H) above[size_t(y) * W + x] = 0;
+	};
+	for (int row = 2; row <= 6; row++)
+		for (int c = 27; c <= 34; c++) clear(row, c);
+	for (int row = 6; row <= 7; row++) {
+		for (int c = p1_first; c <= 25; c++) clear(row, c);
+		for (int c = 36; c <= p2_last; c++) clear(row, c);
+	}
+	return true;
+}
+
 } // namespace video

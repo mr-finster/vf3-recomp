@@ -35,6 +35,10 @@ bool hud_names(const m3::Model3 &board, std::vector<uint32_t> &above, const std:
 // The picture only, as hud_names: nothing written to the board. False if the HUD wasn't there
 bool hud_streak(const m3::Model3 &board, std::vector<uint32_t> &above, const std::string tags[2]);
 
+// Practice (main.cpp): the round's clock (its box over the middle) and both rows of round markers taken out of the
+// picture (their tiles' pixels, the 3D under them shows), the energy bars and names left. False if the HUD wasn't there
+bool hud_practice(const m3::Model3 &board, std::vector<uint32_t> &above);
+
 // A line of the game's letters over a bar (' ' where none): the places of its CHAMPION n WIN(S) and CHALLENGER (hud_streak's)
 std::vector<bool> hud_words(const std::string &line);
 
