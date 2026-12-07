@@ -5129,7 +5129,7 @@ int main(int argc, char **argv)
 			for (int p = 0; p < 2; p++) {
 				int e;
 				if (!ram.energy(p, e) || prac.full[p] <= 0) continue;
-				if (e < prac.full[p] && (e * 3 < prac.full[p] || !prac.dmg[p].shown(prac.frame))) { ram.set_energy(p, prac.full[p]); e = prac.full[p]; }
+				if (e < prac.full[p] && (e * 3 < prac.full[p] || prac.dmg[p].over || !prac.dmg[p].shown(prac.frame))) { ram.set_energy(p, prac.full[p]); e = prac.full[p]; }
 				prac.dmg[p].refilled(e);
 			}
 			prac.counter_hit.frame(ram, cfg.practice_counter_hit);
