@@ -328,13 +328,14 @@ struct CounterHit {
 			ram.set8(st, uint8_t(ram.u8(st) | 0x40));
 			ram.set8(fl, uint8_t(ram.u8(fl) | 0x80));
 			ram.set8(dm, 0xFF);
-		} else if (set) {   // (taken off again, unless the dummy's started a move of its own meanwhile)
-			if (r && ram.phase(1) == 0) {
+		} else if (set) {   // (taken off again once the dummy's free (phase 0): kept pending through a move or a hit it's in)
+			if (!r) set = false;
+			else if (ram.phase(1) == 0) {
 				ram.set8(st, uint8_t((ram.u8(st) & ~0x40) | (was[0] & 0x40)));
 				ram.set8(fl, uint8_t((ram.u8(fl) & ~0x80) | (was[1] & 0x80)));
 				ram.set8(dm, was[2]);
+				set = false;
 			}
-			set = false;
 		}
 	}
 };
