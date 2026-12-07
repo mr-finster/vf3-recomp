@@ -42,6 +42,22 @@ struct DuralPatch
 	size_t legacy_count;
 };
 
+// Practice (src/host/practice.h): where the program keeps what Practice reads and writes, its work RAM and a
+// fighter's record (offsets into it); practice.h's Ram says what each is
+struct PracticeRam
+{
+	uint32_t screen;       // a byte: the screen within the mode (18 the select, 105 then 106 fighting, 29-34 a round over)
+	uint32_t records;      // two words: each fighter's record
+	uint32_t clock;        // a word: the round's clock in frames
+	uint32_t stage;        // a byte: the stage's number
+	uint32_t select_row;   // a byte: player 1's row at the select (the column the byte after; player 2's 0x80 on)
+	uint32_t joined;       // a byte: 0x10 player 1 in, 0x20 player 2
+	// a fighter's record: its facing word (0x40 in its first byte: facing left), the impact byte, the energy
+	// (halfword), the state word, the phase byte, the move's flags (a word), the move's damage (a byte)
+	uint32_t facing, impact, energy, state, phase, move_flags, move_damage;
+	uint8_t stage_id[13];  // the stage screen's 13 stages in its order, as the stage's numbers
+};
+
 struct Profile
 {
 	const char *set;     // MAME's set: the zip's name ("vf3" for vf3.zip) and the online game
@@ -122,10 +138,13 @@ struct Profile
 	// 0x200000; with it, the DIP switches 7 and 8 on (0x4280) let the game read all eight, which turn on its displays
 	// (Model3::debug_mode)
 	uint32_t debug_flags;
+
+	const PracticeRam *practice;   // Practice's addresses (none: not known for this program, no Practice)
 };
 
 extern const Profile VF3_REV_D, VF3_TB;
 extern const DuralPatch REV_D_DURAL, TB_DURAL;
+extern const PracticeRam REV_D_PRACTICE, TB_PRACTICE;
 extern const Profile *const PROFILES[];   // every program known, Revision D first; nullptr after the last
 const Profile *find_profile(const char *set);   // by MAME's set name ("vf3", "vf3tb"); nullptr if none
 

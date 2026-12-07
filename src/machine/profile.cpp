@@ -97,6 +97,18 @@ const RomFile TB_ROMS[] = {
 
 } // namespace
 
+// Practice's (found by RAM diffs, pokes and the program's own code: practice.h's Ram)
+const PracticeRam REV_D_PRACTICE = {
+	0x102010, 0x102108, 0x106014, 0x10607C, 0x108044, 0x10009F,
+	0x00, 0x44, 0x56, 0x58, 0x72, 0x1684, 0x16A2,
+	{ 14, 9, 12, 4, 1, 5, 2, 7, 11, 8, 6, 15, 13 },   // (the stage screen's table, 0x70418)
+};
+// Team Battle's: Revision D's, each checked in a Team Battle practice (the select's screens and cursor, the joins, the
+// stage set, the clock held, the energies, a guard's impact and the phase (Counter), the facing (Playback), a counter
+// hit's damage 20 with it off, 27 on (the same hit); its counter hit code 0x16158-0x16258 Revision D's 0x13EC0-0x13FC0
+// with the same record offsets); its stage screen's table 0x76CF0 is Revision D's 13 bytes (dural_stage.h)
+const PracticeRam TB_PRACTICE = REV_D_PRACTICE;
+
 const Profile VF3_REV_D = {
 	"vf3", "Virtua Fighter 3 (Revision D)", "Virtua Fighter 3", nullptr, true, REV_D_ROMS, sizeof REV_D_ROMS / sizeof REV_D_ROMS[0],
 	// the boot copy (docs/step1-measure.md)
@@ -124,6 +136,7 @@ const Profile VF3_REV_D = {
 	// (logged per Country, the four, with shots: Japan 948, USA 677, Export and Asia 311)
 	0x10201B,
 	0x102400,   // (r13 - 0x5C00: the code's check 0x28568-0x285D4, the debug mode 0x4250-0x4380)
+	&REV_D_PRACTICE,
 };
 
 // Team Battle: its ROMs, and the addresses found so far; what isn't known yet is 0 (that feature off). Online: only
@@ -160,6 +173,7 @@ const Profile VF3_TB = {
 	0x1060B0,   // (Revision D's: the same routines at 0x20DD4-0x20E30, r13 the same)
 	0x10201B,   // (Revision D's: Japan 681, USA 797, Export and Asia 300)
 	0x102400,   // (Revision D's: the code's check 0x2B394-0x2B400, the debug mode 0x4828, the same code)
+	&TB_PRACTICE,
 };
 
 const Profile *const PROFILES[] = { &VF3_REV_D, &VF3_TB, nullptr };

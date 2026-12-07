@@ -27,9 +27,9 @@ inline int fighter_row(int f) { return f / 6; }
 inline int fighter_col(int f) { return f % 6; }
 
 // The stage (Practice's setting 0-13): 0 the game's own, else the stage screen's 13 in its order (its table, Revision
-// D 0x70418: 6 in the top row, 7 below), as the stage's number in the game's RAM (STAGE below)
+// D 0x70418, Team Battle 0x76CF0: 6 in the top row, 7 below), as the stage's number in the game's RAM (the profile's
+// PracticeRam::stage_id, Ram::set_stage)
 constexpr int N_STAGES = 13;
-constexpr uint8_t STAGE_ID[N_STAGES] = { 14, 9, 12, 4, 1, 5, 2, 7, 11, 8, 6, 15, 13 };
 
 // The dummy: what player 2 does. Guard is VF's own button: standing it guards highs and mids, crouching (Down) lows
 enum Dummy { STAND, CROUCH, GUARD, GUARD_CROUCH, GUARD_RANDOM, CPU_UNUSED, COUNTER, PLAYBACK, N_DUMMY };   // (COUNTER: guards, then counters; PLAYBACK: a recording, on a loop; 5 kept free: VF2's CPU, not offered)
@@ -227,8 +227,8 @@ struct InputLog {
 	}
 };
 
-// Where Revision D keeps what practice reads and writes (work RAM, the game's addresses; found by RAM diffs, pokes and
-// the program's own code, tools/vf3run and a probe of states saved in a fight). The board's RAM is the PowerPC's
+// Where Revision D (and Team Battle: the same) keeps what practice reads and writes (work RAM, the game's addresses;
+// found by RAM diffs, pokes and the program's own code, tools/vf3run and a probe of states saved in a fight). The board's RAM is the PowerPC's
 // big-endian words in the host's order: a byte at address a is ram[a ^ 3].
 //   0x102008  the game's mode (the profile's): 5 the select, 6 and 7 the VS screen and the fight
 //   0x102010  the screen within it: 18 the character select, 22 the VS screen, 25-28 a round's way in, 105 then 106
@@ -248,41 +248,48 @@ struct InputLog {
 //   0x10607C  the stage (its number; written at the select or the VS screen, the fight's on it)
 //   0x108044, 0x108045  player 1's row and column at the character select (the profile's), player 2's 0x80 on
 //   0x10009F  who's pressed Start into the game: 0x10 player 1, 0x20 player 2 (vf3_netplay.h's joined)
+// The addresses are the profile's (m3::PracticeRam): Revision D's above, Team Battle's the same
 struct Ram {
-	static constexpr uint32_t MODE = 0x102008, SCREEN = 0x102010, RECORDS = 0x102108, CLOCK = 0x106014, ROUNDS = 0x10601A,
-	                          STAGE = 0x10607C, SELECT_ROW = 0x108044, SELECT_COL = 0x108045, JOINED = 0x10009F;
 	static constexpr int FIGHTING = 106;
+	static constexpr size_t N_STAGE_IDS = sizeof m3::PracticeRam::stage_id;
 	m3::Model3 &b;
+	const m3::PracticeRam &a = *b.profile->practice;   // (Practice only where the profile has it: practice_allowed)
 	uint8_t u8(uint32_t a) const { return a < b.ram.size() ? b.ram[a ^ 3] : 0; }
 	void set8(uint32_t a, uint8_t v) { if (a < b.ram.size()) b.ram[a ^ 3] = v; }
 	uint32_t u32(uint32_t a) const { uint32_t v = 0; if (a + 4 <= b.ram.size()) memcpy(&v, &b.ram[a & ~3u], 4); return v; }
 	void set32(uint32_t a, uint32_t v) { if (a + 4 <= b.ram.size()) memcpy(&b.ram[a & ~3u], &v, 4); }
 	int s16(uint32_t a) const { return int16_t(uint16_t(u8(a) << 8 | u8(a + 1))); }
 	void set16(uint32_t a, int v) { set8(a, uint8_t(uint16_t(v) >> 8)); set8(a + 1, uint8_t(v)); }
-	int mode() const { return u8(MODE); }
-	int screen() const { return u8(SCREEN); }
+	int mode() const { return u8(b.profile->mode); }
+	int screen() const { return u8(a.screen); }
+	uint8_t stage() const { return u8(a.stage); }
+	void set_stage(int i) { set8(a.stage, a.stage_id[size_t(i) % N_STAGE_IDS]); }   // (i: the stage screen's, from 0)
+	uint32_t clock() const { return u32(a.clock); }
+	void set_clock(uint32_t v) { set32(a.clock, v); }
+	void no_rounds_won() { set8(b.profile->rounds_p1, 0); set8(b.profile->rounds_p2, 0); }
 	bool fighting() const { return mode() == 7 && screen() == FIGHTING; }
 	// fighter p's record, 0 if it isn't where a fight keeps them
 	uint32_t record(int p) const
 	{
-		const uint32_t r = u32(RECORDS + 4 * uint32_t(p));
+		const uint32_t r = u32(a.records + 4 * uint32_t(p));
 		return r >= 0x100000 && r + 0x1900 <= b.ram.size() ? r : 0;
 	}
-	bool energy(int p, int &e) const { const uint32_t r = record(p); if (!r) return false; e = s16(r + 0x56); return e >= -64 && e <= 1000; }
-	void set_energy(int p, int e) { if (const uint32_t r = record(p)) set16(r + 0x56, e); }
-	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + 0x72) : -1; }
-	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + 0x44) : 0; }
-	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r) & 0x40); }
-	bool striking(int p) const { const uint32_t r = record(p); return r && (u8(r + 0x1685) & 0x80); }   // (its move's flags: a strike)
+	bool energy(int p, int &e) const { const uint32_t r = record(p); if (!r) return false; e = s16(r + a.energy); return e >= -64 && e <= 1000; }
+	void set_energy(int p, int e) { if (const uint32_t r = record(p)) set16(r + a.energy, e); }
+	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + a.phase) : -1; }
+	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + a.impact) : 0; }
+	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r + a.facing) & 0x40); }
+	bool striking(int p) const { const uint32_t r = record(p); return r && (u8(r + a.move_flags + 1) & 0x80); }   // (its move's flags: a strike)
 	// player p's place at the character select (row 0-1, column 0-6), false when not at it
 	bool select_cursor(int p, int &row, int &col) const
 	{
 		if (mode() != 5 || screen() != 18) return false;
 		const uint32_t o = p ? 0x80u : 0u;
-		row = u8(SELECT_ROW + o) & 1; col = u8(SELECT_COL + o);
+		row = u8(a.select_row + o) & 1; col = u8(a.select_row + 1 + o);
 		return col <= 6;
 	}
-	bool joined(int p) const { return (u8(JOINED) >> (4 + p)) & 1; }
+	bool joined(int p) const { return (u8(a.joined) >> (4 + p)) & 1; }
+	uint8_t joins() const { return u8(a.joined); }
 };
 
 // Counter hit: the dummy's record made a strike's starting (its state word's 0x40000000, its move's flags' 0x00800000,
@@ -293,20 +300,21 @@ struct CounterHit {
 	void frame(Ram &ram, bool on)
 	{
 		const uint32_t r = ram.record(1);
+		const uint32_t st = r + ram.a.state, fl = r + ram.a.move_flags + 1, dm = r + ram.a.move_damage;
 		const bool want = on && r && ram.striking(0) && ram.phase(1) == 0;
 		if (want && !set) {
-			was[0] = ram.u8(r + 0x58); was[1] = ram.u8(r + 0x1685); was[2] = ram.u8(r + 0x16A2);
+			was[0] = ram.u8(st); was[1] = ram.u8(fl); was[2] = ram.u8(dm);
 			set = true;
 		}
 		if (want) {
-			ram.set8(r + 0x58, uint8_t(ram.u8(r + 0x58) | 0x40));
-			ram.set8(r + 0x1685, uint8_t(ram.u8(r + 0x1685) | 0x80));
-			ram.set8(r + 0x16A2, 0xFF);
+			ram.set8(st, uint8_t(ram.u8(st) | 0x40));
+			ram.set8(fl, uint8_t(ram.u8(fl) | 0x80));
+			ram.set8(dm, 0xFF);
 		} else if (set) {   // (taken off again, unless the dummy's started a move of its own meanwhile)
 			if (r && ram.phase(1) == 0) {
-				ram.set8(r + 0x58, uint8_t((ram.u8(r + 0x58) & ~0x40) | (was[0] & 0x40)));
-				ram.set8(r + 0x1685, uint8_t((ram.u8(r + 0x1685) & ~0x80) | (was[1] & 0x80)));
-				ram.set8(r + 0x16A2, was[2]);
+				ram.set8(st, uint8_t((ram.u8(st) & ~0x40) | (was[0] & 0x40)));
+				ram.set8(fl, uint8_t((ram.u8(fl) & ~0x80) | (was[1] & 0x80)));
+				ram.set8(dm, was[2]);
 			}
 			set = false;
 		}

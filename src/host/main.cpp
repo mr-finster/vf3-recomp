@@ -3614,6 +3614,7 @@ int main(int argc, char **argv)
 	InputScript::Actions half_act;
 	bool half_left = false;
 	uint64_t half_ns = 0;   // (its first half's time, counted with the frame's)
+	std::function<void()> practice_restarted;   // (Practice: any restart but its own start ends it; set with Practice, below)
 	auto reset_game = [&] {
 		// (never on a match's board, from its start: the host's settings booted, the same on both sides; a reset
 		// there, or a setting changed, and the match goes out of step. end_match gives this player's back first.)
@@ -3630,6 +3631,7 @@ int main(int argc, char **argv)
 		test_pending = in_test = false;
 		fprintf(stderr, "the game restarted\n");
 		clock_reset = true;
+		if (practice_restarted) practice_restarted();
 	};
 	auto toggle_pause = [&] {
 		if (paused) paused = false;
@@ -4533,9 +4535,10 @@ int main(int argc, char **argv)
 		bool was_recording = false;
 		bool recording = false;       // (Record dummy: player 1's controls on the dummy, into dummy.rec)
 		bool redo = false;            // (the dummy's fighter or the stage changed in a fight: the select again once the menu's closed)
+		bool face_right = false; int face_new = 0;   // (the dummy's facing, its record's bit once it's held 2 frames: a throw flips it back and forth for one)
 	} prac;
 	auto practice_hide = [&] { for (int p = 0; p < 2; p++) menu.set_practice(p, "", ""); };
-	auto practice_allowed = [&] { return board.profile == &m3::VF3_REV_D; };   // (the addresses known: Revision D's)
+	auto practice_allowed = [&] { return board.profile && board.profile->practice; };   // (the addresses known: Revision D's, Team Battle's)
 	auto practice_offline = [&] { return online.phase() == Online::Phase::off && !online.in_room2() && !nvram_away; };
 	auto practice_begin = [&](bool keep_recording) {
 		const auto rec = prac.dummy.rec;
@@ -4552,6 +4555,13 @@ int main(int argc, char **argv)
 		practice_hide();
 		reset_game();
 		fprintf(stderr, "practice: off\n");
+	};
+	// (any restart of the game (a setting changed, F3) ends Practice: its own start restarts the game first, then sets it)
+	practice_restarted = [&] {
+		if (prac.phase == practice_state::OFF) return;
+		prac = practice_state();
+		practice_hide();
+		fprintf(stderr, "practice: off (the game restarted)\n");
 	};
 	std::function<menu_page()> practice_page;
 	practice_page = [&] {
@@ -4897,6 +4907,7 @@ int main(int argc, char **argv)
 	// the clock and the rounds held, a round's end undone, and the dummy's inputs (player 2's) for this frame
 	auto practice_frame = [&](m3::Controls &c) {
 		if (prac.phase == practice_state::OFF) return;
+		if (!practice_allowed()) { prac = practice_state(); practice_hide(); return; }
 		if (!practice_offline() || match_on) { prac = practice_state(); practice_hide(); fprintf(stderr, "practice: off (online)\n"); return; }
 		using namespace practice;
 		auto bits_of = [&](int p) {
@@ -4914,22 +4925,25 @@ int main(int argc, char **argv)
 			prac.phase = practice_state::FIGHT; prac.phase_at = prac.frame;
 			for (auto &d : prac.dmg) d.reset();
 			for (auto &l : prac.log) l.reset();
-			fprintf(stderr, "practice: the fight's on (stage %d)\n", ram.u8(Ram::STAGE));
+			fprintf(stderr, "practice: the fight's on (stage %d)\n", ram.stage());
 		} else if (mode == 5 && prac.phase == practice_state::STARTING) {
 			prac.phase = practice_state::SELECT; prac.phase_at = prac.frame; prac.picked = false;
 		}
+		// (Team Battle set to 3 vs 3 (its team_mode byte 0): Down held with each Start, the arcade's way into 1 vs 1)
+		const m3::Profile::Settings &set = board.profile->settings;
+		const bool down_start = set.team_mode && board.backup.size() > size_t(set.at + set.team_mode) && board.backup[set.at + set.team_mode] == 0;
 		if (prac.phase == practice_state::STARTING && mode >= 3 && !ram.joined(0) && since % 40 < 4) {   // (player 1 in: a coin unless free play, Start)
 			if (!board.free_play() && since % 80 < 4) c.coin[0] = true;
-			else c.start[0] = true;
+			else { c.start[0] = true; if (down_start) c.down[0] = true; }
 		}
 		if (prac.phase == practice_state::SELECT) {
-			if (static int was = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.u8(Ram::JOINED) << 16 | mode << 8 | screen) != was) {
-				was = ram.u8(Ram::JOINED) << 16 | mode << 8 | screen;
-				fprintf(stderr, "practice: frame %llu joined %02x mode %d screen %d\n", (unsigned long long)prac.frame, ram.u8(Ram::JOINED), mode, screen);
+			if (static int was = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.joins() << 16 | mode << 8 | screen) != was) {
+				was = ram.joins() << 16 | mode << 8 | screen;
+				fprintf(stderr, "practice: frame %llu joined %02x mode %d screen %d\n", (unsigned long long)prac.frame, ram.joins(), mode, screen);
 			}
 			if (!ram.joined(1)) {   // (player 2 in, as a challenger: once the select's settled, a Start on its first frames isn't taken)
 				prac.joined_at = 0;
-				if (since >= 60 && since % 40 < 4) { if (!board.free_play() && since % 80 < 4) c.coin[1] = true; else c.start[1] = true; }
+				if (since >= 60 && since % 40 < 4) { if (!board.free_play() && since % 80 < 4) c.coin[1] = true; else { c.start[1] = true; if (down_start) c.down[1] = true; } }
 			} else if (int row, col; !prac.picked && (prac.joined_at ? prac.frame - prac.joined_at >= 30 : (prac.joined_at = prac.frame, false)) && ram.select_cursor(1, row, col)) {   // (its cursor steered to the dummy's fighter)
 				set_bits(1, 0);
 				const int want_r = fighter_row(cfg.practice_fighter), want_c = fighter_col(cfg.practice_fighter), t = since % 12;
@@ -4941,7 +4955,7 @@ int main(int argc, char **argv)
 		}
 		// (the stage asked for: set from the select till the fight's on, the game's own pick overwritten)
 		if (prac.phase == practice_state::SELECT && cfg.practice_stage && (mode == 5 || mode == 6 || (mode == 7 && screen < 105)))
-			ram.set8(Ram::STAGE, STAGE_ID[cfg.practice_stage - 1]);
+			ram.set_stage(cfg.practice_stage - 1);
 		if (prac.phase != practice_state::FIGHT) return;
 		if (prac.was_recording && !prac.recording) {   // (a recording over, stopped or 10 s: played back)
 			prac.dummy.kind = cfg.practice_dummy = PLAYBACK; prac.dummy.at = 0;
@@ -4955,12 +4969,12 @@ int main(int argc, char **argv)
 		if (fight) {
 			if (prac.start_state.empty()) {   // (the fight as it began: a round's end goes back to it)
 				board.save_state(prac.start_state);
-				prac.clock = ram.u32(Ram::CLOCK);
+				prac.clock = ram.clock();
 				for (int p = 0; p < 2; p++) if (int e; ram.energy(p, e)) prac.full[p] = e;
 				fprintf(stderr, "practice: the fight's start kept (energies %d, %d)\n", prac.full[0], prac.full[1]);
 			}
-			ram.set32(Ram::CLOCK, prac.clock);   // (the clock held)
-			ram.set8(Ram::ROUNDS, 0); ram.set8(Ram::ROUNDS + 1, 0);   // (no rounds won: the match never ends)
+			ram.set_clock(prac.clock);   // (the clock held)
+			ram.no_rounds_won();   // (no rounds won: the match never ends)
 			// the frame before's hits, read before the refill
 			for (int p = 0; p < 2; p++) {
 				int e;
@@ -4971,8 +4985,15 @@ int main(int argc, char **argv)
 				if (prac.dmg[p].at != at || prac.dmg[p].hits != was)
 					fprintf(stderr, "practice: a hit on player %d: %d (%d of %d left; %s)\n", p + 1, prac.dmg[p].hit, e, prac.full[p], prac.dmg[p].text().c_str());
 			}
+			if (static int was_f = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.facing_right(0) << 1 | ram.facing_right(1)) != was_f) {   // (tests: each change of sides)
+				was_f = ram.facing_right(0) << 1 | ram.facing_right(1);
+				fprintf(stderr, "practice: frame %llu facing: player 1 %s, the dummy %s (its phase %d)\n", (unsigned long long)prac.frame,
+				        ram.facing_right(0) ? "right" : "left", ram.facing_right(1) ? "right" : "left", ram.phase(1));
+			}
+			if (ram.facing_right(1) == prac.face_right) prac.face_new = 0;
+			else if (++prac.face_new >= 2) { prac.face_right = !prac.face_right; prac.face_new = 0; }
 			View v;
-			v.phase = ram.phase(1); v.impact = ram.impact(1); v.facing_right = ram.facing_right(1);
+			v.phase = ram.phase(1); v.impact = ram.impact(1); v.facing_right = prac.face_right;
 			v.hurt = prac.dmg[1].any && prac.dmg[1].at == prac.frame;
 			// (the energy bars show the damage: a fighter's refilled once not hit for SHOW frames, or at once when low,
 			// under a third, so no hit or combo ever knocks them out)
@@ -4986,7 +5007,7 @@ int main(int argc, char **argv)
 			// the dummy: player 2's own controls left out
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)
-				prac.dummy.rec.push_back(ram.facing_right(1) ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
+				prac.dummy.rec.push_back(prac.face_right ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
 				set_bits(1, mine); set_bits(0, 0);
 				if (prac.dummy.rec.size() >= RECORD_MAX) prac.recording = false;
 			} else {
@@ -5012,6 +5033,7 @@ int main(int argc, char **argv)
 			for (auto &d : prac.dmg) d.reset();
 			prac.dummy.calm();
 			prac.counter_hit = CounterHit();
+			prac.face_right = false; prac.face_new = 0;   // (the fight's start: the dummy on the right)
 			fprintf(stderr, "practice: back to the fight's start%s\n", ok ? "" : " (failed)");
 		}
 		for (int p = 0; p < 2; p++) {
