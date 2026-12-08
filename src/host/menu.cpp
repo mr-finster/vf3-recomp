@@ -1267,7 +1267,7 @@ void game_menu::render(bool fps)
 	// the versus screen or a notice's card is up: place_note)
 	const bool held = m_vs_until || m_notice != "\n\n";
 	if (held && m_toast_until) { const uint64_t now = SDL_GetTicks(); m_toast_wait = m_toast_until > now ? double(m_toast_until - now) / 1000.0 : 0.01; m_toast_until = 0; }
-	if (m_toast_wait > 0 && (!m_open || page_owns_note()) && !held) { m_toast_until = SDL_GetTicks() + uint64_t(m_toast_wait * 1000); m_toast_wait = 0; }
+	if (m_toast_wait > 0 && !held) { m_toast_until = SDL_GetTicks() + uint64_t(m_toast_wait * 1000); m_toast_wait = 0; }
 	if (m_toast_until && SDL_GetTicks() >= m_toast_until) toast("");
 	place_note();
 	if (!m_open && (m_fps.empty() || !fps) && m_pin[0].empty() && m_pin[1].empty() && m_pdmg[0].empty() && m_pdmg[1].empty() && m_shint.empty() && m_net.empty() && !m_toast_until && m_notice == "\n\n" && !m_vs_until && m_banner == "\n\n") return;   // (nothing over the game)
