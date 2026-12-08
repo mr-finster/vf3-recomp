@@ -124,6 +124,13 @@ std::array<Look, FIGHTERS> Book::worn_by(int pl) const
 int Profile::online_fighter() const
 {
 	if (online >= 0 && online < FIGHTERS && !worn(online).made()) return online;
+	// (none chosen: the first fighter whose look shows, colours, outfit, parts or voice; a look of the moves alone only
+	// if none shows)
+	for (int f = 0; f < FIGHTERS; f++) {
+		Look l = worn(f);
+		l.moves = fighter_look::OWN;
+		if (!l.made()) return f;
+	}
 	for (int f = 0; f < FIGHTERS; f++) if (!worn(f).made()) return f;
 	return -1;
 }

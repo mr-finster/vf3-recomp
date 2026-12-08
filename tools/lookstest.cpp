@@ -277,6 +277,20 @@ int main()
 		expect(!b.save(std::filesystem::temp_directory_path().string() + "/no-such-folder/looks.ini"), "a save that can't be written says so");
 		printf("looks.ini: saved twice and read back each time (4 profiles, 40 looks); a failed save reported\n");
 	}
+	// ---- the online look picked when none's chosen: the first whose look shows, not one of the moves alone ----
+	{
+		looks::Profile p;
+		expect(p.online_fighter() == -1, "no look: none online");
+		p.worn(1).moves = 5;
+		expect(p.online_fighter() == 1, "the moves alone: still sent when nothing shows");
+		p.worn(4).skin = fighter_look::rgb15(0x804020);
+		expect(p.online_fighter() == 4, "a look that shows before one of the moves alone");
+		p.worn(2).voice = 7;
+		expect(p.online_fighter() == 2, "a voice shows");
+		p.online = 1;
+		expect(p.online_fighter() == 1, "the one chosen kept");
+		printf("online look: the first fighter whose look shows, the moves alone only if none does, a chosen one kept\n");
+	}
 	printf(failures ? "lookstest: %d FAILED\n" : "lookstest: all passed\n", failures);
 	return failures ? 1 : 0;
 }
