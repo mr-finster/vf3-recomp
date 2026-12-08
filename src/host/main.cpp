@@ -148,7 +148,8 @@
 //                        practice.h's counters()), counter hit h (1 on), hitboxes x (1 on, 0 off; none: as set).
 //                        VF3_TEST_HITBOXES_LOG=1: each frame a strike can hit, whether its spheres touch the dummy
 //                        (hitboxes.h's test) and the impact the game gave it. VF3_TEST_HITBOXES_SHOT=n: the first n
-//                        pictures with an attack's spheres to build/host_hitboxes_k.png. VF3_TEST_RECORD=n: Record dummy n frames into
+//                        pictures with an attack's spheres to build/host_hitboxes_k.png (VF3_TEST_HITBOXES_FADES=1: only
+//                        those with a fading attack and a struck sphere). VF3_TEST_RECORD=n: Record dummy n frames into
 //                        the fight, 3 s of it, then played back. VF3_TEST_PRACTICE_LOG=1: the select's joins logged
 //   VF3_TEST_CHIME_WAV=f the match found chime's sound (the game's coin, made at the start) to f, a .wav
 //   VF3_TEST_FREECAM_PATH=f the free camera flown along the path in f (free_cam_path.h: keys, orbits round the fighters,
@@ -3338,7 +3339,8 @@ int main(int argc, char **argv)
 		SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
 		for (const hitboxes::Circle &c : hb_circles) {
 			const float cx = mid.x + c.x * kx, cy = mid.y + c.y * ky, rx = std::max(1.5f, c.r * kx), ry = std::max(1.5f, c.r * ky);
-			const SDL_FColor fill{ float(c.rgba & 0xFF) / 255, float((c.rgba >> 8) & 0xFF) / 255, float((c.rgba >> 16) & 0xFF) / 255, (c.rgba & 0xFFFFFF) == hitboxes::RED ? 0.5f : 0.2f };
+			const bool strong = (c.rgba & 0xFFFFFF) != hitboxes::BLUE && (c.rgba & 0xFFFFFF) != hitboxes::GREEN;   // (an attack, a struck sphere)
+			const SDL_FColor fill{ float(c.rgba & 0xFF) / 255, float((c.rgba >> 8) & 0xFF) / 255, float((c.rgba >> 16) & 0xFF) / 255, (strong ? 0.5f : 0.2f) * float(c.rgba >> 24) / 255 };
 			const int at = int(vx.size());
 			vx.push_back({ { cx, cy }, fill, { 0, 0 } });
 			for (int i = 0; i < N; i++) {
@@ -3355,7 +3357,7 @@ int main(int argc, char **argv)
 				const float a = float(i) * 6.2831853f / N;
 				edge.push_back({ cx + rx * std::cos(a), cy + ry * std::sin(a) });
 			}
-			SDL_SetRenderDrawColor(ren, uint8_t(c.rgba), uint8_t(c.rgba >> 8), uint8_t(c.rgba >> 16), (c.rgba & 0xFFFFFF) == hitboxes::RED ? 255 : 200);
+			SDL_SetRenderDrawColor(ren, uint8_t(c.rgba), uint8_t(c.rgba >> 8), uint8_t(c.rgba >> 16), uint8_t(((c.rgba & 0xFFFFFF) == hitboxes::BLUE || (c.rgba & 0xFFFFFF) == hitboxes::GREEN ? 200 : 255) * (c.rgba >> 24) / 255));
 			SDL_RenderLines(ren, edge.data(), int(edge.size()));
 		}
 	};
@@ -5083,7 +5085,11 @@ int main(int argc, char **argv)
 		const bool fight = ram.fighting();
 		if (fight && cfg.practice_hitboxes) {   // (the spheres as this frame starts: drawn with the 3D it shows, hitboxes.h)
 			static hitboxes::Frame hb_was;
+			static hitboxes::Fades hb_fades;   // (host-side only: never in savestates or netplay)
+			if (!hb_was.ok()) hb_fades = hitboxes::Fades();
 			game.hb_next = hitboxes::read(board, ram.a.records, hb_was);
+			const int hb_impact[2] = { ram.impact(0), ram.impact(1) };
+			hitboxes::fade(game.hb_next, hb_was, hb_impact, hb_fades);
 			hb_was = game.hb_next;
 			if (static const bool hl = getenv("VF3_TEST_HITBOXES_LOG") != nullptr; hl) {   // (tests: the overlay's hit against the game's)
 				static hitboxes::Frame was;
@@ -6581,7 +6587,14 @@ int main(int argc, char **argv)
 		if (static const int hb_shots = getenv("VF3_TEST_HITBOXES_SHOT") ? atoi(getenv("VF3_TEST_HITBOXES_SHOT")) : 0; hb_shots > 0) {   // (tests: the first n pictures with an attack's spheres, build/host_hitboxes_k.png)
 			static int taken = 0;
 			bool red = false;
-			for (const hitboxes::Circle &c : hb_circles) red |= (c.rgba & 0xFFFFFF) == hitboxes::RED;
+			static const bool fades = getenv("VF3_TEST_HITBOXES_FADES") != nullptr;   // (only pictures with a fading attack and a struck sphere)
+			bool faded = false, struck = false;
+			for (const hitboxes::Circle &c : hb_circles) {
+				red |= (c.rgba & 0xFFFFFF) == hitboxes::RED;
+				faded |= (c.rgba & 0xFFFFFF) == hitboxes::RED && (c.rgba >> 24) < 200 && (c.rgba >> 24) > 60;
+				struck |= (c.rgba & 0xFFFFFF) == hitboxes::YELLOW || (c.rgba & 0xFFFFFF) == hitboxes::ORANGE;
+			}
+			if (fades) red = faded && struck;
 			if (red && taken < hb_shots) { read_window("build/host_hitboxes_" + std::to_string(++taken) + ".png"); fprintf(stderr, "hitboxes: picture %d at game frame %llu\n", taken, (unsigned long long)game_frame); }
 		}
 		if (!story_shot.empty()) { read_window("build/" + story_shot + ".png"); story_shot.clear(); }

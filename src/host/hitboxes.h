@@ -14,7 +14,7 @@
 //           0xFF8084EC + 4 * its +0x16A0 (the move's limb: bit 31 - i for sphere i, e.g. 0x0003F800 a leg's 7) in the
 //           CROM; the other's spheres all count but for those its +0x1D18 masks off (all, at times: -1)
 // What's drawn: each fighter's 28 spheres (player 1 green, player 2 blue, as in VF1 and VF2), and a strike's attacking spheres red while
-// it can hit, as circles of the sphere's size where the game's camera (the main viewport's root matrix) puts them.
+// it can hit (and LINGER frames after, fading; the spheres a landed strike struck yellow, orange guarded: fade()), as circles of the sphere's size where the game's camera (the main viewport's root matrix) puts them.
 // The 3D on show at a frame is the board's of the frame before (its display list: the 3D's models lie on the spheres
 // of the frame before, 8 cm off on average, against 10 cm with the frame's own), so the spheres are taken before
 // each frame runs. Checked (VF3_TEST_HITBOXES_LOG, Revision D and Team Battle, 12000 and 8000 frames of random play
@@ -44,6 +44,11 @@ struct Fighter {
 	uint32_t immune = 0;   // (+0x1D18)
 	uint16_t move = 0;     // (its move, +0x4C)
 	bool landed = false;   // (its move has hit: +0x00's 0x00001000)
+	// host-side fades (fade(), never in the game's RAM, savestates or netplay): an attack's spheres kept red after
+	// it can no longer hit, and the spheres a landed strike struck, each with its alpha (0-255)
+	uint32_t linger = 0, struck = 0;
+	uint8_t linger_a = 0, struck_a = 0;
+	bool guarded = false;   // (the struck strike was guarded)
 };
 struct Frame { Fighter f[2]; bool ok() const { return f[0].ok || f[1].ok; } };
 
@@ -114,9 +119,48 @@ inline bool hits(const Frame &f, int k)
 	return false;
 }
 
+// The fades, once a game frame on the frame just read (impact: each fighter's practice.h impact, 15 guarded): an
+// attack's red spheres kept LINGER frames after it can't hit, fading (a new attack replaces them); a strike that
+// lands (its move's "has hit" newly set, the game's own: read()'s landed) marks the defender's spheres its attacking
+// spheres touched (touch(), the game's test; the nearest one when none quite do) yellow, orange if guarded, for
+// STRUCK frames, fading. The state is the host's own (st), cleared with the fight
+constexpr int LINGER = 20, STRUCK = 30;
+struct Fades { uint32_t linger[2] = {}, struck[2] = {}; int lt[2] = { LINGER, LINGER }, st[2] = { STRUCK, STRUCK }; bool guarded[2] = {}; };
+inline void fade(Frame &f, const Frame &before, const int impact[2], Fades &st)
+{
+	for (int k = 0; k < 2; k++) {
+		Fighter &a = f.f[k], &d = f.f[k ^ 1];
+		if (a.attack) { st.linger[k] = a.attack; st.lt[k] = 0; }
+		else if (st.lt[k] < LINGER) st.lt[k]++;
+		const bool landed_now = a.ok && a.landed && !(before.f[k].ok && before.f[k].landed && before.f[k].move == a.move);
+		if (landed_now && d.ok) {
+			const uint32_t att = a.attack ? a.attack : st.linger[k];
+			uint32_t m = 0;
+			float best = 1e9f; int bj = -1;
+			for (int i = 0; i < PARTS; i++)
+				if (att & (0x80000000u >> i))
+					for (int j = 0; j < PARTS; j++) {
+						if (touch(a.s[i], d.s[j])) m |= 0x80000000u >> j;
+						float g = 0;
+						for (int c = 0; c < 3; c++) g += (a.s[i].p[c] - d.s[j].p[c]) * (a.s[i].p[c] - d.s[j].p[c]);
+						g = std::sqrt(g) - a.s[i].r - d.s[j].r;
+						if (g < best) { best = g; bj = j; }
+					}
+			if (!m && bj >= 0) m = 0x80000000u >> bj;
+			if (m) { st.struck[k ^ 1] = m; st.st[k ^ 1] = 0; st.guarded[k ^ 1] = impact[k ^ 1] == 15; }
+		}
+	}
+	for (int k = 0; k < 2; k++) {
+		Fighter &a = f.f[k];
+		if (!a.attack && st.lt[k] < LINGER) { a.linger = st.linger[k]; a.linger_a = uint8_t(255 * (LINGER - st.lt[k]) / LINGER); }
+		if (st.st[k] < STRUCK) { a.struck = st.struck[k]; a.struck_a = uint8_t(255 * (STRUCK - st.st[k]) / STRUCK); a.guarded = st.guarded[k]; st.st[k]++; }
+	}
+}
+
 // A circle on the 496 x 384 screen, and its colour (red the low byte, alpha the high)
 struct Circle { float x, y, r; uint32_t rgba; };
 constexpr uint32_t BLUE = 0xFF8C3Cu, GREEN = 0x5AE63Cu, RED = 0x2828FFu;   // (red the low byte; player 1, player 2, an attack)
+constexpr uint32_t YELLOW = 0x00FFFFu, ORANGE = 0x0090FFu;                  // (a struck sphere: a hit, a guarded one)
 
 // The circles for frame f (b: the frame before, blended in t of the way, as smooth motion's picture is; null: f's
 // own) seen through the scene's game camera; none without one
@@ -137,7 +181,7 @@ inline void project(const video::Scene &s, const Frame &f, const Frame *b, float
 		const float kx = vp->vp_w / (vp->right - vp->left), ky = vp->vp_h / (vp->top - vp->bottom);
 		out.push_back({ vp->vp_x + kx * (vx / vz - vp->left), vp->vp_y + ky * (vp->top - vy / vz), sp.r * WORLD / vz * kx, rgb | alpha << 24 });
 	};
-	for (int pass = 0; pass < 2; pass++)   // (bodies first, the attacks over them)
+	for (int pass = 0; pass < 3; pass++)   // (bodies first, the struck and the attacks over them)
 		for (int k = 0; k < 2; k++) {
 			const Fighter &fi = f.f[k];
 			if (!fi.ok) continue;
@@ -145,7 +189,10 @@ inline void project(const video::Scene &s, const Frame &f, const Frame *b, float
 			for (int i = 0; i < PARTS; i++) {
 				const bool att = fi.attack & (0x80000000u >> i);
 				if (pass == 0 && !att) one(fi.s[i], bi ? &bi->s[i] : nullptr, k ? BLUE : GREEN, 255);
-				if (pass == 1 && att) one(fi.s[i], bi ? &bi->s[i] : nullptr, RED, 255);
+				const uint32_t bit = 0x80000000u >> i;
+				if (pass == 1 && (fi.struck & bit) && fi.struck_a) one(fi.s[i], bi ? &bi->s[i] : nullptr, fi.guarded ? ORANGE : YELLOW, fi.struck_a);
+				if (pass == 2 && att) one(fi.s[i], bi ? &bi->s[i] : nullptr, RED, 255);
+				if (pass == 2 && !att && (fi.linger & bit) && fi.linger_a) one(fi.s[i], bi ? &bi->s[i] : nullptr, RED, fi.linger_a);
 			}
 		}
 }
