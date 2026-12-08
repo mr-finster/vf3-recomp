@@ -53,8 +53,9 @@ struct PracticeRam
 	uint32_t select_row;   // a byte: player 1's row at the select (the column the byte after; player 2's 0x80 on)
 	uint32_t joined;       // a byte: 0x10 player 1 in, 0x20 player 2
 	// a fighter's record: its facing word (0x40 in its first byte: facing left), the impact byte, the energy
-	// (halfword), the state word, the phase byte, the move's flags (a word), the move's damage (a byte)
-	uint32_t facing, impact, energy, state, phase, move_flags, move_damage;
+	// (halfword), the state word, the phase byte, the move's flags (a word), the move's damage (a byte), the energy
+	// bar's (a halfword: the HUD's, eased toward the energy)
+	uint32_t facing, impact, energy, state, phase, move_flags, move_damage, bar;
 	uint8_t stage_id[13];  // the stage screen's 13 stages in its order, as the stage's numbers
 };
 

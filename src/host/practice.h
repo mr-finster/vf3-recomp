@@ -259,6 +259,8 @@ struct InputLog {
 //             +0x56 its energy, a halfword (201 full at the arcade's 200)
 //             +0x58 a word of its state; +0x1684 its move's flags (0x00800000 a strike); +0x16A2 the move's damage
 //             +0x72 a byte, its phase (View::phase)
+//             +0x1C88 its energy bar's, a halfword: each frame a quarter of the way to the energy, rounded down, so
+//                   going up (a refill; never in the arcade) it stops 3 short: a sliver of red left
 //             +0x1800 its input byte (P K G E, then Down Up Right Left)
 //   A counter hit (0x13DE8-0x14084): the one hit's state word with 0x40000000 and move flags with 0x00800000 (a
 //   strike of its own starting), its damage plus half that strike's damage, at most 1.5 times
@@ -294,6 +296,8 @@ struct Ram {
 	}
 	bool energy(int p, int &e) const { const uint32_t r = record(p); if (!r) return false; e = s16(r + a.energy); return e >= -64 && e <= 1000; }
 	void set_energy(int p, int e) { if (const uint32_t r = record(p)) set16(r + a.energy, e); }
+	// the bar's last few up to the energy (its easing up stops 3 short)
+	void settle_bar(int p, int e) { if (const uint32_t r = record(p); r && s16(r + a.bar) < e && s16(r + a.bar) >= e - 3) set16(r + a.bar, e); }
 	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + a.phase) : -1; }
 	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + a.impact) : 0; }
 	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r + a.facing) & 0x40); }

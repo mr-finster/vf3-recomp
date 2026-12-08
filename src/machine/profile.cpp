@@ -100,7 +100,7 @@ const RomFile TB_ROMS[] = {
 // Practice's (found by RAM diffs, pokes and the program's own code: practice.h's Ram)
 const PracticeRam REV_D_PRACTICE = {
 	0x102010, 0x102108, 0x106014, 0x10607C, 0x108044, 0x10009F,
-	0x00, 0x44, 0x56, 0x58, 0x72, 0x1684, 0x16A2,
+	0x00, 0x44, 0x56, 0x58, 0x72, 0x1684, 0x16A2, 0x1C88,
 	{ 14, 9, 12, 4, 1, 5, 2, 7, 11, 8, 6, 15, 13 },   // (the stage screen's table, 0x70418)
 };
 // Team Battle's: Revision D's, each checked in a Team Battle practice (the select's screens and cursor, the joins, the
