@@ -47,6 +47,7 @@ constexpr uint32_t lhz(int rt, int d, int ra) { return D(40, uint32_t(rt), uint3
 constexpr uint32_t xori(int ra, int rs, uint32_t v) { return D(26, uint32_t(rs), uint32_t(ra), int32_t(v)); }
 constexpr uint32_t cmplw(int ra, int rb) { return X(0, uint32_t(ra), uint32_t(rb), 32); }
 constexpr uint32_t li(int rt, int v) { return addi(rt, 0, v); }
+constexpr uint32_t mulli(int rt, int ra, int v) { return D(7, uint32_t(rt), uint32_t(ra), v); }
 constexpr uint32_t srwi(int ra, int rs, int n) { return 21u << 26 | uint32_t(rs) << 21 | uint32_t(ra) << 16 | uint32_t(32 - n) << 11 | uint32_t(n) << 6 | 31u << 1; }
 constexpr uint32_t and_dot(int ra, int rs, int rb) { return X(uint32_t(rs), uint32_t(ra), uint32_t(rb), 28) | 1; }
 // a conditional branch on cr0: lt, gt, eq (bo 12 taken if set, 4 if clear)
@@ -327,6 +328,67 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	p.push_back(lbz(0, lo(custom::ENTRIES) + custom::E_OUTFIT, 8));
 	p.push_back(cmplwi(0, 1));
 	const size_t d2 = p.size(); p.push_back(0);            // bgt done (own)
+	// A mirror of two looks that want different outfits: each wears its own, whoever picks first (the owner: the match
+	// follows the look). The game turns a pick to the other outfit when the other player's fighter is on the one it
+	// would take (+0x70, the costume, their cursor's while they choose: the pick's own test after the Start test, and
+	// the cursor's before it), so player 2's Akira A look picked while player 1's cursor rested on Akira (A) played B,
+	// and player 1's Akira B look, picked next, A: both the other's. So, the other player's fighter on the costume this
+	// look wants and their look for this fighter (staged: what their pick takes) wanting the other outfit, theirs is put
+	// on them first (their +0x70, and the select's copy 3 before their cursor): their cursor's own test then keeps it
+	// (it turns from this player's costume), and so does their pick (the Start test's mask: this pick's, a Start held
+	// for the fighter only once) or their pick already made. The two outfits still differ, as the game needs to tell the
+	// players apart. Their look wanting this same outfit, or theirs none (a Start held, the cursor), the game settles
+	// as ever: then the outfit can differ from the preview and a part that body refuses comes off. Only the looks staged
+	// and the picks decide it, so both sides of a match agree. (Revision D's select, read for it; Team Battle's as made)
+	if (!s.tb) {
+		constexpr uint32_t OBJ = 0x102108, SEL = 0x108042;   // (each side's fighter; player 1's pick, player 2's 0x80 on)
+		struct Skip { size_t at; bool set; Cond c; };
+		std::vector<Skip> skips;
+		auto skip = [&](bool set, Cond c) { skips.push_back({ p.size(), set, c }); p.push_back(0); };
+		auto other_obj = [&] {
+			p.push_back(xori(8, 3, 1));
+			p.push_back(slwi(8, 8, 2));
+			p.push_back(addis(8, 8, ha(OBJ)));
+			p.push_back(lwz(8, lo(OBJ), 8));
+		};
+		p.push_back(mulli(0, 0, 13));
+		p.push_back(add(0, 0, 7));                         // r0: the costume this look wants
+		other_obj();
+		p.push_back(lbz(8, 0x70, 8));
+		p.push_back(cmplw(8, 0));
+		skip(false, EQ);                                   // bne: the other player's fighter isn't on it
+		p.push_back(xori(8, 3, 1));
+		p.push_back(slwi(8, 8, 4));
+		p.push_back(add(8, 8, 7));
+		p.push_back(slwi(8, 8, 4));
+		p.push_back(addis(8, 8, ha(custom::ENTRIES_STAGE)));   // their look for this fighter, as staged
+		p.push_back(lbz(0, lo(custom::ENTRIES_STAGE) + custom::E_FLAGS, 8));
+		p.push_back(andi_(0, 0, 1));
+		skip(true, EQ);                                    // beq: none
+		p.push_back(lbz(0, lo(custom::ENTRIES_STAGE) + custom::E_OUTFIT, 8));
+		p.push_back(cmplwi(0, 1));
+		skip(true, GT);                                    // bgt: theirs as made
+		p.push_back(mulli(0, 0, 13));
+		p.push_back(add(0, 0, 7));                         // r0: the costume their look wants
+		other_obj();
+		p.push_back(lbz(8, 0x70, 8));
+		p.push_back(cmplw(8, 0));
+		skip(true, EQ);                                    // beq: the same one as this look's (the game's to settle)
+		other_obj();
+		p.push_back(stb(0, 0x70, 8));                      // theirs put on them
+		p.push_back(xori(8, 3, 1));
+		p.push_back(slwi(8, 8, 7));
+		p.push_back(addis(8, 8, ha(SEL)));
+		p.push_back(stb(0, lo(SEL), 8));                   // (and the select's copy)
+		const uint32_t back = pat();
+		for (const Skip &k : skips) p[k.at] = bc(k.set, k.c, pick + 4 * uint32_t(k.at), back);
+		// (this look's outfit again)
+		p.push_back(slwi(8, 3, 4));
+		p.push_back(add(8, 8, 7));
+		p.push_back(slwi(8, 8, 4));
+		p.push_back(addis(8, 8, ha(custom::ENTRIES)));
+		p.push_back(lbz(0, lo(custom::ENTRIES) + custom::E_OUTFIT, 8));
+	}
 	p.push_back(xor_(0, 0, 3));                            // (1: the side's other outfit)
 	p.push_back(rlwinm(2, 0, 31, 0, 0));                   // Start held for the side's other, not for its own: the look's
 	                                                       // outfit whatever Start is (the outfit it was made on)
