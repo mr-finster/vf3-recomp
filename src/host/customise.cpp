@@ -185,6 +185,38 @@ int outfit_played(const Host &h, const looks::Look &l)
 	return h.book.made_outfit(prof);
 }
 
+} // namespace (reopened below)
+
+int fit_parts(const Host &h, int fighter, int outfit, looks::Look &l)
+{
+	if (!h.parts_refusal || (l.head < 0 && l.upper < 0 && l.lower < 0)) return 0;
+	const int body = fighter + 13 * outfit;
+	const int8_t hd = l.head, up = l.upper, lo = l.lower;
+	const int8_t tries[7][3] = { { hd, up, lo }, { hd, up, -1 }, { hd, -1, lo }, { hd, -1, -1 }, { -1, up, lo }, { -1, up, -1 }, { -1, -1, lo } };
+	auto had = [](int8_t a, int8_t b) { return a >= 0 && b < 0 ? 1 : 0; };
+	for (const auto &t : tries)
+		if (h.parts_refusal(body, t[0], t[1], t[2]).empty()) {
+			l.head = t[0], l.upper = t[1], l.lower = t[2];
+			return had(hd, l.head) + had(up, l.upper) + had(lo, l.lower);
+		}
+	l.head = l.upper = l.lower = -1;
+	return had(hd, -1) + had(up, -1) + had(lo, -1);
+}
+
+int fit_book(const Host &h)
+{
+	int n = 0;
+	for (int pr = 0; pr < looks::PROFILES; pr++)
+		for (int f = 0; f < looks::FIGHTERS; f++)
+			for (looks::Slot &s : h.book.profiles[size_t(pr)].slots[size_t(f)]) {
+				const int k = fit_parts(h, f, s.look.outfit >= 0 ? s.look.outfit : h.book.made_outfit(pr), s.look);
+				if (k) s.look = looks::normalise(f, s.look), n += k;
+			}
+	return n;
+}
+
+namespace {
+
 void steer(float dt)
 {
 	float turn = 0, zoom = 0, rise = 0;
@@ -278,16 +310,7 @@ menu_page page(Host &h)
 	// version's look, or the outfit changed under it) is taken off as the match's own fallback does (custom::donors_for:
 	// the head kept first, then the upper body), so what's marked worn, what's dimmed, the preview and the match agree
 	// (the owner: Taka-Arashi with another's chest and legs on the screen, worn by none in the match)
-	auto fit = [&h](looks::Look l) {
-		if (!h.parts_refusal || (l.head < 0 && l.upper < 0 && l.lower < 0)) return l;
-		const int body = fighter() + 13 * outfit_played(h, l);
-		const int8_t hd = l.head, up = l.upper, lo = l.lower;
-		const int8_t tries[7][3] = { { hd, up, lo }, { hd, up, -1 }, { hd, -1, lo }, { hd, -1, -1 }, { -1, up, lo }, { -1, up, -1 }, { -1, -1, lo } };
-		for (const auto &t : tries)
-			if (h.parts_refusal(body, t[0], t[1], t[2]).empty()) { l.head = t[0], l.upper = t[1], l.lower = t[2]; return l; }
-		l.head = l.upper = l.lower = -1;
-		return l;
-	};
+	auto fit = [&h](looks::Look l) { fit_parts(h, fighter(), outfit_played(h, l), l); return l; };
 	auto show = [&h, look, send, fit] {
 		hover = -1;
 		if (const looks::Look f = looks::normalise(fighter(), fit(look())); f != look()) { look() = f; h.changed(); }
@@ -376,10 +399,13 @@ menu_page page(Host &h)
 		looks::Look l;
 		if (!looks::read_code(clip_get(), f, l)) { h.menu.toast(tr::CU_CODE_BAD, 3); return; }
 		for (int i = 0; i < ORDER_N; i++) if (ORDER[i] == f) at = i;
-		profile().worn(f) = l;
+		// (a code from a build that took parts this one refuses: those left out, and said)
+		const int out = fit_parts(h, f, outfit_played(h, l), l);
+		profile().worn(f) = looks::normalise(f, l);
 		h.changed();
 		show();
-		h.menu.toast(tr::fill(tr::CU_CODE_PASTED, { { "fighter", NAMES[f] } }), 3);
+		if (out) h.menu.toast(tr::fill(tr::CU_CODE_PASTED_LEFT_OUT, { { "fighter", NAMES[f] }, { "n", std::to_string(out) } }), 5);
+		else h.menu.toast(tr::fill(tr::CU_CODE_PASTED, { { "fighter", NAMES[f] } }), 3);
 	};
 	// (online: one look a side, the profile's online fighter's; shown, stepped through those wearing one, Enter this one's)
 	auto online = [&h, profile](int d) {

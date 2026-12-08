@@ -54,6 +54,13 @@ struct Host
 	std::function<std::string(int body, int head, int upper, int lower)> parts_refusal;
 };
 
+// A look's parts as the match wears them on a fighter's outfit (0 or 1): a part that won't go on that body with the
+// others (a share code or looks.ini from a build that allowed it) taken off as custom::donors_for does (the head kept
+// first, then the upper body); how many parts came off
+int fit_parts(const Host &host, int fighter, int outfit, looks::Look &look);
+// Every saved look of the book's taken that way (looks.ini as it's loaded); how many parts came off in all
+int fit_book(const Host &host);
+
 // The screen (a page to push: menu.push(customise::page(host)))
 menu_page page(Host &host);
 

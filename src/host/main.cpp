@@ -4142,6 +4142,13 @@ int main(int argc, char **argv)
 		if (it != known.end()) return it->second;
 		return known[k] = m3::custom::parts_refusal(board, body, head, upper, lower);
 	};
+	// (looks.ini from a build that took parts this one refuses: those left out, saved so, and said)
+	if (const int out = customise::fit_book(cu)) {
+		fprintf(stderr, "Customize: %d saved parts don't fit their fighters, left out\n", out);
+		book.save(looks_path);
+		cfg.online.look = online_look();
+		menu.toast(tr::fill(tr::CU_INI_LEFT_OUT, { { "n", std::to_string(out) } }), 8);
+	}
 	if (rec_menu) cu.now = [&] { return rec_menu_ns ? rec_menu_ns() : SDL_GetTicksNS(); };
 	cu.demo = [&](const std::vector<customise::Host::DemoStep> &steps) {
 		if (!preview) return;
