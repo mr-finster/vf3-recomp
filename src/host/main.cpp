@@ -5462,7 +5462,7 @@ int main(int argc, char **argv)
 				prac.dmg[p].refilled(e);
 				if (e == prac.full[p]) ram.settle_bar(p, e);
 			}
-			prac.counter_hit.frame(ram, cfg.practice_counter_hit);
+			prac.counter_hit.frame(ram, cfg.practice_counter_hit, cfg.practice_fighter == DURAL && !board.dural_on() ? 0 : cfg.practice_fighter);   // (the dummy's fighter: Akira when there's no Dural on the select)
 			// the dummy: player 2's own controls left out
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)
