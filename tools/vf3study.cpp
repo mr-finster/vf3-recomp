@@ -707,8 +707,8 @@ int main(int argc, char **argv)
 			printf("headfit %d %d: %s\n", int(num(1)), int(num(2)), why.empty() ? "fits" : why.c_str());
 		} else if (c == "partsfit") {   // partsfit BODY HEAD UPPER LOWER (-1 own): whether a look's parts go on a body
 			const int v[4] = { int(strtol(a[1].c_str(), nullptr, 10)), int(strtol(a[2].c_str(), nullptr, 10)), int(strtol(a[3].c_str(), nullptr, 10)), int(strtol(a[4].c_str(), nullptr, 10)) };
-			const std::string why = m3::custom::parts_refusal(board, v[0], v[1], v[2], v[3]);
-			printf("partsfit %d %d %d %d: %s\n", v[0], v[1], v[2], v[3], why.empty() ? "fits" : why.c_str());
+			const m3::custom::Refusal r = m3::custom::parts_refusal_of(board, v[0], v[1], v[2], v[3]);
+			printf("partsfit %d %d %d %d: %s (reason %d, fighter %d)\n", v[0], v[1], v[2], v[3], r.empty() ? "fits" : r.why.c_str(), int(r.code), r.fighter);
 		} else if (c == "noloks" || c == "nolooks") {
 			m3::custom::clear_looks(board);
 		} else if (c == "hairmap") {   // hairmap C PATH: the costume's head's classes and texels (head_classes_dump)

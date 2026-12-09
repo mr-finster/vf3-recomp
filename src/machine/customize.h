@@ -90,6 +90,13 @@ bool head_classes_dump(const Model3 &board, int costume, const char *path);   //
 std::vector<std::string> rect_groups(const Model3 &board, int costume);   // (tests: the colours' texture places by group, logical: x y w h group)   // (tests: the costume's lists A and B, as the ROM has them)
 // The same for a whole look's parts from other costumes (-1 the body's own): its head, upper body and lower body
 std::string parts_refusal(const Model3 &board, int body_costume, int head, int upper, int lower);
+// ... and the reason as a code, with the fighter it names (a costume, 0-25: 13 on the second outfit; -1 none), for the
+// menus' own words (customise.cpp's refusal_text); why: the English, for the log and the tests
+enum Why { WHY_NONE, WHY_OTHER, WHY_PROGRAM, WHY_COSTUME, WHY_NO_OWN_HEAD, WHY_HEAD_ONE, WHY_CHROME, WHY_NO_ROOM, WHY_TOO_BIG,
+           WHY_KNEE_GAP, WHY_FRAME_BIG, WHY_FRAME_SMALL, WHY_OWN_CODE_UPPER, WHY_OWN_CODE_LEGS, WHY_JOINTS_ARMS, WHY_JOINTS_LEGS,
+           WHY_HAIR_ROM, WHY_BELT_APRON, WHY_HIPS_PIECE, WHY_LEG_JOINTS };
+struct Refusal { std::string why; Why code = WHY_NONE; int fighter = -1; bool empty() const { return why.empty(); } };
+Refusal parts_refusal_of(const Model3 &board, int body_costume, int head, int upper, int lower);
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no
 // colours), its look's colours as the table has them
 void recolour_side(Model3 &board, int side);

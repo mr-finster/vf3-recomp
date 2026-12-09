@@ -4184,14 +4184,14 @@ int main(int argc, char **argv)
 		preview->hold(true);
 	};
 	cu.show = [&](int f, const looks::Look &l) { if (preview) preview->want(f, l); };
-	cu.parts_refusal = [&](int body, int head, int upper, int lower) -> std::string {   // (from the ROM alone: worked out once a look)
-		static std::map<int, std::string> known;
+	cu.parts_refusal = [&](int body, int head, int upper, int lower) -> m3::custom::Refusal {   // (from the ROM alone: worked out once a look)
+		static std::map<int, m3::custom::Refusal> known;
 		auto ok = [](int c) { return c >= -1 && c < 26; };
-		if (body < 0 || body >= 26 || !ok(head) || !ok(upper) || !ok(lower)) return "";
+		if (body < 0 || body >= 26 || !ok(head) || !ok(upper) || !ok(lower)) return {};
 		const int k = ((body * 32 + head + 1) * 32 + upper + 1) * 32 + lower + 1;
 		auto it = known.find(k);
 		if (it != known.end()) return it->second;
-		return known[k] = m3::custom::parts_refusal(board, body, head, upper, lower);
+		return known[k] = m3::custom::parts_refusal_of(board, body, head, upper, lower);
 	};
 	// (looks.ini from a build that took parts this one refuses: those left out, saved so, and said)
 	if (const int out = customise::fit_book(cu)) {

@@ -6,6 +6,7 @@
 #pragma once
 #include "menu.h"
 #include "looks.h"
+#include "../machine/customize.h"
 
 #include <cstdint>
 #include <functional>
@@ -49,9 +50,9 @@ struct Host
 	struct DemoStep { uint8_t in; int frames; };
 	std::function<void(const std::vector<DemoStep> &steps)> demo;
 	std::function<uint64_t()> now;   // (the screen's clock in ns, a recording's own (VF3_RECORD_MENU); none: SDL's)
-	// Whether a look's parts from other costumes (0-25, -1 the body's own) go on a body, and why not ("" they do:
-	// custom::parts_refusal)
-	std::function<std::string(int body, int head, int upper, int lower)> parts_refusal;
+	// Whether a look's parts from other costumes (0-25, -1 the body's own) go on a body, and why not (empty: they do;
+	// custom::parts_refusal_of: the reason's code and the fighter it names, said in the menus' language)
+	std::function<m3::custom::Refusal(int body, int head, int upper, int lower)> parts_refusal;
 };
 
 // A look's parts as the match wears them on a fighter's outfit (0 or 1): a part that won't go on that body with the

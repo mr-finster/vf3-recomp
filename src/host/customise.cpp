@@ -54,18 +54,25 @@ std::string E(const std::string &s) { return menu_escape(s); }
 std::string two(int n) { return (n < 10 ? "0" : "") + std::to_string(n); }
 std::string hex6(uint32_t c) { char b[8]; snprintf(b, sizeof b, "%06X", unsigned(c) & 0xFFFFFF); return b; }
 std::string hint(const char *key, tr::text what) { return "<div class=\"hint\"><div class=\"key\">" + E(key) + "</div><div>" + E(what) + "</div></div>"; }
-// custom::parts_refusal's reason (English, from the machine side) as the menus' language shows it
-std::string refusal_text(const std::string &why)
+// custom::parts_refusal_of's reason as the menus' language says it: by its code, the fighter it names put in (a costume:
+// " 2P" on the second outfit); one with no words of its own here, its English
+std::string refusal_text(const m3::custom::Refusal &r)
 {
-	static const std::pair<const char *, tr::text> said[] = {
-		{ "too big for this body's room", tr::CU_WHY_TOO_BIG }, { "leaves a gap at the knee on this body", tr::CU_WHY_KNEE_GAP },
-		{ "this head isn't one piece", tr::CU_WHY_HEAD_ONE }, { "Dural's chrome is one piece", tr::CU_WHY_CHROME },
-		{ "no room for its textures on this body", tr::CU_WHY_NO_ROOM }, { "not this program", tr::CU_WHY_PROGRAM },
-		{ "not a costume", tr::CU_WHY_COSTUME },
+	using namespace m3::custom;
+	static const std::pair<Why, tr::text> said[] = {
+		{ WHY_TOO_BIG, tr::CU_WHY_TOO_BIG }, { WHY_KNEE_GAP, tr::CU_WHY_KNEE_GAP }, { WHY_HEAD_ONE, tr::CU_WHY_HEAD_ONE },
+		{ WHY_CHROME, tr::CU_WHY_CHROME }, { WHY_NO_ROOM, tr::CU_WHY_NO_ROOM }, { WHY_PROGRAM, tr::CU_WHY_PROGRAM },
+		{ WHY_COSTUME, tr::CU_WHY_COSTUME }, { WHY_NO_OWN_HEAD, tr::CU_WHY_NO_OWN_HEAD },
+		{ WHY_FRAME_BIG, tr::CU_WHY_FRAME_BIG }, { WHY_FRAME_SMALL, tr::CU_WHY_FRAME_SMALL },
+		{ WHY_OWN_CODE_UPPER, tr::CU_WHY_OWN_CODE_UPPER }, { WHY_OWN_CODE_LEGS, tr::CU_WHY_OWN_CODE_LEGS },
+		{ WHY_JOINTS_ARMS, tr::CU_WHY_JOINTS_ARMS }, { WHY_JOINTS_LEGS, tr::CU_WHY_JOINTS_LEGS },
+		{ WHY_HAIR_ROM, tr::CU_WHY_HAIR_ROM }, { WHY_BELT_APRON, tr::CU_WHY_BELT_APRON },
+		{ WHY_HIPS_PIECE, tr::CU_WHY_HIPS_PIECE }, { WHY_LEG_JOINTS, tr::CU_WHY_LEG_JOINTS },
 	};
-	for (const auto &[en, t] : said)
-		if (why == en) return t;
-	return why;
+	const std::string who = r.fighter >= 0 && r.fighter < 26 ? std::string(SHORT[r.fighter % 13]) + (r.fighter >= 13 ? " 2P" : "") : std::string();
+	for (const auto &[code, t] : said)
+		if (r.code == code) return tr::fill(t, { { "fighter", who } });
+	return r.why;
 }
 std::string possessive(int f) { return tr::fill(tr::CU_MV_ALL_OF, { { "fighter", SHORT[f] } }); }
 

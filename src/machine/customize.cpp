@@ -1781,7 +1781,7 @@ struct Island
 	std::vector<uint8_t> cells;    // (its own 32 x 32 cells in its box, w / 32 x h / 32: islands' boxes may overlap)
 	bool has(unsigned tx, unsigned ty) const { return tx >= x && tx < x + w && ty >= y && ty < y + h && cells[(ty - y) / 32 * (w / 32) + (tx - x) / 32]; }
 };
-struct Plan { bool ok = false; std::string why; std::vector<Island> islands; };
+struct Plan { bool ok = false; std::string why; Why code = WHY_NONE; std::vector<Island> islands; };
 // The models of a costume's lists with no copy in the ROM's model table (size 0: the game draws them straight from the
 // ROM, their texture places fixed) and the places they draw, by a survey of every costume in a match (vf3study survey,
 // random play, both sides): their places can't be read from the table, and a donor's texels put there showed on them
@@ -1803,11 +1803,11 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 {
 	Plan pl;
 	if (d.head >= 0) {
-		if (!head_of(b, s, body).ok) { pl.why = "this body has no head of its own to take off"; return pl; }
-		if (!head_of(b, s, d.head).ok) { pl.why = "this head isn't one piece"; return pl; }
+		if (!head_of(b, s, body).ok) { pl.why = "this body has no head of its own to take off"; pl.code = WHY_NO_OWN_HEAD; return pl; }
+		if (!head_of(b, s, d.head).ok) { pl.why = "this head isn't one piece"; pl.code = WHY_HEAD_ONE; return pl; }
 	}
 	for (int c : { d.upper, d.lower })
-		if (c >= 0 && (c % 13 == 9 || body % 13 == 9)) { pl.why = "Dural's chrome is one piece"; return pl; }
+		if (c >= 0 && (c % 13 == 9 || body % 13 == 9)) { pl.why = "Dural's chrome is one piece"; pl.code = WHY_CHROME; return pl; }
 	// the cells: 64 x 16 (2048 x 512 logical); usable: the body's places (its head set's, its body set's) and the free
 	// ones; used: every texture of the body's it keeps
 	constexpr int CW = 64, CH = 16;
@@ -1977,6 +1977,7 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			for (int y = 0; y < CH; y++) { for (int x = 0; x < CW; x++) { const size_t c = size_t(y * CW + x); fputc(!usable[c] ? ' ' : taken[c] ? '#' : used[c] ? 'u' : '.', stderr); } fputc('\n', stderr); }
 		}
 		pl.why = "no room for its textures on this body";
+		pl.code = WHY_NO_ROOM;
 		return pl;
 	}
 	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
@@ -2288,6 +2289,8 @@ std::string fighter_name(int c)
 struct Composed
 {
 	std::string why;
+	Why code = WHY_NONE;   // (and the fighter it names, a costume: -1 none)
+	int who = -1;
 	Plan plan;
 	std::vector<uint16_t> a, bl;
 	uint32_t parts[19], skeleton[51], x38[26];
@@ -2297,15 +2300,23 @@ struct Composed
 Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 {
 	Composed cm;
-	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; return cm; }
+	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
 	for (int c : { d.head, d.upper, d.lower })
-		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; return cm; }
+		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
 	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
 	if (d.upper >= 0 || d.lower >= 0) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
 		const float r = frame_of(b, s, U) / std::max(0.01f, frame_of(b, s, L));
-		if (r > 1.25f) { cm.why = d.upper >= 0 ? "too big for " + fighter_name(L) + "'s frame" : "too small for " + fighter_name(U) + "'s frame"; return cm; }
-		if (r < 0.8f) { cm.why = d.upper >= 0 ? "too small for " + fighter_name(L) + "'s frame" : "too big for " + fighter_name(U) + "'s frame"; return cm; }
+		if (r > 1.25f) {
+			cm.why = d.upper >= 0 ? "too big for " + fighter_name(L) + "'s frame" : "too small for " + fighter_name(U) + "'s frame";
+			cm.code = d.upper >= 0 ? WHY_FRAME_BIG : WHY_FRAME_SMALL, cm.who = (d.upper >= 0 ? L : U) % 13;
+			return cm;
+		}
+		if (r < 0.8f) {
+			cm.why = d.upper >= 0 ? "too small for " + fighter_name(L) + "'s frame" : "too big for " + fighter_name(U) + "'s frame";
+			cm.code = d.upper >= 0 ? WHY_FRAME_SMALL : WHY_FRAME_BIG, cm.who = (d.upper >= 0 ? L : U) % 13;
+			return cm;
+		}
 	}
 	// a body's chest and arms, or its legs, that its own code moves (Jeffry's and Wolf's chests, Lau's shoes, Kage's
 	// second outfit's trousers: list A's, not the part list's) can't be taken off or put on another
@@ -2319,6 +2330,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
 				if (w != 0xFFFFFFFF && std::find(A.begin(), A.end(), uint16_t(w)) != A.end()) {
 					cm.why = fighter_name(c) + (c >= 13 ? " 2P" : "") + (upper ? "'s chest and arms move by their own code" : "'s legs move by their own code");
+					cm.code = upper ? WHY_OWN_CODE_UPPER : WHY_OWN_CODE_LEGS, cm.who = c;
 					return cm;
 				}
 			}
@@ -2335,6 +2347,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
 				if (w == 0xFFFFFFFF || uint16_t(w) == 0xFFFF || model_size(b, uint16_t(w)) == 0) {
 					cm.why = fighter_name(c) + (c >= 13 ? " 2P" : "") + (upper ? "'s arms are drawn by their joints" : "'s legs are drawn by their joints");
+					cm.code = upper ? WHY_JOINTS_ARMS : WHY_JOINTS_LEGS, cm.who = c;
 					return cm;
 				}
 			}
@@ -2345,14 +2358,18 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	// back of Jacky's head, the owner)
 	if (d.head >= 0) {
 		const Head hd = head_of(b, s, d.head);
-		if (hd.ok && b.peek32(0xFFA10000 + 8 * uint32_t(hd.assembly)) == 0) { cm.why = fighter_name(d.head) + "'s hair is drawn straight from the ROM: it can't go on another body"; return cm; }
+		if (hd.ok && b.peek32(0xFFA10000 + 8 * uint32_t(hd.assembly)) == 0) {
+			cm.why = fighter_name(d.head) + "'s hair is drawn straight from the ROM: it can't go on another body";
+			cm.code = WHY_HAIR_ROM, cm.who = d.head % 13;
+			return cm;
+		}
 	}
 	// Taka-Arashi's belt and apron are drawn by his own code on his hips and chest: another's chest or legs under them
 	// came out in pieces (the owner: broken combos with the larger fighters)
-	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; return cm; }
+	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
 	// Shun's own piece at his hips (drawn by his code between his hips and legs) hangs out as a long stick under another's
 	// legs (Akira's, Wolf's, Taka-Arashi's: seen in matches)
-	if (d.lower >= 0 && B % 13 == 8) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; return cm; }
+	if (d.lower >= 0 && B % 13 == 8) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
 	// a donor's legs with joints the body hasn't (Shun has no joints between the hips and knees but the four the knees'):
 	// those connectors had no entries of the body's to be built by, and one hung from the hips as a long stick (another's
 	// chest with joints Shun hasn't comes out whole: their connectors just aren't drawn)
@@ -2361,10 +2378,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 			if (upper_joint(k)) continue;
 			const uint32_t bw = joint_word(b, s, B, k), dw = joint_word(b, s, d.lower, k);
 			const bool bh = bw != 0xFFFFFFFF && uint16_t(bw) != 0xFFFF, dh = dw != 0xFFFFFFFF && uint16_t(dw) != 0xFFFF;
-			if (dh && !bh) { cm.why = fighter_name(d.lower) + (d.lower >= 13 ? " 2P" : "") + "'s legs have joints this body hasn't"; return cm; }
+			if (dh && !bh) { cm.why = fighter_name(d.lower) + (d.lower >= 13 ? " 2P" : "") + "'s legs have joints this body hasn't"; cm.code = WHY_LEG_JOINTS, cm.who = d.lower; return cm; }
 		}
 	cm.plan = plan_for(b, s, B, d);
-	if (!cm.plan.ok) { cm.why = cm.plan.why; return cm; }
+	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
 	const std::vector<uint16_t> A = rom_list(b, s.list_a, B), Bl = rom_list(b, s.list_b, B);
 	// the head: the donor's mesh to face in the body's place (its eyes after when they aren't in it), its assembly and
@@ -2424,7 +2441,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	// the side's polygon RAM: every model of both lists
 	uint32_t words = 0;
 	for (const auto *l : { &a2, &b2 }) for (uint16_t id : *l) words += model_size(b, id);
-	if (words > AREA_WORDS) { cm.why = "too big for this body's room"; return cm; }
+	if (words > AREA_WORDS) { cm.why = "too big for this body's room"; cm.code = WHY_TOO_BIG; return cm; }
 	// each list's models go through the game's load buffer (0xA0000) before the polygon RAM, and the nodes' writes are
 	// queued right after it (0xDB000): a list over 0xEC00 words writes over them, and its models' nodes point anywhere
 	// (huge stray planes and no hair: Aoi's head on Sarah's second outfit, list B 0xEE99). The head's assembly goes in
@@ -2434,10 +2451,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 		const auto it = std::find(b2.begin(), b2.end(), cm.hd.assembly);
 		if (it != b2.end()) { b2.erase(it); a2.push_back(cm.hd.assembly); }
 	}
-	if (list_words(a2) > LIST_WORDS || list_words(b2) > LIST_WORDS) { cm.why = "too big for this body's room"; return cm; }
+	if (list_words(a2) > LIST_WORDS || list_words(b2) > LIST_WORDS) { cm.why = "too big for this body's room"; cm.code = WHY_TOO_BIG; return cm; }
 	// Akira's legs (either outfit's) on Sarah's first outfit: the preview's deeper stance opens a gap at the knee (the
 	// donor's joint-bend list closes it in a fight's stance only); Sarah's second outfit has no room for them anyway
-	if (B == 2 && (d.lower == 0 || d.lower == 13)) { cm.why = "leaves a gap at the knee on this body"; return cm; }
+	if (B == 2 && (d.lower == 0 || d.lower == 13)) { cm.why = "leaves a gap at the knee on this body"; cm.code = WHY_KNEE_GAP; return cm; }
 	return cm;
 }
 
@@ -2459,15 +2476,17 @@ Donors donors_for(const Model3 &b, const Sites &s, int B, const Look &l)
 
 } // namespace
 
-std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lower)
+Refusal parts_refusal_of(const Model3 &b, int body, int head, int upper, int lower)
 {
 	const Sites *s = sites_for(b.profile);
-	if (!s) return "not this program";
+	if (!s) return { "not this program", WHY_PROGRAM, -1 };
 	Donors d;
 	d.head = head == body ? -1 : head, d.upper = upper == body ? -1 : upper, d.lower = lower == body ? -1 : lower;
-	if (!d.any()) return "";
-	return compose(b, *s, body, d).why;
+	if (!d.any()) return {};
+	const Composed cm = compose(b, *s, body, d);
+	return { cm.why, cm.why.empty() ? WHY_NONE : cm.code == WHY_NONE ? WHY_OTHER : cm.code, cm.code == WHY_NONE ? -1 : cm.who };
 }
+std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lower) { return parts_refusal_of(b, body, head, upper, lower).why; }
 std::string head_refusal(const Model3 &b, int body, int head) { return parts_refusal(b, body, head, -1, -1); }
 // (tests: a costume's head pieces, each with its first texture's place: "id x,y wxh"; or the models given)
 std::vector<std::string> rect_groups(const Model3 &b, int c)
