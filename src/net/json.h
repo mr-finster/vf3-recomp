@@ -69,7 +69,7 @@ struct Parser
 				case 'u': {   // (as '?' outside ASCII: nothing here needs more)
 					if (e - p < 5) return false;
 					unsigned c = 0;
-					if (sscanf(std::string(p + 1, 4).c_str(), "%4x", &c) != 1) return false;
+					if (sscanf(std::string(p + 1, 4).c_str(), "%4x", &c) != 1 || c == 0) return false;   // (no NUL inside a string)
 					out += c < 0x80 ? char(c) : '?';
 					p += 4;
 					break;
