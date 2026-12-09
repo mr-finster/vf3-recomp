@@ -89,7 +89,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .lands span { display: inline-flex; align-items: center; }
 .lands .more { color: var(--muted); }
 
-/* the four games: each its number in its own colour, its players, its versions; one chosen shows its rooms only */
+/* the four games: each its players online, big in its own colour (a dim 0 when none), its name, its versions; one chosen shows its rooms only */
 .games { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 32px; }
 .games.picked { margin-bottom: 12px; }
 .gm { position: relative; display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding: 16px 18px 14px 21px; text-align: left; color: var(--ink);
@@ -97,10 +97,9 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 .gm::before { content: ""; position: absolute; top: 0; bottom: 0; left: 0; width: 3px; background: var(--c); }
 .gm:hover { border-color: var(--line-2); }
 .gm[aria-pressed="true"] { background: var(--panel-2); border-color: var(--c); }
-.gm .num { font-size: 72px; line-height: 0.82; font-weight: 700; font-style: italic; letter-spacing: -0.02em; color: var(--c); }
+.gm .num { font-size: 72px; line-height: 0.82; font-weight: 700; font-style: italic; letter-spacing: -0.02em; color: var(--c); font-variant-numeric: tabular-nums; }
+.gm .num.none { opacity: 0.35; }
 .gm .nm { margin-top: 10px; font-size: 17px; font-weight: 500; color: var(--row); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.gm .ct { margin-top: 2px; font-size: 15px; font-weight: 500; color: var(--muted); font-variant-numeric: tabular-nums; }
-.gm .ct b { font-size: 22px; font-weight: 600; color: var(--ink); margin-right: 4px; }
 .gm .qm { display: block; margin-top: 2px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .vers { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .ver { display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px 0.1em; font: 500 14px/1 var(--font); color: var(--muted); background: transparent;
@@ -1320,12 +1319,12 @@ const GAMES = [
 	{ id: "vf4evo", series: "vf4", name: "Virtua Fighter 4 Evolution", short: "VF4 Evo", ver: "Evo", app: "Virtua Fighter 4 Recomp", also: ["vf4evoct"] },
 	{ id: "vf4tuned", series: "vf4", name: "Virtua Fighter 4 Final Tuned", short: "VF4 FT", ver: "Final Tuned", app: "Virtua Fighter 4 Recomp" },
 ];
-// (the four games, each its number in its own colour: the games' own icons' colours)
+// (the four games, each its players' count in its own colour: the games' own icons' colours)
 const SERIES = [
-	{ id: "vf1", num: "1", name: "Virtua Fighter", c: "#4d86ff" },
-	{ id: "vf2", num: "2", name: "Virtua Fighter 2", c: "#ff5a4f" },
-	{ id: "vf3", num: "3", name: "Virtua Fighter 3", c: "#2fc4a6" },
-	{ id: "vf4", num: "4", name: "Virtua Fighter 4", c: "#a070ff" },
+	{ id: "vf1", name: "Virtua Fighter", c: "#4d86ff" },
+	{ id: "vf2", name: "Virtua Fighter 2", c: "#ff5a4f" },
+	{ id: "vf3", name: "Virtua Fighter 3", c: "#2fc4a6" },
+	{ id: "vf4", name: "Virtua Fighter 4", c: "#a070ff" },
 ];
 const sets_of = (g) => [g.id, ...(g.also || [])];
 const REGIONS = { AF: "Africa", AN: "Antarctica", AS: "Asia", EU: "Europe", NA: "N. America", OC: "Oceania", SA: "S. America" };
@@ -1483,14 +1482,11 @@ function draw_games() {
 		b.setAttribute("role", "button");
 		b.dataset.k = "game:" + s.id;
 		b.setAttribute("aria-pressed", view.series === s.id ? "true" : "false");
-		b.appendChild(el("span", "num", s.num)).setAttribute("aria-hidden", "true");
+		const total = counted(ids, "total");
+		const ct = b.appendChild(el("span", "num" + (data && total ? "" : " none"), data ? total : "–"));
+		ct.setAttribute("aria-label", fill(T.online, { n: data ? total : "–" }));
 		b.appendChild(el("span", "nm", s.name));
-		const ct = b.appendChild(el("span", "ct"));
-		const [before, after] = T.online.split("{n}");
-		if (before) ct.appendChild(document.createTextNode(before));
-		ct.appendChild(el("b", "", data ? counted(ids, "total") : "–"));
-		if (after) ct.appendChild(document.createTextNode(after));
-		const older = Math.min(counted(ids, "older"), counted(ids, "total"));
+		const older = Math.min(counted(ids, "older"), total);
 		if (older) ct.title = fill(T.older, { n: older });
 		const q = counted(ids, "searching"), w = counted(ids, "watching");
 		if (data && (q || w))
