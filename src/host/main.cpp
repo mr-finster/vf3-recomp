@@ -5273,6 +5273,14 @@ int main(int argc, char **argv)
 		if (device) {
 			crt_paint.lost();
 			for (auto &t : flag_tex) if (t) { SDL_DestroyTexture(t); t = nullptr; }   // (made again when next drawn)
+			if (preview_tex) {   // (Customize's preview: made again from its last picture, which may be the last for a while)
+				SDL_DestroyTexture(preview_tex);
+				preview_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, preview_w, preview_h);
+				if (preview_tex) {
+					SDL_SetTextureScaleMode(preview_tex, SDL_SCALEMODE_LINEAR);
+					if (preview_px.size() >= size_t(preview_w) * size_t(preview_h)) SDL_UpdateTexture(preview_tex, nullptr, preview_px.data(), preview_w * 4);
+				}
+			}
 		}
 		fprintf(stderr, "the renderer's %s reset: its textures made again\n", device ? "device" : "targets");
 		if (tex3d) { SDL_DestroyTexture(tex3d); tex3d = nullptr; tex_w = tex_h = 0; }
