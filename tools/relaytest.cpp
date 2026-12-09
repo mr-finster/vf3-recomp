@@ -168,6 +168,38 @@ bool run(const Case &c)
 	return ok;
 }
 
+// A Rooms 2 member keeps one link seat after seat: each new opponent's counts start again, not the last one's addresses
+// and strangers carried on (their lines in the log, and on a Mac the Local Network note, from a refusal seats before)
+bool counts_start_again()
+{
+	vfnet::RoomLink a;
+	std::string err;
+	if (!a.open(0, err)) { printf("  open: %s\n", err.c_str()); return false; }
+	a.allow_loopback(true);
+	Forwarder first, second;
+	if (!first.open() || !second.open()) { printf("  a forwarder didn't open\n"); return false; }
+	a.set_peer({ first.address() }, "", true);   // (its knocks go to the first opponent: counted)
+	const int x = socket(AF_INET, SOCK_DGRAM, 0);   // (and a datagram from no one expected)
+	sockaddr_in to{};
+	to.sin_family = AF_INET;
+	to.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+	to.sin_port = htons(a.local_port());
+	sendto(x, "hello", 5, 0, reinterpret_cast<sockaddr *>(&to), sizeof to);
+	std::this_thread::sleep_for(std::chrono::milliseconds(50));
+	std::vector<uint8_t> got;
+	while (a.recv(got)) {}
+	close(x);
+	auto id = [](const std::string &s) { return s; };
+	const std::string before = a.report(id);
+	a.set_peer({ second.address() }, "", true);
+	const std::string after = a.report(id);
+	const bool ok = before.find(first.address()) != std::string::npos && before.find("no one expected") != std::string::npos &&
+	                after.find(first.address()) == std::string::npos && after.find("no one expected") == std::string::npos;
+	printf("  %-4s the next opponent's counts start again\n", ok ? "ok" : "FAIL");
+	if (!ok) printf("       before: %s\n       after: %s\n", before.c_str(), after.c_str());
+	return ok;
+}
+
 } // namespace
 
 int main(int argc, char **argv)
@@ -199,6 +231,7 @@ int main(int argc, char **argv)
 	int failed = 0, n = 0;
 	for (const Case &c : cases)
 		if (++n == only || !only) failed += !run(c);
+	if (++n == only || !only) failed += !counts_start_again();
 	printf(failed ? "%d FAILED\n" : "all passed\n", failed);
 	return failed ? 1 : 0;
 }

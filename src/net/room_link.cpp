@@ -718,6 +718,11 @@ void RoomLink::set_peer(const std::vector<std::string> &cands, const std::string
 	m->perm_dirty = true;
 	m->punch_until = now_ms() + 30000;
 	m->punch_next = 0;
+	// (each opponent's counts its own: a Rooms 2 member keeps one link for hours, seat after seat, and the last seat's
+	// addresses and a refusal from it grew the log's lines and set the local network's note for every later match)
+	m->counts.clear();
+	m->strangers = 0;
+	m->stranger_from.clear();
 	bool direct = false;   // (the guest's own addresses given, not only its relay's)
 	for (const std::string &a : m->peer) direct = direct || a != m->peer_relay;
 	m->direct_until = host && direct && !m->relay_only ? now_ms() + DIRECT_WAIT_MS : 0;
