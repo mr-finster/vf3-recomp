@@ -84,9 +84,12 @@ got = r.json.rooms[0];
 check(got && got.name === "" && got.region === "" && got.since === 0 && got.streak === 9999 && got.line === 99 && got.ready === 0 && got.phase === "" && got.watchers === 0, "hostile fields: name, region, numbers, phase cleaned", got);
 check(got && got.state === "waiting" && got.table[0] === null && JSON.stringify(got.table[1]) === '{"name":"LAU","country":"CN"}' && !("score" in got) && !("round" in got), "a bad name's seat empty: no match without two, no score", got && got.table);
 check(got && JSON.stringify(got.room2) === '{"code":"QRS2TU"}' && !/lobby\.example|10\.0\.0/.test(r.text), "a bad watch code dropped, nothing else of the lobby's passed on", got && got.room2);
-await reset("ok", r2s([r2({ room2: { code: "abc234" } }), r2({ room2: undefined }), r2({ table: [null, null] }), r2({ table: "AKIRA" }), r2({ state: "open" }), r2({ game: "vf4" })]));
+await reset("ok", r2s([r2({ room2: { code: "abc234" } }), r2({ room2: undefined }), r2({ table: [null, null] }), r2({ table: "AKIRA" }), r2({ state: "open" }), r2({ game: "vf5" })]));
 r = await run();
 check(r.json.rooms.length === 0, "no code (not locked), no one at the table, a bad state or game: not listed", r.json.rooms);
+await reset("ok", r2s([r2({ game: "vf4tuned" }), r2({ game: "vf4cart", room2: { code: "MNB8WQ" } })]));
+r = await run();
+check(r.json.rooms.length === 2 && r.json.rooms[0].game === "vf4tuned" && r.json.rooms[1].game === "vf4cart", "VF4 Recomp's sets: listed, each as its own", r.json.rooms.map((x) => x.game));
 // (locked: listed with no code, none of its codes passed on even if the lobby sent them)
 await reset("ok", r2s([r2({ locked: true, room2: { code: "QRS2TU", watch: "VWXY34" } }), r2({ locked: true, room2: undefined, state: "waiting", score: undefined })]));
 r = await run();

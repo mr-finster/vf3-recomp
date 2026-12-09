@@ -6,7 +6,7 @@
 // The lobby given TIMEOUT_MS; when it fails the last answer is passed on up to STALE_S old marked "stale", and it isn't
 // asked again for FAIL_S. (Only plain data is kept between requests, never a promise: on Workers one request can't
 // safely wait on another's fetch, so each request that misses asks for itself.)
-const GAMES = ['vf1', 'vf2', 'vf3', 'vf3tb'];
+const GAMES = ['vf1', 'vf2', 'vf3', 'vf3tb', 'vf4', 'vf4cart', 'vf4evo', 'vf4evoct', 'vf4tuned'];   // (VF4 Recomp's five sets, each its own, as the lobby counts them)
 const STATES = ['total', 'searching', 'random', 'hosting', 'queued', 'room'];   // (total: the players, each once; queued: in a room's line)
 const FRESH_S = 15, MAX_AGE = 10, STALE_S = 120, FAIL_S = 5, TIMEOUT_MS = 4000;
 let kept = null;   // ({t, body}: this copy's last answer, t when the counts were made)
