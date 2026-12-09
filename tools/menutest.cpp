@@ -730,12 +730,14 @@ int main(int argc, char **argv)
 		key(SDL_SCANCODE_RIGHT);
 		key(SDL_SCANCODE_RETURN);   // (Create room: on Create, a room with the code only, as ever)
 		key(SDL_SCANCODE_RETURN);
-		poll_for(15000, [&] { return !o.room_code().empty() || o.phase() == Online::Phase::off; });
+		poll_for(15000, [&] { return !o.room_code().empty() || (o.phase() == Online::Phase::off && !o.in_room2()); });
 		again();
 		shot("room_host.png", w, h);
 		printf("room: hosting, code %s (%s)\n", o.room_code().c_str(), o.status().c_str());
 		check(o.room_code().size() == 7, "hosting: a code");
 		const std::string kept = o.room_code();
+		for (size_t i = 0; i < gm.row_count(); i++)   // (Copy code: a room as before's first row; a Rooms 2 room's after READY)
+			if (gm.row_label(i) == tr::BUTTON_COPY_CODE.c_str()) gm.select_row(int(i));
 		key(SDL_SCANCODE_RETURN);   // (Copy code)
 		shot("room_copied.png", w, h);
 		char *clip = SDL_GetClipboardText();
@@ -750,7 +752,7 @@ int main(int argc, char **argv)
 		o.set_last_match(m);
 		again();
 		key(SDL_SCANCODE_RETURN);   // (Play again)
-		poll_for(15000, [&] { return !o.room_code().empty() || o.phase() == Online::Phase::off; });
+		poll_for(15000, [&] { return !o.room_code().empty() || (o.phase() == Online::Phase::off && !o.in_room2()); });
 		check(o.room_code() == kept, ("Play again keeps the code (" + o.room_code() + " for " + kept + ")").c_str());
 		o.stop();
 		// joining a code nobody has: it says so, where it stopped
@@ -760,9 +762,9 @@ int main(int argc, char **argv)
 		key(SDL_SCANCODE_RIGHT);
 		key(SDL_SCANCODE_RETURN);
 		text("zzz222");   // (the 6th letter: it joins)
-		check(top() == tr::P_ONLINE.c_str() && o.phase() == Online::Phase::joining, "the 6th letter joins");
+		check(top() == tr::P_ONLINE.c_str() && (o.phase() == Online::Phase::joining || o.in_room2()), "the 6th letter joins");
 		shot("room_joining.png", w, h);
-		poll_for(15000, [&] { return o.phase() == Online::Phase::off; });
+		poll_for(15000, [&] { return o.phase() == Online::Phase::off && !o.in_room2(); });
 		again();
 		shot("room_failed.png", w, h);
 		printf("room: joining ZZZ-222: %s\n", o.join_failure().c_str());
@@ -776,7 +778,7 @@ int main(int argc, char **argv)
 		o.set_last_match(g);
 		again();
 		key(SDL_SCANCODE_RETURN);   // (Play again: joins ZZZ-222, waiting for it)
-		poll_for(6000, [&] { return o.phase() == Online::Phase::off; });
+		poll_for(6000, [&] { return o.phase() == Online::Phase::off && !o.in_room2(); });
 		again();
 		shot("room_patient.png", w, h);
 		check(o.phase() == Online::Phase::joining && o.patient(), ("a guest's Play again waits for the room (" + o.status() + ")").c_str());
