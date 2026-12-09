@@ -92,7 +92,8 @@ private:
 	std::vector<Step> m_demo;
 	size_t m_demo_at = 0;
 	int m_demo_left = 0, m_since_ready = 0;
-	float m_span = 0, m_floor = 0, m_fwd[2] = { 1, 0 };   // (at the round's start: the fighter's parts' height, lowest place, facing)
+	float m_span = 0, m_floor = 0, m_fwd[2] = { 1, 0 }, m_mid[2] = {}, m_feet[3] = {};   // (at the round's start: the fighter's parts' height, lowest place, facing, middle across from their feet, the feet)
+	float m_track[3] = {};   // (the feet's place followed: past a few units' slack)
 	// (the game's view at the round's start's first frame, by a stage model's place then: the scene put back in that view
 	// every frame, so its camera's own moves (a stage's opening sweep still going) don't turn the preview's)
 	bool m_ref_ok = false;

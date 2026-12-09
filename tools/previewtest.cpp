@@ -155,6 +155,17 @@ int main(int argc, char **argv)
 		}
 		return 0;
 	}
+	if (const char *bob = getenv("BOB")) {   // (BOB=n[,k[,dist,rise]]: the showroom n frames, a picture every k: the camera should hold still through the stance's breathing)
+		int n = 120, k = 6;
+		float dist = 2.8f, rise = 0;
+		sscanf(bob, "%d,%d,%f,%f", &n, &k, &dist, &rise);
+		pv.camera(135, dist, rise);
+		for (int i = 0; i <= n; i++) {
+			if (i % k == 0) { char b[32]; snprintf(b, sizeof b, "bob%04d", i); shot(b); }
+			pv.step();
+		}
+		return 0;
+	}
 	for (float yaw : { 135.0f, 90.0f, 0.0f, 180.0f }) {
 		pv.camera(yaw, 2.8f, 0);
 		pv.step();

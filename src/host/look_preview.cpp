@@ -278,6 +278,22 @@ void look_preview::draw()
 			vp.cota /= cvh * lens;
 		}
 	};
+	// whose each viewport is: a fighter's parts are in their own polygon RAM (player 1's from 0x800, player 2's from
+	// 0x1A800); a viewport of ROM models only (the shadows) the nearer fighter's
+	// (each side's polygon RAM: from its load list's first place to the next one's, player 1's from RAM 0x13F000's,
+	// player 2's from 0x13F500's, the stage's from 0x13FA00's (8 bytes an entry: id, size in words, place; those
+	// lists hold the models changed each frame, the static ones after them in the same area): the stage's models come
+	// after the fighters', in RAM the snow stage's ground among them)
+	enum { STAGE, P1, P2 };
+	uint32_t first[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
+	for (int p = 0; p < 3; p++)
+		for (uint32_t e = 0x13F000 + 0x500 * uint32_t(p), k = 0; k < 0xA0; k++, e += 8) {
+			auto w = [&](uint32_t a) { return uint32_t(b.ram[a ^ 3]) << 24 | uint32_t(b.ram[(a + 1) ^ 3]) << 16 | uint32_t(b.ram[(a + 2) ^ 3]) << 8 | b.ram[(a + 3) ^ 3]; };
+			const uint32_t head = w(e), place = w(e + 4);
+			if (head >> 16 == 0xFFFF || !place || place >= 0x100000) break;
+			first[p] = std::min(first[p], place);
+		}
+	const uint32_t from[2] = { first[0], first[1] }, to[2] = { first[1], first[2] == 0xFFFFFFFF ? 0x100000u : first[2] };
 	// (the game's camera still moving after the round's start, a stage's opening sweep (the castle's): the scene put
 	// back in the view of the round's start's first frame, by where a model of the stage's is now and was then, so the
 	// preview's camera, worked out in that view, stays where it was round the fighter. It was worked out each frame in
@@ -321,11 +337,15 @@ void look_preview::draw()
 			m_ref_ok = false;
 			m_refs.clear();
 			m_back = video::Mat4::identity();
+			// (never a fighter's: their viewports hold ROM models of theirs too, a costume's pieces, 76 in Akira's,
+			// and the stage's were fewer, so the camera was kept on his chest and went with his stance's breathing:
+			// the stage behind moving to and fro, turning a little, the owner)
 			size_t best = 0;
 			for (size_t v = 0; v < sc.viewports.size(); v++) {
 				size_t k = 0;
-				for (const video::Model &m : sc.viewports[v].models) k += m.addr >= 0x100000;
-				if (k > best) best = k, m_ref_vp = v;
+				bool fighter = false;
+				for (const video::Model &m : sc.viewports[v].models) k += m.addr >= 0x100000, fighter = fighter || (m.addr >= from[0] && m.addr < to[1]);
+				if (k > best && !fighter) best = k, m_ref_vp = v;
 			}
 			if (best > 48) {   // (not a shadows' viewport): up to 9, spread through its list
 				std::vector<const video::Model *> rom;
@@ -352,22 +372,6 @@ void look_preview::draw()
 	}
 	float turn = 0;
 	bool have_turn = false;
-	// whose each viewport is: a fighter's parts are in their own polygon RAM (player 1's from 0x800, player 2's from
-	// 0x1A800); a viewport of ROM models only (the shadows) the nearer fighter's
-	// (each side's polygon RAM: from its load list's first place to the next one's, player 1's from RAM 0x13F000's,
-	// player 2's from 0x13F500's, the stage's from 0x13FA00's (8 bytes an entry: id, size in words, place; those
-	// lists hold the models changed each frame, the static ones after them in the same area): the stage's models come
-	// after the fighters', in RAM the snow stage's ground among them)
-	enum { STAGE, P1, P2 };
-	uint32_t first[3] = { 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF };
-	for (int p = 0; p < 3; p++)
-		for (uint32_t e = 0x13F000 + 0x500 * uint32_t(p), k = 0; k < 0xA0; k++, e += 8) {
-			auto w = [&](uint32_t a) { return uint32_t(b.ram[a ^ 3]) << 24 | uint32_t(b.ram[(a + 1) ^ 3]) << 16 | uint32_t(b.ram[(a + 2) ^ 3]) << 8 | b.ram[(a + 3) ^ 3]; };
-			const uint32_t head = w(e), place = w(e + 4);
-			if (head >> 16 == 0xFFFF || !place || place >= 0x100000) break;
-			first[p] = std::min(first[p], place);
-		}
-	const uint32_t from[2] = { first[0], first[1] }, to[2] = { first[1], first[2] == 0xFFFFFFFF ? 0x100000u : first[2] };
 	std::vector<int> who(sc.viewports.size(), STAGE);
 	float lo[2] = { 1e30f, 1e30f }, hi[2] = { -1e30f, -1e30f }, sum[2][3] = {};
 	int n[2] = {};
@@ -382,6 +386,7 @@ void look_preview::draw()
 	// from the parts' median place)
 	std::vector<float> ys[2], med[2][3];
 	std::vector<std::array<float, 2>> pts[2];   // (each fighter's parts' places across the floor: x, z)
+	std::vector<std::array<float, 3>> places[2];   // (and in full: x, y, z)
 	for (size_t v = 0; v < sc.viewports.size(); v++) {
 		if (who[v] == STAGE) continue;
 		const int p = (who[v] == P1 ? 0 : 1) ^ SIDE;   // (0 the fighter shown, 1 the other)
@@ -406,6 +411,7 @@ void look_preview::draw()
 			for (int k = 0; k < 3; k++) sum[p][k] += m.matrix.m[12 + k];
 			ys[p].push_back(m.matrix.m[13]);
 			pts[p].push_back({ m.matrix.m[12], m.matrix.m[14] });
+			places[p].push_back({ m.matrix.m[12], m.matrix.m[13], m.matrix.m[14] });
 			n[p]++;
 		}
 	}
@@ -455,8 +461,30 @@ void look_preview::draw()
 		// (the height and the floor as they were at the round's start, standing: kept through the demonstration, so a kick,
 		// a crouch or a lunge doesn't take the camera nearer and back; across, the camera follows)
 		// (and the facing, toward player 2: a hit opponent knocked away or round doesn't swing the camera round)
-		if (m_since_ready <= 1 || m_span <= 0) m_span = hi[0] - lo[0], m_floor = lo[0], m_fwd[0] = c2[0] - c1[0], m_fwd[1] = c2[2] - c1[2];
-		float c[3] = { c1[0], m_floor + m_span * 0.46f + m_height * m_span * 0.5f, c1[2] };
+		// (while no demonstration plays, the camera goes with the fighter's feet, not their parts' middle: that sways
+		// with the stance's breathing, and the camera went with it, the stage behind moving to and fro (the owner); VF4's
+		// looks at the fighter's own place, which stands still. The feet stay put in a stance, but for a few units'
+		// shuffle (left out: followed only past it), and go with the floor where it moves (the raft's). A
+		// demonstration's followed by the middle: a dash or a lunge takes them away)
+		float feet[3] = {};
+		int nf = 0;
+		for (const auto &q : places[0])
+			if (q[1] <= lo[0] + (hi[0] - lo[0]) * 0.1f) { for (int k = 0; k < 3; k++) feet[k] += q[k]; nf++; }
+		if (nf) for (float &f : feet) f /= float(nf);
+		else feet[0] = c1[0], feet[1] = lo[0], feet[2] = c1[2];
+		if (m_since_ready <= 1 || m_span <= 0) {
+			m_span = hi[0] - lo[0], m_floor = lo[0], m_fwd[0] = c2[0] - c1[0], m_fwd[1] = c2[2] - c1[2];
+			for (int k = 0; k < 3; k++) m_feet[k] = m_track[k] = feet[k];
+			m_mid[0] = c1[0] - feet[0], m_mid[1] = c1[2] - feet[2];
+		}
+		const float slack = m_span * 0.03f;
+		for (int k = 0; k < 3; k++) {
+			const float d = feet[k] - m_track[k];
+			if (std::fabs(d) > slack) m_track[k] += d > 0 ? d - slack : d + slack;
+			feet[k] = m_track[k];
+		}
+		const bool still = m_demo.empty();
+		float c[3] = { still ? feet[0] + m_mid[0] : c1[0], m_floor + m_span * 0.46f + m_height * m_span * 0.5f + (still ? feet[1] - m_feet[1] : 0), still ? feet[2] + m_mid[1] : c1[2] };
 		float fwd[3] = { m_fwd[0], 0, m_fwd[1] };
 		const float fl = std::sqrt(fwd[0] * fwd[0] + fwd[2] * fwd[2]);
 		if (fl > 1e-3f) fwd[0] /= fl, fwd[2] /= fl;
