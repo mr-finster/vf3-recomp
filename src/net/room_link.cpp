@@ -34,6 +34,8 @@ namespace vfnet {
 
 namespace {
 
+constexpr double DIRECT_WAIT_MS = 1500;   // (a host's wait for a direct way before a relay's: direct_until)
+
 double now_ms() { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
 // "1.2.3.4:5678" / "[v6]:5678": its address part
@@ -229,6 +231,14 @@ struct RoomLink::Impl
 	bool have_last = false, is_locked = false;
 	Way last, way;
 	double punch_until = 0, punch_next = 0;
+	// A host's wait for a direct way (from set_peer, this long at most): a guest's hello through a relay isn't let up to
+	// the session meanwhile, so the first good hello (which the session locks onto) is a direct one whenever direct gets
+	// through in time. Both sides' NATs open only once each has sent the other's address something (the guest's hellos,
+	// the host's knocks), a round trip or so, while a relay's way can be open already (its permission still kept from
+	// the seat before): Rooms 2's matches settled on the relay with direct working. Only when the guest gave addresses
+	// of its own besides its relay (a Hide my IP guest has none: no wait). The guest's hellos keep coming every 100 ms
+	// meanwhile, so nothing the other side sends changes: only which of them the host answers first.
+	double direct_until = 0;
 
 	~Impl()
 	{
@@ -667,6 +677,9 @@ void RoomLink::set_peer(const std::vector<std::string> &cands, const std::string
 	m->perm_dirty = true;
 	m->punch_until = now_ms() + 30000;
 	m->punch_next = 0;
+	bool direct = false;   // (the guest's own addresses given, not only its relay's)
+	for (const std::string &a : m->peer) direct = direct || a != m->peer_relay;
+	m->direct_until = host && direct && !m->relay_only ? now_ms() + DIRECT_WAIT_MS : 0;
 	tick();
 }
 
@@ -744,6 +757,8 @@ bool RoomLink::recv(std::vector<uint8_t> &out)
 		if (m->is_locked) {
 			if (!(came == m->way)) continue;   // (another way's, or a stranger's)
 		} else if (m->host) {
+			const bool relayed = came.relay || (!m->peer_relay.empty() && came.to == m->peer_relay);
+			if (relayed && now_ms() < m->direct_until) continue;   // (a direct way's hello waited for a while first)
 			m->last = came;   // (the session locks onto it if its hello is good)
 			m->have_last = true;
 		} else {

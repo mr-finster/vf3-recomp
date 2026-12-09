@@ -9,6 +9,11 @@
 // host without a relay whose knocks come from a port the lobby didn't give (a symmetric NAT), to a guest through its relay only.
 #include "../src/net/room_link.h"
 #include "../src/net/session.h"
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#include <fcntl.h>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -33,7 +38,46 @@ struct Count : vfnet::Game
 
 int late_ms = 0;   // (the servers given this long after the link's made: the lobby slow to answer)
 bool hidden_guest = false;   // (the guest's Hide my IP: through its relay only)
-bool moved_host = false;     // (the host's router maps it to a new port per destination: the lobby's port isn't the one its knocks come from)
+bool moved_host = false;
+int nat_ms = 0;   // (the host's NAT: its address, as the guest is given it, drops everything this long first; a relay's way open at once)
+
+// The host's NAT standing in: a UDP forwarder at the address the guest's given, to the host's real one, and back
+struct Nat
+{
+	int s = -1;
+	sockaddr_in host{}, guest{};
+	bool have_guest = false;
+	double open_at = 0;
+	uint16_t guest_port = 0;   // (only the guest's own socket's: a relay's datagrams to this address would come from the relay's)
+	uint16_t port = 0;
+	bool start(uint16_t host_port, double opens)
+	{
+		s = socket(AF_INET, SOCK_DGRAM, 0);
+		sockaddr_in a{}; a.sin_family = AF_INET; a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		if (s < 0 || bind(s, reinterpret_cast<sockaddr *>(&a), sizeof a) != 0) return false;
+		socklen_t l = sizeof a;
+		getsockname(s, reinterpret_cast<sockaddr *>(&a), &l);
+		port = ntohs(a.sin_port);
+		fcntl(s, F_SETFL, O_NONBLOCK);
+		host.sin_family = AF_INET; host.sin_addr.s_addr = htonl(INADDR_LOOPBACK); host.sin_port = htons(host_port);
+		open_at = opens;
+		return true;
+	}
+	void pump(double now)
+	{
+		uint8_t b[2048];
+		sockaddr_in f{};
+		socklen_t l = sizeof f;
+		for (ssize_t n; (n = recvfrom(s, b, sizeof b, 0, reinterpret_cast<sockaddr *>(&f), &l)) >= 0; l = sizeof f) {
+			if (now < open_at) continue;
+			const bool from_host = f.sin_port == host.sin_port;
+			if (!from_host && ntohs(f.sin_port) != guest_port) continue;
+			if (!from_host) { guest = f; have_guest = true; sendto(s, b, size_t(n), 0, reinterpret_cast<sockaddr *>(&host), sizeof host); }
+			else if (have_guest) sendto(s, b, size_t(n), 0, reinterpret_cast<sockaddr *>(&guest), sizeof guest);
+		}
+	}
+	~Nat() { if (s >= 0) close(s); }
+};     // (the host's router maps it to a new port per destination: the lobby's port isn't the one its knocks come from)
 
 struct Side
 {
@@ -79,6 +123,15 @@ bool run(const char *what, const std::string &server, const std::string &user, c
 	std::vector<std::string> host_said = a.link.candidates();
 	if (moved_host)   // (the ports the lobby gives: one past the real one, where nothing answers)
 		for (std::string &x : host_said) x = x.substr(0, x.rfind(':') + 1) + std::to_string(atoi(x.c_str() + x.rfind(':') + 1) % 65535 + 1);
+	Nat nat;
+	if (nat_ms) {   // (the guest's given the NAT's address for the host's, only that one)
+		std::string real;
+		for (const std::string &x : host_said) if (x.rfind("127.", 0) == 0) real = x;
+		if (real.empty() || !nat.start(uint16_t(atoi(real.c_str() + real.rfind(':') + 1)), now_ms() + nat_ms)) { printf("  FAIL %s: no NAT\n", what); return false; }
+		host_said = { "127.0.0.1:" + std::to_string(nat.port) };
+		const std::string g = b.link.public_address();
+		nat.guest_port = uint16_t(atoi(g.c_str() + g.rfind(':') + 1));
+	}
 	b.link.set_peer(real_addresses ? host_said : nowhere, a.link.relay_address(), false);
 	Count ga, gb;
 	vfnet::Config ca, cb;
@@ -89,10 +142,13 @@ bool run(const char *what, const std::string &server, const std::string &user, c
 	vfnet::Session sb(b.link, gb, { "test", "v1", 1, "GUEST" }, cb, false);
 	double next = now_ms();
 	const double t1 = now_ms();
+	double connected = 0;
 	while ((sa.frame() < 300 || sb.frame() < 300) && sa.state() != vfnet::Session::State::ended && sb.state() != vfnet::Session::State::ended &&
 	       now_ms() - t1 < 20000) {
+		if (nat_ms) nat.pump(now_ms());
 		sa.poll(now_ms());
 		sb.poll(now_ms());
+		if (!connected && sa.state() == vfnet::Session::State::running && sb.state() == vfnet::Session::State::running) connected = now_ms() - t1;
 		if (now_ms() >= next) { sa.step(uint16_t(sa.frame() / 7)); sb.step(uint16_t(sb.frame() / 5)); next += 17.4; }
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
@@ -102,7 +158,7 @@ bool run(const char *what, const std::string &server, const std::string &user, c
 		return ok;
 	}
 	const bool ok = sa.frame() >= 300 && sb.frame() >= 300 && a.link.via_relay() == expect_relay && b.link.via_relay() == expect_relay;
-	printf("  %-4s %s: frames %u/%u in %.1f s; host %s, guest %s; ping %.0f ms\n", ok ? "ok" : "FAIL", what, sa.frame(), sb.frame(), (now_ms() - t1) / 1000,
+	printf("  %-4s %s: connected in %.0f ms, frames %u/%u in %.1f s; host %s, guest %s; ping %.0f ms\n", ok ? "ok" : "FAIL", what, connected, sa.frame(), sb.frame(), (now_ms() - t1) / 1000,
 	       a.link.way().c_str(), b.link.way().c_str(), sa.stats().rtt_ms);
 	return ok;
 }
@@ -130,6 +186,11 @@ int main(int argc, char **argv)
 	hidden_guest = moved_host = true;   // (5 Nov: the host's knocks through the guest's relay from a port it didn't give)
 	if (!only || only == 6) failed += !run("the host's port not the lobby's, the guest through its relay", server, user, pass, false, true, true, false, true);
 	hidden_guest = moved_host = false;
+	// (Dec: a room's match settled on the relay with direct working, the host's NAT open a moment after the relay's way:
+	// the host waits for direct a while, so direct)
+	nat_ms = 400;
+	if (!only || only == 7) failed += !run("the host's NAT open 0.4 s late, both relays ready: direct", server, user, pass, true, true, true, false, false);
+	nat_ms = 0;
 	printf(failed ? "%d FAILED\n" : "all passed\n", failed);
 	return failed ? 1 : 0;
 }
