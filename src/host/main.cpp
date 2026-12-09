@@ -1294,7 +1294,8 @@ struct Game
 	std::vector<uint32_t> below_wide = std::vector<uint32_t>(video::WW * video::HT);   // (widescreen's, and the sky past the screen's top and bottom: tilegen.h)
 	bool full_3d = false;
 	bool no_stage_screen = false;   // (the newest frame's: the character select's or the ranking's, never a stage)
-	bool fight_screen = false;      // (the newest frame's: a fight, mode 7, or its Continue, 8 and 9: Display > HUD Off hides the 2D over it)
+	bool fight_screen = false;      // (the newest frame's: a fight, mode 7: Display > HUD Off hides the 2D over it)
+	bool continue_screen = false;   // (and a lost fight's Continue, 8 then 9: HUD Off hides the HUD's band of it, the countdown kept)
 	// (widescreen's select screens, wide_select.h: the character select or the stage screen, its screen byte; its background)
 	bool select_screen = false;
 	int select_kind = 0, last_select_kind = -1, select_frames = 0;
@@ -1660,7 +1661,8 @@ struct Game
 		// as a stage's letterbox for 20 frames)
 		const int mode = board.profile->mode ? board.ram[board.profile->mode ^ 3] : -1;
 		no_stage_screen = mode == 4 || mode == 5 || mode == 16 || mode == 17;
-		fight_screen = mode == 7 || mode == 8 || mode == 9;   // (and a lost fight's Continue, 8 then 9: its HUD over the fight's stage, vf3-recomp#54)
+		fight_screen = mode == 7;
+		continue_screen = mode == 8 || mode == 9;
 		select_kind = mode == 5 ? board.ram[(board.profile->mode + 8) ^ 3] : 0;
 		select_screen = select_kind == 18 || select_kind == 19 || select_kind == 20;
 		tiles.want_plate = want_plate && select_screen;   // (from the next frame's lines)
@@ -1702,7 +1704,7 @@ struct Game
 		video::Scene scene[2];
 		hitboxes::Frame hb[2];   // (each scene's fighters' spheres: Practice > Hitboxes)
 		int newest = 0;
-		bool have_prev = false, full_3d = false, bg_moved = false, no_stage_screen = false, fight_screen = false, select_screen = false;
+		bool have_prev = false, full_3d = false, bg_moved = false, no_stage_screen = false, fight_screen = false, continue_screen = false, select_screen = false;
 		int select_kind = 0;
 		std::vector<uint32_t> plate, plate_hw;
 		float bg_dx = 0, bg_dy = 0;
@@ -1726,6 +1728,7 @@ struct Game
 		view.full_3d = full_3d;
 		view.no_stage_screen = no_stage_screen;
 		view.fight_screen = fight_screen;
+		view.continue_screen = continue_screen;
 		view.select_screen = select_screen && !plate.empty();
 		view.select_kind = select_kind;
 		if (view.select_screen) { view.plate = plate; view.plate_hw = plate_hw; }
@@ -3469,9 +3472,17 @@ int main(int argc, char **argv)
 		// the game runs as ever: only this picture leaves it out)
 		draw_hitboxes(mid);
 		const bool hud = (cfg.hud || !game.view.fight_screen) && !fc_drawn;
-		if (hud) SDL_RenderTexture(ren, tex_above, nullptr, &mid);
+		// (the Continue screen with HUD Off: the 2D over the 3D from below the HUD's band, the energy bars, timer, names
+		// and rounds won (lines 16-61), the countdown (lines 158-261, the same layer) kept: vf3-recomp#54)
+		const bool hud_band_off = hud && !cfg.hud && game.view.continue_screen;
+		if (hud_band_off) {
+			constexpr int BAND = 96;
+			const SDL_FRect src{ 0, float(BAND), float(video::W), float(video::H - BAND) };
+			const SDL_FRect dst{ mid.x, mid.y + mid.h * BAND / video::H, mid.w, mid.h * (video::H - BAND) / video::H };
+			SDL_RenderTexture(ren, tex_above, &src, &dst);
+		} else if (hud) SDL_RenderTexture(ren, tex_above, nullptr, &mid);
 		if (!fc_drawn) draw_dural_wide(all, mid);
-		if (hud) draw_hud_flags(mid);
+		if (hud && !hud_band_off) draw_hud_flags(mid);
 		if (crt) {
 			SDL_SetRenderTarget(ren, nullptr);
 			crt_paint.draw(ren, crt, nullptr, cfg.crt_colours, cfg.brightness, cfg.gamma);
