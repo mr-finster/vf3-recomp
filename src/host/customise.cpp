@@ -54,6 +54,19 @@ std::string E(const std::string &s) { return menu_escape(s); }
 std::string two(int n) { return (n < 10 ? "0" : "") + std::to_string(n); }
 std::string hex6(uint32_t c) { char b[8]; snprintf(b, sizeof b, "%06X", unsigned(c) & 0xFFFFFF); return b; }
 std::string hint(const char *key, tr::text what) { return "<div class=\"hint\"><div class=\"key\">" + E(key) + "</div><div>" + E(what) + "</div></div>"; }
+// custom::parts_refusal's reason (English, from the machine side) as the menus' language shows it
+std::string refusal_text(const std::string &why)
+{
+	static const std::pair<const char *, tr::text> said[] = {
+		{ "too big for this body's room", tr::CU_WHY_TOO_BIG }, { "leaves a gap at the knee on this body", tr::CU_WHY_KNEE_GAP },
+		{ "this head isn't one piece", tr::CU_WHY_HEAD_ONE }, { "Dural's chrome is one piece", tr::CU_WHY_CHROME },
+		{ "no room for its textures on this body", tr::CU_WHY_NO_ROOM }, { "not this program", tr::CU_WHY_PROGRAM },
+		{ "not a costume", tr::CU_WHY_COSTUME },
+	};
+	for (const auto &[en, t] : said)
+		if (why == en) return t;
+	return why;
+}
 std::string possessive(int f) { return tr::fill(tr::CU_MV_ALL_OF, { { "fighter", SHORT[f] } }); }
 
 const std::array<uint32_t, 16> &chips(int row) { return row == 0 ? looks::clothes_chips() : row == 1 ? looks::skin_chips() : looks::hair_chips(); }
@@ -295,7 +308,7 @@ menu_page page(Host &h)
 		if (!is_part(c) || !h.parts_refusal || head_costume(t) < 0) return "";
 		const looks::Look l = with(look(), c, t);
 		const int body = fighter() + 13 * outfit_played(h, l);
-		return h.parts_refusal(body, l.head, l.upper, l.lower);
+		return refusal_text(h.parts_refusal(body, l.head, l.upper, l.lower));
 	};
 	// (shown as it's played: "as picked" is the select's own outfit for the player whose looks these are, the first for
 	// player 1, the second for player 2 (the select gives player 2 the second unless Start's held): a look on Player 2's

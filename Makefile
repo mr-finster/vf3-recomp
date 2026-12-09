@@ -67,6 +67,9 @@ $(SLJIT_OBJ): third_party/sljit/sljitLir.c
 
 
 $(OBJ)/src/ppc/ppc.o: CXXFLAGS += $(PPC_FLAGS)
+# (and Customize's colours: its float maths picks texels the game hashes, so the same on every machine, an arm64 Mac's
+# clang fusing multiply-adds included)
+$(OBJ)/src/machine/customize.o: CXXFLAGS += $(PPC_FLAGS)
 
 $(OBJ)/%.o: %.cpp
 	@mkdir -p $(dir $@)
