@@ -2322,6 +2322,7 @@ void Online::begin_match(const std::string &who)
 	// (on one network through the relay, only because this Mac may not reach it: slower than need be, said on the
 	// versus screen)
 	local_slow = rooms && room && room->via_relay() && room->local_blocked();
+	began_relayed = rooms && room && room->via_relay();
 	score = {};
 	adelay = {};
 	round_ends_seen = 0;
@@ -2489,6 +2490,10 @@ void Online::poll(double t)
 			log_line("the ping to " + who + " " + std::to_string(int(ms + 0.5)) + " ms: within the " + std::to_string(started_with.max_ping) + " ms allowed");
 			begin_match(check_who);
 		}
+	}
+	if (began_relayed && ph == Phase::playing && room && !room->via_relay()) {
+		began_relayed = local_slow = false;
+		log_line("now directly, " + mask(room->way()) + ": " + room->report(mask));
 	}
 	// the connection in the log every 10 s of a match (what a report needs: the ping, the rollbacks, the waits)
 	if (session && ph == Phase::playing && now - logged_at >= 10000) {

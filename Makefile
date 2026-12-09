@@ -88,6 +88,11 @@ $(BIN)/vf3detect: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/l
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
+# relaytest: a room match's way when the relay answers first: forwarders standing in for both ways, no servers
+$(BIN)/relaytest: $(call objs,$(NET) tools/relaytest.cpp)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+
 $(BIN)/roomtest: $(call objs,$(NET) tools/roomtest.cpp)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
