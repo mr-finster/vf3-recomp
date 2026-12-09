@@ -2461,6 +2461,9 @@ int main(int argc, char **argv)
 			// (a GPU drawn on the CPU: Mesa's llvmpipe or lavapipe, SwiftShader (vf1-recomp#51). Auto put the 3D on the CPU
 			// there and still showed every picture through software Vulkan, slow, and said to install a driver: as with no
 			// Vulkan driver instead, SDL's usual renderer (OpenGL), the CPU's 3D, 1x, said so. Not with the 3D set to GPU)
+			// (Not on Windows: SDL's OpenGL there, asked for by name, is GDI's OpenGL 1.1 on Microsoft's Basic Render Driver
+			// (WARP): its gpu renderer's kept, as before)
+#ifndef _WIN32
 			if (ren && r3d_mode != R3D_GPU) {
 				SDL_GPUDevice *gd = SDL_GetGPURendererDevice(ren);
 				const std::string dn = gd ? SDL_GetStringProperty(SDL_GetGPUDeviceProperties(gd), SDL_PROP_GPU_DEVICE_NAME_STRING, "") : "";
@@ -2475,6 +2478,7 @@ int main(int argc, char **argv)
 #endif
 				}
 			}
+#endif
 			if (!ren && !gpu_soft_here) {
 				fprintf(stderr, "SDL's gpu renderer: %s (SDL's usual renderer, the CPU's 3D)\n", SDL_GetError());
 				// (any SDL_GPU backend here at all? None: no Vulkan driver (Direct3D 12 and Metal aside), so nothing to update or retry)
