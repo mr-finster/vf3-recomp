@@ -21,6 +21,8 @@ void log(const std::string &t);
 bool lobby_key(const std::string &s, size_t n);
 bool lobby_room_code(const std::string &s);
 void goodbye(const std::string &url, const std::string &body);
+void farewell_hold(int d);
+bool quitting_now();
 }
 
 namespace {
@@ -1446,13 +1448,18 @@ void Online::room2_leave(bool keep_watching)
 	} else if (r2_join && r2->step == 1) {
 		// (6g: left while its create or enter is on its way: the lobby makes the member all the same, a ghost holding a place
 		// (a seat) for 30 s. Its answer waited for on a thread of its own (the request's 10 s), the leave sent with it)
+		// (counted as a farewell while it waits, so a quit waits for it too; given up once the quit's wait is over: no
+		// thread started as the program ends)
+		online_detail::farewell_hold(+1);
 		std::thread([f = r2_join, url = lobby_url("/v2/room/leave")] {
-			for (int i = 0; i < 1200 && !f->done.load(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+			for (int i = 0; i < 1200 && !f->done.load() && !online_detail::quitting_now(); i++) std::this_thread::sleep_for(std::chrono::milliseconds(10));
 			Value v;
-			if (!f->done.load() || f->reply.status != 200 || !vfnet::json::parse(f->reply.body, v)) return;
-			const std::string c = v["code"].str(), mid = v["mid"].str(), mkey = v["mkey"].str();
-			if (!online_detail::lobby_room_code(c) || !online_detail::lobby_key(mid, 0) || !online_detail::lobby_key(mkey, 32)) return;
-			online_detail::goodbye(url, "{\"code\":" + quote(c) + ",\"mid\":" + quote(mid) + ",\"mkey\":" + quote(mkey) + "}");
+			if (f->done.load() && !online_detail::quitting_now() && f->reply.status == 200 && vfnet::json::parse(f->reply.body, v)) {
+				const std::string c = v["code"].str(), mid = v["mid"].str(), mkey = v["mkey"].str();
+				if (online_detail::lobby_room_code(c) && online_detail::lobby_key(mid, 0) && online_detail::lobby_key(mkey, 32))
+					online_detail::goodbye(url, "{\"code\":" + quote(c) + ",\"mid\":" + quote(mid) + ",\"mkey\":" + quote(mkey) + "}");
+			}
+			online_detail::farewell_hold(-1);   // (after the goodbye's own count: never 0 in between)
 		}).detach();
 		log("Rooms 2: left before the lobby's answer to entering: the leave sent once it comes");
 	}

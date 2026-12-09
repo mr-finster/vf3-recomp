@@ -113,6 +113,8 @@ void log(const std::string &t) { log_line(t); }
 bool lobby_key(const std::string &s, size_t n);
 bool lobby_room_code(const std::string &s);
 void goodbye(const std::string &url, const std::string &body);   // (a farewell: counted, a quit waits a moment for it)
+void farewell_hold(int d);   // (+1 / -1: a thread that may send a goodbye later, counted as one so a quit waits for it)
+bool quitting_now();         // (flush's time up: a waiting thread gives up)
 } // namespace online_detail
 
 
@@ -139,6 +141,8 @@ static void farewell(const std::string &url, const std::string &body)
 	std::thread([url, body] { vfnet::http::request("POST", url, body, 5000); farewells--; }).detach();
 }
 void online_detail::goodbye(const std::string &url, const std::string &body) { farewell(url, body); }
+void online_detail::farewell_hold(int d) { farewells += d; }
+bool online_detail::quitting_now() { return quitting.load(); }
 
 void Online::flush(int ms)
 {
