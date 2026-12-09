@@ -314,18 +314,14 @@ struct Ram {
 	uint8_t joins() const { return u8(a.joined); }
 };
 
-// Each fighter's standing K's damage, as the game puts it in the record's +0x16A2 as the kick starts (Practice's order,
-// Dural last; read off the dummy's record kicking, Revision D)
-constexpr uint8_t STAND_K_DAMAGE[N_FIGHTERS] = { 25, 20, 25, 30, 30, 25, 25, 25, 25, 25, 20, 30, 20 };
-
-// Counter hit: the dummy's record made a standing K's starting (its state word's 0x40000000, its move's flags'
-// 0x00800000, the move's damage its own fighter's standing K's) while player 1's strike is out and the dummy's free,
-// put back as it was after. The game's counter (0x13DE8) then adds half the countered move's damage (at most 1.5
-// times the hit's): as a real counter of the dummy's standing K
+// Counter hit: the dummy's record made a strike's starting (its state word's 0x40000000, its move's flags'
+// 0x00800000, the move's damage 255) while player 1's strike is out and the dummy's free, put back as it was after.
+// The game's counter (0x13DE8) then adds half the countered move's damage, at most 1.5 times the hit's: with 255 the
+// most, every hit's (a max counter; the float is the same whatever the countered move's damage)
 struct CounterHit {
 	bool set = false;
 	uint8_t was[3] = {};
-	void frame(Ram &ram, bool on, int fighter)
+	void frame(Ram &ram, bool on)
 	{
 		const uint32_t r = ram.record(1);
 		const uint32_t st = r + ram.a.state, fl = r + ram.a.move_flags + 1, dm = r + ram.a.move_damage;
@@ -337,7 +333,7 @@ struct CounterHit {
 		if (want) {
 			ram.set8(st, uint8_t(ram.u8(st) | 0x40));
 			ram.set8(fl, uint8_t(ram.u8(fl) | 0x80));
-			ram.set8(dm, STAND_K_DAMAGE[fighter >= 0 && fighter < N_FIGHTERS ? fighter : 0]);
+			ram.set8(dm, 0xFF);
 		} else if (set) {   // (taken off again once the dummy's free (phase 0): kept pending through a move or a hit it's in)
 			if (!r) set = false;
 			else if (ram.phase(1) == 0) {
