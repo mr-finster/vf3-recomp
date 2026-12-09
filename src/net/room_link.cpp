@@ -803,7 +803,9 @@ bool RoomLink::recv(std::vector<uint8_t> &out)
 				answer[3] = 'A';
 				m->send_counted(came.to, answer, sizeof answer);
 				if (std::find(m->answered.begin(), m->answered.end(), came.to) == m->answered.end() && m->answered.size() < 8) m->answered.push_back(came.to);
-			} else if (m->relayish(m->way) && memcmp(data + 4, m->probe_id, 12) == 0) {
+			} else if (m->relayish(m->way) && m->fell_back_after < 0 && now_ms() < m->upgrade_until && memcmp(data + 4, m->probe_id, 12) == 0) {
+				// (only while this side is still asking: a late or repeated answer after falling back to the relay would
+				// move it direct again with no fall-back left)
 				m->prev = m->way, m->have_prev = true;
 				m->way = came;
 				m->upgrade_until = 0;
@@ -817,7 +819,7 @@ bool RoomLink::recv(std::vector<uint8_t> &out)
 			// (the way, the one before it, or the other side's own address once it's moved there)
 			const bool moved_here = !m->relay_only && m->own_address(came) && std::find(m->answered.begin(), m->answered.end(), came.to) != m->answered.end();
 			if (!(came == m->way) && !(m->have_prev && came == m->prev) && !moved_here) continue;
-			if (came == m->way) m->got_way_at = now_ms();
+			if (!m->relayish(came)) m->got_way_at = now_ms();   // (heard straight from them, at any of their own addresses: the direct way works)
 		} else if (m->host) {
 			const bool relayed = came.relay || (!m->peer_relay.empty() && came.to == m->peer_relay);
 			if (relayed && now_ms() < m->direct_until) continue;   // (a direct way's hello waited for a while first)

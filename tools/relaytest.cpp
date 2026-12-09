@@ -41,6 +41,8 @@ struct Forwarder
 	double delay = 0, open_at = 0, shut_at = 1e300;   // (each datagram held this long; everything dropped before open_at)
 	bool shut_to_guest = true;              // (from shut_at: the guest's way shut too, not only the host's)
 	bool to_guest = true, to_host = true;   // (a direction shut for good)
+	uint16_t no_answers_to = 0;             // (a probe's answer, VFNA, to this side lost: host or guest, 0 none)
+	double answers_late = 0;                // (each VFNA held this much longer than the rest)
 	int passed = 0;
 	struct Held { double at; uint16_t to; std::vector<uint8_t> b; };
 	std::deque<Held> held;
@@ -73,15 +75,18 @@ struct Forwarder
 			else if (p == guest && to_host) to = host;
 			if (!to || t < open_at) continue;
 			if (t >= shut_at && (to == host || shut_to_guest)) continue;   // (gone mid-match: a router's mapping dropped)
-			held.push_back({ t + delay, to, std::vector<uint8_t>(b, b + len) });
+			const bool answer = len >= 4 && memcmp(b, "VFNA", 4) == 0;
+			if (answer && to == no_answers_to) continue;
+			held.push_back({ t + delay + (answer ? answers_late : 0), to, std::vector<uint8_t>(b, b + len) });
 		}
-		while (!held.empty() && held.front().at <= t) {
+		for (auto h = held.begin(); h != held.end();) {   // (in order of when each is due: a late answer overtaken)
+			if (h->at > t) { ++h; continue; }
 			sockaddr_in a{};
 			a.sin_family = AF_INET;
 			a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-			a.sin_port = htons(held.front().to);
-			sendto(s, held.front().b.data(), held.front().b.size(), 0, reinterpret_cast<sockaddr *>(&a), sizeof a);
-			held.pop_front();
+			a.sin_port = htons(h->to);
+			sendto(s, h->b.data(), h->b.size(), 0, reinterpret_cast<sockaddr *>(&a), sizeof a);
+			h = held.erase(h);
 			passed++;
 		}
 	}
@@ -97,6 +102,9 @@ struct Case
 	bool shut_both = true;             // (both ways gone then, or only the one to the host)
 	int stall = 0;                     // (a side not listening from 5.0 s to 6.2 s, a window dragged or a hitch: 1 the host, 2 the guest)
 	bool stall_all = false;            // (its frames held up too, not only its polls: the whole game stopped)
+	bool two_direct = false;           // (two direct ways, each side's probe answered on a different one: the
+	                                   // first's answers to the guest lost, the second's to the host)
+	double answers_late = 0;           // (the direct way's probe answers held this much longer than the rest)
 };
 
 bool run(const Case &c)
@@ -106,17 +114,25 @@ bool run(const Case &c)
 	if (!a.open(0, err) || !b.open(0, err)) { printf("  open: %s\n", err.c_str()); return false; }
 	a.allow_loopback(true);
 	b.allow_loopback(true);
-	Forwarder direct, relay;
-	if (!direct.open() || !relay.open()) { printf("  a forwarder didn't open\n"); return false; }
-	for (Forwarder *f : { &direct, &relay }) f->host = a.local_port(), f->guest = b.local_port();
+	Forwarder direct, relay, direct2;
+	if (!direct.open() || !relay.open() || !direct2.open()) { printf("  a forwarder didn't open\n"); return false; }
+	for (Forwarder *f : { &direct, &relay, &direct2 }) f->host = a.local_port(), f->guest = b.local_port();
 	const double t0 = now_ms();
-	direct.delay = c.direct_delay, direct.open_at = t0 + c.direct_open_ms;
-	direct.to_guest = c.direct_to_guest, direct.to_host = c.direct_to_host;
+	for (Forwarder *f : { &direct, &direct2 }) {
+		f->delay = c.direct_delay, f->open_at = t0 + c.direct_open_ms;
+		f->to_guest = c.direct_to_guest, f->to_host = c.direct_to_host;
+		f->answers_late = c.answers_late;
+		if (c.direct_shut_ms > 0) f->shut_at = t0 + c.direct_shut_ms, f->shut_to_guest = c.shut_both;
+	}
 	relay.delay = c.relay_delay;
-	if (c.direct_shut_ms > 0) direct.shut_at = t0 + c.direct_shut_ms, direct.shut_to_guest = c.shut_both;
 	// (each side's "own" address, as the lobby gives it, is the direct forwarder; its "relay" the relay one)
-	a.set_peer({ direct.address() }, relay.address(), true);
-	b.set_peer({ direct.address() }, relay.address(), false);
+	std::vector<std::string> own = { direct.address() };
+	if (c.two_direct) {
+		own.push_back(direct2.address());
+		direct.no_answers_to = b.local_port(), direct2.no_answers_to = a.local_port();
+	}
+	a.set_peer(own, relay.address(), true);
+	b.set_peer(own, relay.address(), false);
 	Count ga, gb;
 	vfnet::Config cfg;
 	cfg.token = 0x1234567890ABCDEFull;
@@ -128,6 +144,7 @@ bool run(const Case &c)
 	       now_ms() - t0 < 25000) {
 		const double t = now_ms();
 		direct.pump(t);
+		direct2.pump(t);
 		relay.pump(t);
 		const bool stalled = t - t0 >= 5000 && t - t0 < 6200;
 		const bool deaf[2] = { stalled && c.stall == 1, stalled && c.stall == 2 };
@@ -172,6 +189,12 @@ int main(int argc, char **argv)
 		{ "moved direct, the host's polls held up 5.0-6.2 s", 0, 2000, 0, true, true, true, false, 0, true, 1 },
 		{ "moved direct, the guest's game stopped 5.0-6.2 s", 0, 2000, 0, true, true, true, false, 0, true, 2, true },
 		{ "moved direct, direct gone at 5 s and the host's polls held up 5.0-6.2 s", 0, 2000, 0, true, true, true, true, 5000, true, 1 },
+		// (the host moved to one of the guest's own addresses and the guest to another: each hears the other straight,
+		// not on its own way, and that's the direct way working)
+		{ "moved direct on two ways, each side's answer on the other", 0, 2000, 0, true, true, true, false, 0, true, 0, false, true },
+		// (answers 4 s late: moved direct at about 6 s, direct gone at 7 s, back on the relay at about 9 s with answers
+		// still coming: those mustn't move it direct again)
+		{ "moved direct, direct gone at 7 s, answers 4 s late", 0, 2000, 0, true, true, true, true, 7000, true, 0, false, false, 4000 },
 	};
 	int failed = 0, n = 0;
 	for (const Case &c : cases)
