@@ -1294,7 +1294,7 @@ struct Game
 	std::vector<uint32_t> below_wide = std::vector<uint32_t>(video::WW * video::HT);   // (widescreen's, and the sky past the screen's top and bottom: tilegen.h)
 	bool full_3d = false;
 	bool no_stage_screen = false;   // (the newest frame's: the character select's or the ranking's, never a stage)
-	bool fight_screen = false;      // (the newest frame's: a fight, mode 7: Display > HUD Off hides the 2D over it)
+	bool fight_screen = false;      // (the newest frame's: a fight, mode 7, or its Continue, 8 and 9: Display > HUD Off hides the 2D over it)
 	// (widescreen's select screens, wide_select.h: the character select or the stage screen, its screen byte; its background)
 	bool select_screen = false;
 	int select_kind = 0, last_select_kind = -1, select_frames = 0;
@@ -1660,7 +1660,7 @@ struct Game
 		// as a stage's letterbox for 20 frames)
 		const int mode = board.profile->mode ? board.ram[board.profile->mode ^ 3] : -1;
 		no_stage_screen = mode == 4 || mode == 5 || mode == 16 || mode == 17;
-		fight_screen = mode == 7;
+		fight_screen = mode == 7 || mode == 8 || mode == 9;   // (and a lost fight's Continue, 8 then 9: its HUD over the fight's stage, vf3-recomp#54)
 		select_kind = mode == 5 ? board.ram[(board.profile->mode + 8) ^ 3] : 0;
 		select_screen = select_kind == 18 || select_kind == 19 || select_kind == 20;
 		tiles.want_plate = want_plate && select_screen;   // (from the next frame's lines)
