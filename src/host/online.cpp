@@ -2503,6 +2503,7 @@ void Online::poll(double t)
 	}
 	if (moved_direct && ph == Phase::playing && room && room->via_relay()) {   // (the direct way gone quiet: the relay's again)
 		moved_direct = false;
+		local_slow = rooms && room->local_blocked();   // (the relay again: its "slow because of this Mac's local network" note too, as at the start)
 		log_line("back on the relay, " + mask(room->way()) + ": " + room->report(mask));
 	}
 	// the connection in the log every 10 s of a match (what a report needs: the ping, the rollbacks, the waits)
