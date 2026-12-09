@@ -38,7 +38,8 @@ struct Forwarder
 {
 	int s = -1;
 	uint16_t port = 0, host = 0, guest = 0;
-	double delay = 0, open_at = 0;          // (each datagram held this long; everything dropped before open_at)
+	double delay = 0, open_at = 0, shut_at = 1e300;   // (each datagram held this long; everything dropped before open_at)
+	bool shut_to_guest = true;              // (from shut_at: the guest's way shut too, not only the host's)
 	bool to_guest = true, to_host = true;   // (a direction shut for good)
 	int passed = 0;
 	struct Held { double at; uint16_t to; std::vector<uint8_t> b; };
@@ -71,6 +72,7 @@ struct Forwarder
 			if (p == host && to_guest) to = guest;
 			else if (p == guest && to_host) to = host;
 			if (!to || t < open_at) continue;
+			if (t >= shut_at && (to == host || shut_to_guest)) continue;   // (gone mid-match: a router's mapping dropped)
 			held.push_back({ t + delay, to, std::vector<uint8_t>(b, b + len) });
 		}
 		while (!held.empty() && held.front().at <= t) {
@@ -91,6 +93,8 @@ struct Case
 	double direct_delay, direct_open_ms, relay_delay;
 	bool direct_to_guest, direct_to_host;
 	bool begin_relayed, end_relayed;   // (as each side should see it: at the start, and at the end)
+	double direct_shut_ms = 0;         // (the direct way gone this long after the start, 0 never)
+	bool shut_both = true;             // (both ways gone then, or only the one to the host)
 };
 
 bool run(const Case &c)
@@ -107,6 +111,7 @@ bool run(const Case &c)
 	direct.delay = c.direct_delay, direct.open_at = t0 + c.direct_open_ms;
 	direct.to_guest = c.direct_to_guest, direct.to_host = c.direct_to_host;
 	relay.delay = c.relay_delay;
+	if (c.direct_shut_ms > 0) direct.shut_at = t0 + c.direct_shut_ms, direct.shut_to_guest = c.shut_both;
 	// (each side's "own" address, as the lobby gives it, is the direct forwarder; its "relay" the relay one)
 	a.set_peer({ direct.address() }, relay.address(), true);
 	b.set_peer({ direct.address() }, relay.address(), false);
@@ -153,6 +158,8 @@ int main(int argc, char **argv)
 		{ "direct never open", 0, 1e9, 0, true, true, true, true },
 		{ "direct to the guest only", 0, 0, 20, true, false, true, true },
 		{ "direct open 12 s on (too late)", 0, 12000, 0, true, true, true, true },
+		{ "moved direct, then direct gone at 5 s", 0, 2000, 0, true, true, true, true, 5000, true },
+		{ "moved direct, then the way to the host gone at 5 s", 0, 2000, 0, true, true, true, true, 5000, false },
 	};
 	int failed = 0, n = 0;
 	for (const Case &c : cases)

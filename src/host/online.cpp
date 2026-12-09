@@ -2323,6 +2323,7 @@ void Online::begin_match(const std::string &who)
 	// versus screen)
 	local_slow = rooms && room && room->via_relay() && room->local_blocked();
 	began_relayed = rooms && room && room->via_relay();
+	moved_direct = false;
 	score = {};
 	adelay = {};
 	round_ends_seen = 0;
@@ -2493,7 +2494,12 @@ void Online::poll(double t)
 	}
 	if (began_relayed && ph == Phase::playing && room && !room->via_relay()) {
 		began_relayed = local_slow = false;
+		moved_direct = true;
 		log_line("now directly, " + mask(room->way()) + ": " + room->report(mask));
+	}
+	if (moved_direct && ph == Phase::playing && room && room->via_relay()) {   // (the direct way gone quiet: the relay's again)
+		moved_direct = false;
+		log_line("back on the relay, " + mask(room->way()) + ": " + room->report(mask));
 	}
 	// the connection in the log every 10 s of a match (what a report needs: the ping, the rollbacks, the waits)
 	if (session && ph == Phase::playing && now - logged_at >= 10000) {
