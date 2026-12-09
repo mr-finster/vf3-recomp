@@ -45,7 +45,10 @@ html.cjk { font-synthesis: none; }
 html.cjk .lede, html.cjk .note, html.cjk .how { line-height: 1.5; }
 /* the language, in the corner */
 main { position: relative; }
-.lang { position: absolute; top: 32px; right: 16px; height: var(--h); padding: 0 8px 0.1em; font: 500 15px/1 var(--font); color: var(--row); background: var(--panel); border: 1px solid var(--line-2); border-radius: var(--r-s); cursor: pointer; }
+.lang { position: absolute; top: 32px; right: 16px; height: var(--h); padding: 0 34px 0.1em 12px; font: 500 15px/1 var(--font); color: var(--row); background: var(--panel) url(icons/chevron.svg) no-repeat right 12px center / 12px 8px;
+	border: 1px solid var(--line-2); border-radius: var(--r-s); cursor: pointer; -webkit-appearance: none; appearance: none; }
+/* (the search box's clear X: drawn as the menu's arrow is, the same colour, stroke and inset) */
+.search::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; width: 12px; height: 12px; margin: 0 0 0 8px; background: url(icons/clear.svg) no-repeat center / 12px 12px; cursor: pointer; }
 .lang:hover { border-color: var(--muted); }
 h1 { padding-right: 180px; }
 * { box-sizing: border-box; }
@@ -76,7 +79,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* who's online: the total and the top countries, in a line under the lede */
-.live { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: -8px 0 20px; font-size: 17px; font-weight: 500; color: var(--row); font-variant-numeric: tabular-nums; }
+.live { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 20px; margin: 16px 0 20px; font-size: 17px; font-weight: 500; color: var(--row); font-variant-numeric: tabular-nums; }
 .live .now { display: inline-flex; align-items: center; gap: 8px; }
 .live .now b { color: var(--ink); font-weight: 600; }
 .live .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); }
@@ -187,7 +190,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 	.lang { top: 24px; right: 12px; max-width: 128px; font-size: 16px; }   /* (16 px: iOS zooms into a smaller control) */
 	h1 { padding-right: 136px; font-size: 34px; }
 	.lede { margin: 8px 0 16px; font-size: 17px; }
-	.live { margin-top: 0; }
+	.live { margin: 12px 0 16px; }
 	.games { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 	.gm { padding: 12px 12px 10px 15px; }
 	.gm .num { font-size: 50px; }
@@ -212,7 +215,6 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 <main>
 	<h1 id="title"></h1>
 	<select class="lang" id="lang"></select>
-	<p class="lede" id="lede"></p>
 	<div class="live" id="live"></div>
 	<div class="games" id="games"></div>
 	<div class="showing" id="showing" hidden></div>
@@ -225,7 +227,7 @@ button, a, input { -webkit-tap-highlight-color: transparent; }
 // Every line the page shows, in one place for the translations: whole sentences, {name}-style places filled in by fill();
 // the other languages below (TR), the language from the browser's or the one chosen in the corner
 const EN = {
-	title: "VF Recomp \u00b7 Online",
+	title: "VF Recomp Online",
 	description: "The rooms and matches online now in Virtua Fighter, Virtua Fighter 2, Virtua Fighter 3 and Virtua Fighter 4 Recomp: join one, or watch.",
 	language: "Language",
 	flags: "Flags:",
@@ -314,7 +316,7 @@ const TR = {
 		show_n: "{n}\uac1c \ubaa8\ub450 \ubcf4\uae30",
 		none_on: "\uc9c0\uae08 \uc9c4\ud589 \uc911\uc778 \ub300\uc804\uc774 \uc5c6\uc5b4\uc694.",
 		none_wait: "\uc9c0\uae08 \uc5f4\ub9b0 \ubc29\uc774 \uc5c6\uc5b4\uc694.",
-		title: "VF Recomp · 온라인",
+		title: "VF Recomp 온라인",
 		description: "Virtua Fighter, Virtua Fighter 2, Virtua Fighter 3 Recomp에서 지금 열린 방과 대전: 참가하거나 관전하세요.",
 		language: "언어",
 		lede: "방에 참가하거나 대전을 관전하세요. 게임의 온라인 화면과 같은 목록을 실시간으로 보여 줘요.",
@@ -394,7 +396,7 @@ const TR = {
 		show_n: "{n}\u4ef6\u3059\u3079\u3066\u8868\u793a",
 		none_on: "\u3044\u307e\u5bfe\u6226\u4e2d\u306e\u8a66\u5408\u306f\u3042\u308a\u307e\u305b\u3093\u3002",
 		none_wait: "\u3044\u307e\u7a7a\u3044\u3066\u3044\u308b\u30eb\u30fc\u30e0\u306f\u3042\u308a\u307e\u305b\u3093\u3002",
-		title: "VF Recomp · オンライン",
+		title: "VF Recomp オンライン",
 		description: "Virtua Fighter、Virtua Fighter 2、Virtua Fighter 3 Recompで今オンラインのルームと対戦：参加するか、観戦しよう。",
 		language: "言語",
 		lede: "ルームに参加するか、対戦を観戦しよう。ゲームのオンライン画面と同じ一覧をリアルタイムで表示します。",
@@ -474,7 +476,7 @@ const TR = {
 		show_n: "\u663e\u793a\u5168\u90e8 {n} \u4e2a",
 		none_on: "\u73b0\u5728\u6ca1\u6709\u8fdb\u884c\u4e2d\u7684\u5bf9\u6218\u3002",
 		none_wait: "\u73b0\u5728\u6ca1\u6709\u5f00\u653e\u7684\u623f\u95f4\u3002",
-		title: "VF Recomp · 联机",
+		title: "VF Recomp 联机",
 		description: "Virtua Fighter、Virtua Fighter 2 和 Virtua Fighter 3 Recomp 现在在线的房间和对战：加入或观战。",
 		language: "语言",
 		lede: "加入房间，或观看对战。与游戏联机画面相同的列表，实时更新。",
@@ -554,7 +556,7 @@ const TR = {
 		show_n: "\u986f\u793a\u5168\u90e8 {n} \u500b",
 		none_on: "\u73fe\u5728\u6c92\u6709\u9032\u884c\u4e2d\u7684\u5c0d\u6230\u3002",
 		none_wait: "\u73fe\u5728\u6c92\u6709\u958b\u653e\u7684\u623f\u9593\u3002",
-		title: "VF Recomp · 連線",
+		title: "VF Recomp 連線",
 		description: "Virtua Fighter、Virtua Fighter 2 和 Virtua Fighter 3 Recomp 現在線上的房間和對戰：加入或觀戰。",
 		language: "語言",
 		lede: "加入房間，或觀看對戰。與遊戲連線畫面相同的列表，即時更新。",
@@ -634,7 +636,7 @@ const TR = {
 		show_n: "Ver los {n}",
 		none_on: "No hay combates ahora.",
 		none_wait: "No hay salas abiertas ahora.",
-		title: "VF Recomp · Online",
+		title: "VF Recomp Online",
 		description: "Las salas y partidas online ahora en Virtua Fighter, Virtua Fighter 2 y Virtua Fighter 3 Recomp: entra en una o mira.",
 		language: "Idioma",
 		lede: "Entra en una sala o mira una partida. La misma lista que la pantalla Online de los juegos, en directo.",
@@ -714,7 +716,7 @@ const TR = {
 		show_n: "Ver todas as {n}",
 		none_on: "Nenhuma luta agora.",
 		none_wait: "Nenhuma sala aberta agora.",
-		title: "VF Recomp · Online",
+		title: "VF Recomp Online",
 		description: "As salas e partidas online agora em Virtua Fighter, Virtua Fighter 2 e Virtua Fighter 3 Recomp: entre em uma ou assista.",
 		language: "Idioma",
 		lede: "Entre em uma sala ou assista a uma partida. A mesma lista da tela Online dos jogos, ao vivo.",
@@ -794,7 +796,7 @@ const TR = {
 		show_n: "Voir les {n}",
 		none_on: "Aucun match en cours.",
 		none_wait: "Aucune salle ouverte pour l'instant.",
-		title: "VF Recomp · En ligne",
+		title: "VF Recomp En ligne",
 		description: "Les salons et les matchs en ligne en ce moment dans Virtua Fighter, Virtua Fighter 2 et Virtua Fighter 3 Recomp : rejoins-en un, ou regarde.",
 		language: "Langue",
 		lede: "Rejoins un salon ou regarde un match. La même liste que l'écran En ligne des jeux, en direct.",
@@ -874,7 +876,7 @@ const TR = {
 		show_n: "\u041f\u043e\u043a\u0430\u0437\u0430\u0442\u044c \u0432\u0441\u0435 ({n})",
 		none_on: "\u0421\u0435\u0439\u0447\u0430\u0441 \u043c\u0430\u0442\u0447\u0435\u0439 \u043d\u0435\u0442.",
 		none_wait: "\u0421\u0435\u0439\u0447\u0430\u0441 \u043e\u0442\u043a\u0440\u044b\u0442\u044b\u0445 \u043a\u043e\u043c\u043d\u0430\u0442 \u043d\u0435\u0442.",
-		title: "VF Recomp · Онлайн",
+		title: "VF Recomp Онлайн",
 		description: "Комнаты и матчи онлайн прямо сейчас в Virtua Fighter, Virtua Fighter 2 и Virtua Fighter 3 Recomp: войди или смотри.",
 		language: "Язык",
 		lede: "Войди в комнату или смотри матч. Тот же список, что на экране «Онлайн» в играх, в реальном времени.",
@@ -954,7 +956,7 @@ const TR = {
 		show_n: "Alle {n} zeigen",
 		none_on: "Gerade l\u00e4uft kein Match.",
 		none_wait: "Gerade keine offenen R\u00e4ume.",
-		title: "VF Recomp · Online",
+		title: "VF Recomp Online",
 		description: "Die Räume und Matches, die gerade in Virtua Fighter, Virtua Fighter 2 und Virtua Fighter 3 Recomp online sind: tritt bei oder schau zu.",
 		language: "Sprache",
 		lede: "Tritt einem Raum bei oder schau einem Match zu. Dieselbe Liste wie im Online-Bildschirm der Spiele, live.",
@@ -1034,7 +1036,7 @@ const TR = {
 		show_n: "Mostra tutte e {n}",
 		none_on: "Nessun incontro in corso.",
 		none_wait: "Nessuna stanza aperta ora.",
-		title: "VF Recomp · Online",
+		title: "VF Recomp Online",
 		description: "Le stanze e le partite online ora in Virtua Fighter, Virtua Fighter 2 e Virtua Fighter 3 Recomp: entra o guarda.",
 		language: "Lingua",
 		lede: "Entra in una stanza o guarda una partita. La stessa lista della schermata Online dei giochi, in diretta.",
@@ -1114,7 +1116,7 @@ const TR = {
 		show_n: "Poka\u017c wszystkie ({n})",
 		none_on: "Teraz nie trwa \u017cadna walka.",
 		none_wait: "Teraz nie ma otwartych pokoj\u00f3w.",
-		title: "VF Recomp · Online",
+		title: "VF Recomp Online",
 		description: "Pokoje i mecze online teraz w Virtua Fighter, Virtua Fighter 2 i Virtua Fighter 3 Recomp: dołącz albo oglądaj.",
 		language: "Język",
 		lede: "Dołącz do pokoju albo oglądaj mecz. Ta sama lista co na ekranie Online w grach, na żywo.",
@@ -1194,7 +1196,7 @@ const TR = {
 		show_n: "T\u00fcm\u00fcn\u00fc g\u00f6ster ({n})",
 		none_on: "\u015eu an ma\u00e7 yok.",
 		none_wait: "\u015eu an a\u00e7\u0131k oda yok.",
-		title: "VF Recomp · Çevrimiçi",
+		title: "VF Recomp Çevrimiçi",
 		description: "Virtua Fighter, Virtua Fighter 2 ve Virtua Fighter 3 Recomp'ta şu an çevrimiçi odalar ve maçlar: katıl ya da izle.",
 		language: "Dil",
 		lede: "Bir odaya katıl ya da bir maç izle. Oyunların Çevrimiçi ekranındaki listenin aynısı, canlı.",
