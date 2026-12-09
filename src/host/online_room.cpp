@@ -220,11 +220,11 @@ void Online::room2_joined(const vfnet::http::Reply &r)
 		const bool create = m.creating;
 		const std::string c = m.code;
 		const OnlineSettings s = started_with;
+		const bool next = m.play_next;   // (m is *r2: read before r2.reset() frees it)
 		log(create ? "Rooms 2: not at this lobby (" + std::to_string(r.status) + (e.empty() ? "" : " " + e) + "): a room as before"
 		           : "Rooms 2: " + room_code() + (e == "room_version" ? " is a room as before: joining it that way" : " not a Rooms 2 room here: as Enter code"));
 		r2.reset();
 		tr::line err;
-		const bool next = m.play_next;
 		const bool ok = create ? host_room(s, err) : next ? join_room(s, c, err) : enter_code(s, c, err);   // (Play next from a room as before's match: its line)
 		if (!ok) { failure = err; notices.push_back({ Notice::refused, err }); }
 		return;
