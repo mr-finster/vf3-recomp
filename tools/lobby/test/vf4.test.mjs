@@ -1,5 +1,5 @@
 // VF4 Recomp's five sets (vf4, vf4cart, vf4evo, vf4evoct, vf4tuned) on the lobby: each a game of its own, its players
-// meeting only the same set on the same version (vf4-online-13), in Quick match, a room by code and a Rooms 2 room;
+// meeting only the same set on the same version (vf4-online-26), in Quick match, a room by code and a Rooms 2 room;
 // never a VF1-VF3 player, nor another VF4 set, nor an older VF4 version. In /v1/online each set counted under its own
 // key (an older version's player as "older"), its listed rooms with its game; VF1-VF3's counts as they were.
 //   cd tools/lobby && npm test   (node test/vf4.test.mjs src/index.js)
@@ -23,7 +23,7 @@ async function call(method, path, body, from = '198.51.100.1') {
 	return { status: r.status, body: type.includes('json') ? await r.json() : null };
 }
 const online = async () => { await settle(); return (await call('GET', '/v1/online')).body; };
-const C = '0123456789abcdef', V4 = 'vf4-online-13', V3 = 'v0.1.7-online-preview+host1';
+const C = '0123456789abcdef', V4 = 'vf4-online-26', V3 = 'v0.1.7-online-preview+host1';
 let ip = 1;
 const addr = () => '198.51.' + (100 + (ip >> 8)) + '.' + (ip++ & 255);
 // a VF4 player as its game sends itself: its set as the game, its NET_VERSION as the version (no pool needed)
@@ -45,7 +45,7 @@ check('Quick match: another VF4 set, an older VF4 version, VF3 and Team Battle: 
 const b = vf4('Q4B');
 const rb = await call('POST', '/v1/random', b, b.from);
 const wa = (await wait).body;
-check('Quick match: the same set and version: matched, on vf4-online-13', [rb.body.role !== undefined, wa.role !== undefined, rb.body.role !== wa.role, rb.body.as || wa.as], [true, true, true, V4]);
+check('Quick match: the same set and version: matched, on vf4-online-26', [rb.body.role !== undefined, wa.role !== undefined, rb.body.role !== wa.role, rb.body.as || wa.as], [true, true, true, V4]);
 check('Quick match: each told the other\'s name', [rb.body.name, wa.name], ['Q4A', 'Q4B']);
 // (each set has its own queue: two Evolution players meet each other)
 {
