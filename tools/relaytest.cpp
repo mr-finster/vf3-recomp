@@ -95,6 +95,8 @@ struct Case
 	bool begin_relayed, end_relayed;   // (as each side should see it: at the start, and at the end)
 	double direct_shut_ms = 0;         // (the direct way gone this long after the start, 0 never)
 	bool shut_both = true;             // (both ways gone then, or only the one to the host)
+	int stall = 0;                     // (a side not listening from 5.0 s to 6.2 s, a window dragged or a hitch: 1 the host, 2 the guest)
+	bool stall_all = false;            // (its frames held up too, not only its polls: the whole game stopped)
 };
 
 bool run(const Case &c)
@@ -127,10 +129,16 @@ bool run(const Case &c)
 		const double t = now_ms();
 		direct.pump(t);
 		relay.pump(t);
-		sa.poll(t);
-		sb.poll(t);
+		const bool stalled = t - t0 >= 5000 && t - t0 < 6200;
+		const bool deaf[2] = { stalled && c.stall == 1, stalled && c.stall == 2 };
+		if (!deaf[0]) sa.poll(t);
+		if (!deaf[1]) sb.poll(t);
 		if (!seen_lock && a.locked() && b.locked()) { seen_lock = true; began[0] = a.via_relay(), began[1] = b.via_relay(); }
-		if (t >= next) { sa.step(uint16_t(sa.frame() / 7)); sb.step(uint16_t(sb.frame() / 5)); next += 16.7; }
+		if (t >= next) {
+			if (!(deaf[0] && c.stall_all)) sa.step(uint16_t(sa.frame() / 7));
+			if (!(deaf[1] && c.stall_all)) sb.step(uint16_t(sb.frame() / 5));
+			next += 16.7;
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(1));
 	}
 	auto id = [](const std::string &x) { return x; };
@@ -160,6 +168,10 @@ int main(int argc, char **argv)
 		{ "direct open 12 s on (too late)", 0, 12000, 0, true, true, true, true },
 		{ "moved direct, then direct gone at 5 s", 0, 2000, 0, true, true, true, true, 5000, true },
 		{ "moved direct, then the way to the host gone at 5 s", 0, 2000, 0, true, true, true, true, 5000, false },
+		// (one side not listening for 1.2 s with the direct way open: still direct, a stall isn't the way gone)
+		{ "moved direct, the host's polls held up 5.0-6.2 s", 0, 2000, 0, true, true, true, false, 0, true, 1 },
+		{ "moved direct, the guest's game stopped 5.0-6.2 s", 0, 2000, 0, true, true, true, false, 0, true, 2, true },
+		{ "moved direct, direct gone at 5 s and the host's polls held up 5.0-6.2 s", 0, 2000, 0, true, true, true, true, 5000, true, 1 },
 	};
 	int failed = 0, n = 0;
 	for (const Case &c : cases)

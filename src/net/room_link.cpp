@@ -248,9 +248,12 @@ struct RoomLink::Impl
 	uint8_t probe_id[12] = {};
 	double upgrade_until = 0, upgrade_next = 0, locked_at = 0, upgraded_after = -1;
 	bool have_prev = false;
-	// (and back: the direct way gone quiet for a second (a router's mapping dropped mid-match), the relay's way that
-	// worked is this side's again, for the rest of the match: never moved again, so never back and forth)
-	double got_way_at = 0, fell_back_after = -1;
+	// (and back: the direct way gone quiet for two seconds (a router's mapping dropped mid-match), the relay's way that
+	// worked is this side's again, for the rest of the match: never moved again, so never back and forth. Quiet only
+	// while this side was listening: a gap between ticks (the window dragged, a hitch) moves got_way_at on by as much,
+	// and it's judged once the socket's been read, not before what waited there is seen)
+	double got_way_at = 0, fell_back_after = -1, ticked_at = 0;
+	static constexpr double QUIET_MS = 2000, DEAF_MS = 250;
 	Way prev;
 	std::vector<std::string> answered;   // (the other player's own addresses this side has answered from)
 	bool relayish(const Way &w) const { return w.relay || (!peer_relay.empty() && w.to == peer_relay); }
@@ -455,9 +458,21 @@ struct RoomLink::Impl
 		perm_dirty = true;
 	}
 
+	void fall_back_if_quiet()   // (once the socket's been read: what came while this side wasn't looking counted)
+	{
+		const double t = now_ms();
+		if (is_locked && have_prev && fell_back_after < 0 && !relayish(way) && relayish(prev) && t - got_way_at > QUIET_MS) {
+			std::swap(way, prev);
+			fell_back_after = t - locked_at;
+			upgrade_until = 0;
+		}
+	}
+
 	void tick()
 	{
 		const double t = now_ms();
+		if (ticked_at > 0 && t - ticked_at > DEAF_MS) got_way_at += t - ticked_at;   // (not listening then: no quiet of theirs)
+		ticked_at = t;
 		if (!stun_done && t >= stun_next) {
 			if (stun_tries++ < 12) { binding(); stun_next = t + 250; }
 			else stun_done = true;
@@ -482,11 +497,6 @@ struct RoomLink::Impl
 			static const uint8_t knock[8] = { 'V', 'F', 'N', 'Q', 0, 0, 0, 0 };
 			for (const Way &w : ways()) send_way(w, knock, sizeof knock);
 			punch_next = t + 150;
-		}
-		if (is_locked && have_prev && fell_back_after < 0 && !relayish(way) && relayish(prev) && t - got_way_at > 1000) {
-			std::swap(way, prev);
-			fell_back_after = t - locked_at;
-			upgrade_until = 0;
 		}
 		if (is_locked && !relay_only && relayish(way) && t < upgrade_until && t >= upgrade_next) {
 			uint8_t probe[16] = { 'V', 'F', 'N', 'U' };
@@ -746,6 +756,7 @@ bool RoomLink::recv(std::vector<uint8_t> &out)
 #else
 			if (errno == ECONNREFUSED || errno == EINTR) continue;
 #endif
+			m->fall_back_if_quiet();   // (all that waited is read)
 			return false;
 		}
 		const std::string who = text_of(from);
