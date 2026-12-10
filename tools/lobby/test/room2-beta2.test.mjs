@@ -88,13 +88,13 @@ const { name_ok } = await import(new URL('../' + process.argv[2], import.meta.ur
 // rules at create: kept and in every member's state; max players enforced at enter; settings change them
 {
 	const A = await create('A', { listed: true, room: 'RULES', rules: { side: false, dural: false, custom: false, max: 3, stage: true } });
-	check('rules at create', A.state.room.rules, { side: false, dural: false, custom: false, max: 3, stage: true, random: false, change: false, ranking: 2 });
+	check('rules at create', A.state.room.rules, { side: false, dural: false, custom: false, max: 3, stage: true, random: false, change: false, ranking: 2, time: 45 });
 	const B = await enter(A.code, 'B'), C = await enter(A.code, 'C'), D = await enter(A.code, 'D');
 	check('max 3: two more entered', [B.status, C.status], [200, 200]);
 	check('max 3: the 4th refused full', [D.status, D.body && D.body.error], [409, 'full']);
 	check('a member sees the rules', B.state.room.rules.max, 3);
 	const s = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { max: 0, stage: false, bogus: 1 } }, A.ip);
-	check('settings: rules changed, the rest kept', s.body.room.rules, { side: false, dural: false, custom: false, max: 0, stage: false, random: false, change: false, ranking: 2 });
+	check('settings: rules changed, the rest kept', s.body.room.rules, { side: false, dural: false, custom: false, max: 0, stage: false, random: false, change: false, ranking: 2, time: 45 });
 	check('settings: then 4th enters', (await enter(A.code, 'D')).status, 200);
 	const ch = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { change: true } }, A.ip);
 	check('settings: the winner may change character (off by default), on', [ch.body.room.rules.change, ch.body.room.rules.stage], [true, false]);
@@ -106,9 +106,24 @@ const { name_ok } = await import(new URL('../' + process.argv[2], import.meta.ur
 	}
 	const r0 = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { ranking: 0 } }, A.ip);
 	check('settings: ranking 0', r0.body.room.rules.ranking, 0);
+	const t30 = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { time: 30 } }, A.ip);
+	check('settings: round time (VF4) 30, the rest kept', [t30.body.room.rules.time, t30.body.room.rules.ranking], [30, 0]);
+	for (const bad of [40, 0, 90, 45.5, '60', true, null]) {
+		const b = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { time: bad } }, A.ip);
+		check('settings: time ' + JSON.stringify(bad) + ' refused, kept 30', b.body.room.rules.time, 30);
+	}
+	const t60 = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { time: 60 } }, A.ip);
+	check('settings: time 60', t60.body.room.rules.time, 60);
 	const n = await call('POST', '/v2/room/settings', { code: A.code, mid: B.mid, mkey: B.mkey, owner_key: 'x'.repeat(32), rules: { max: 2 } }, B.ip);
 	check('settings by a non-owner refused', n.status, 403);
 	check('the room\'s rules unchanged', rec(A.code).rules.max, 0);
+}
+// round time (VF4's): made with one, or 45 for one it doesn't take
+{
+	const T = await create('T', { listed: false, rules: { time: 60 } });
+	check('time at create: 60', T.state.room.rules.time, 60);
+	const U = await create('U', { listed: false, rules: { time: 50 } });
+	check('time at create: 50 refused, 45', U.state.room.rules.time, 45);
 }
 // Dural: the room's rule takes her off a pool match's terms (whoever has her on); with Dural allowed, as before
 {
