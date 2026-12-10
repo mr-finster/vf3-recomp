@@ -1189,6 +1189,7 @@ bool relaunch(int argc, char **argv)
 	for (int i = 0; i < argc; i++) {
 		if (i > 0 && !strcmp(argv[i], "--game")) { i++; continue; }
 		if (i > 0 && !strncmp(argv[i], "--game=", 7)) continue;
+		if (i > 0 && links::is_link(argv[i])) break;   // (nor a link: followed already, and nothing after one read; VF4's)
 		kept.push_back(argv[i]);
 	}
 	argc = int(kept.size());
@@ -1206,6 +1207,16 @@ bool relaunch(int argc, char **argv)
 	for (const wchar_t *g : { L" --game=vf3", L" --game=tb", L" --game=vf3tb", L" --game vf3", L" --game tb", L" --game vf3tb" })
 		for (size_t at; (at = cmd.find(g)) != std::wstring::npos && (at + wcslen(g) == cmd.size() || cmd[at + wcslen(g)] == L' ');)
 			cmd.erase(at, wcslen(g));
+	{   // (nor the link the game was started with, here too: " "vfNrecomp:...", always the last, as Windows was told)
+		std::wstring scheme;
+		for (const char *c = links::SCHEME; *c; c++) scheme += wchar_t(*c);
+		size_t at = cmd.find(scheme + L":");
+		if (at != std::wstring::npos) {
+			if (at > 0 && cmd[at - 1] == L'"') at--;
+			while (at > 0 && cmd[at - 1] == L' ') at--;
+			cmd.erase(at);
+		}
+	}
 	if (!CreateProcessW(exe, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) return false;
 	CloseHandle(pi.hThread);
 	CloseHandle(pi.hProcess);
