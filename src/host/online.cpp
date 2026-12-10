@@ -185,6 +185,14 @@ void Online::no_looks(bool host)
 	adapter.watch_looks = false;
 }
 
+// (terms with Customize's flag, "+looks1", last, taken off: a match by address's)
+static std::string without_looks(std::string t)
+{
+	const size_t n = strlen(vf3net::LOOKS_FLAG);
+	if (t.size() > n && t.compare(t.size() - n, n, vf3net::LOOKS_FLAG) == 0) t.resize(t.size() - n);
+	return t;
+}
+
 bool Online::open_host(tr::line &error)
 {
 	drop_session();
@@ -194,6 +202,9 @@ bool Online::open_host(tr::line &error)
 	if (adapter.settle) adapter.settle();
 	identity.name = started_with.name;
 	use_terms("");
+	// (by address no look is sent (no_looks), and a build before Customize says its version without "+looks1":
+	// the hello's terms without it, so the two still meet, as two builds of the plain version always have)
+	terms = without_looks(terms);
 	no_looks(true);
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*link), adapter, match_identity(), config(started_with), true, adapter.host_blob());
@@ -307,6 +318,9 @@ bool Online::join(const OnlineSettings &s, tr::line &error)
 	if (std::string e; !link->connect(host, uint16_t(p), e)) { error = e; link.reset(); return false; }
 	identity.name = s.name;
 	use_terms("");
+	// (by address no look is sent (no_looks), and a build before Customize says its version without "+looks1":
+	// the hello's terms without it, so the two still meet, as two builds of the plain version always have)
+	terms = without_looks(terms);
 	no_looks(false);
 	snapper.stop();
 	session = std::make_unique<vfnet::Session>(lagged(*link), adapter, match_identity(), config(s), false);
