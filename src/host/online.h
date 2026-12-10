@@ -482,6 +482,7 @@ private:
 	std::shared_ptr<Fetch> snap_ask;
 	std::shared_ptr<SnapGet> snap_get;
 	int snap_step = 0;                  // (0 to ask, 1 asked, 2 fetching, 3 done with: loaded or none)
+	bool snap_fetched = false;          // (this watch's snapshot fetched, loaded or not: an out of step after it, none again)
 	double snap_since = 0, snap_ask_at = 0;
 	int snap_old = -1;                  // (the lobby's last, too old for it to count as fresh: taken if no fresher comes)
 	bool snap_off = false;

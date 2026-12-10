@@ -4176,6 +4176,21 @@ int main(int argc, char **argv)
 	// (the picture: a second board of the game, customise_preview.h, started when the Game page first opens, so it's
 	// ready by the time Customize is, and held while the screen isn't shown)
 	std::unique_ptr<customise_preview::Preview> preview;
+	// (a preview let go on a thread of its own, not the main loop's: its thread may still be loading or booting, and
+	// joining it here stalled the game as play went on (0.6 s, VF3). Each done one joined at the next, the rest at quit,
+	// before the game's own board goes)
+	struct PreviewReaper {
+		struct One { std::thread t; std::shared_ptr<std::atomic<bool>> done; };
+		std::vector<One> going;
+		void put(std::unique_ptr<customise_preview::Preview> p)
+		{
+			for (auto it = going.begin(); it != going.end();)
+				if (it->done->load()) { it->t.join(); it = going.erase(it); } else ++it;
+			auto done = std::make_shared<std::atomic<bool>>(false);
+			going.push_back({ std::thread([q = std::move(p), done]() mutable { q.reset(); done->store(true); }), done });
+		}
+		~PreviewReaper() { for (One &o : going) if (o.t.joinable()) o.t.join(); }
+	} preview_reaper;
 	SDL_Texture *preview_tex = nullptr;
 	int preview_w = 0, preview_h = 0, preview_said = -1;
 	bool preview_drawn = false;   // (its picture drawn this pass: Customize's screen up. Not drawn, it's held: it went on
@@ -6992,7 +7007,7 @@ int main(int argc, char **argv)
 		if (preview && !preview_drawn) preview->hold(true);   // (Customize's screen not up: its preview stops)
 		// (the menu closed, play on: the preview's board let go, its memory back; the next menu boots it again, unseen)
 		if (preview && (!menu.is_open() || online.phase() != Online::Phase::off)) {   // (and online: let go too)
-			preview.reset();
+			preview_reaper.put(std::move(preview));
 			if (preview_tex) SDL_DestroyTexture(preview_tex);
 			preview_tex = nullptr;
 			preview_seq = 0;

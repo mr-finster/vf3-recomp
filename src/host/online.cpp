@@ -1322,6 +1322,7 @@ void Online::watch_poll()
 		snap_ask.reset();
 		snap_get.reset();
 		snap_step = 0;
+		snap_fetched = false;
 		snap_old = -1;
 		watch_shown = false;
 		watch_gone = false;
@@ -1376,7 +1377,7 @@ void Online::watch_poll()
 	}
 	switch (spec->state()) {
 	case Spectator::State::out_of_step:   // (once: from the match's start again, quietly; a second time, said)
-		snap_off = true;   // (again from the match's start, without a snapshot: one taken, or one it couldn't load)
+		if (spec->snapped_at() || snap_fetched) snap_off = true;   // (from a snapshot, or one it couldn't load: again from the match's start, without one)
 		if (watch_restarts++ == 0) { log_line("watching: " + spec->why + " From the start again"); stream_stop(); spec.reset(); watch_match = 0; return; }
 		watch_failed(tr::WATCH_OUT_OF_STEP); return;
 	case Spectator::State::failed: watch_failed(spec->why); return;
@@ -1463,6 +1464,7 @@ void Online::snap_poll()
 	const std::string q = "/v1/watch/snap?w=" + wid + "&m=" + hex64(watch_match);
 	auto get = [&](int f) {
 		snap_step = 2;
+		snap_fetched = true;
 		snap_get = std::make_shared<SnapGet>();
 		const std::string url = lobby_url(q + "&f=" + std::to_string(f));
 		const auto [least, most] = adapter.snap_state_bytes();   // (this build's states' lengths: nothing else inflated)
