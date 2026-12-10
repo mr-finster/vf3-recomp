@@ -452,6 +452,7 @@ private:
 	void stream_stop();
 	std::string watch_sid, watch_want, watch_tried;   // (watch_tried: the code a watch that failed had: Try again)
 	uint64_t watch_match = 0, watch_next = 0;   // (the match watched; a newer one the lobby says is on)
+	uint64_t watch_restarted = 0;   // (the match a watch started again from its start: once each match, a second time said)
 	double seen_at = -1e18, watch_since = 0, over_at = 0;
 	double watch_heard = 0;           // (the lobby's last answer to this watcher: none for 20 s, watching stops)
 	bool watch_live_ok = true;        // (the lobby lets this watcher have a stream: not when it's busy)

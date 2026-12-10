@@ -1146,6 +1146,7 @@ void Online::watch_begin(const std::string &w)
 	over_at = 0;
 	watch_shown = watch_quick = false;
 	watch_watchers = watch_restarts = 0;
+	watch_restarted = 0;
 	watch_meta = {};
 	score = {};
 	is_host = false;
@@ -1312,6 +1313,7 @@ void Online::watch_poll()
 	const bool newer = watch_next && watch_next != watch_match;
 	if (newer && (!spec || watch_ended() || ((watch_gone || now - watch_got_at > 3000) && now - watch_got_at > 1000 + spec->buffer_ms()))) {
 		if (spec) log_line("watching " + watch_code() + ": their next match" + (watch_ended() ? "" : watch_gone ? " (the lobby has no more of the last)" : " (no more frames of the last)"));
+		if (watch_next != watch_restarted) watch_restarts = 0;   // (a Rooms 2 watch's later match: its own one start again)
 		watch_match = watch_next;
 		Spectator::Config c;
 		c.buffer_min_ms = WATCH_BUFFER_MIN_MS;
@@ -1378,7 +1380,7 @@ void Online::watch_poll()
 	switch (spec->state()) {
 	case Spectator::State::out_of_step:   // (once: from the match's start again, quietly; a second time, said)
 		if (spec->snapped_at() || snap_fetched) snap_off = true;   // (from a snapshot, or one it couldn't load: again from the match's start, without one)
-		if (watch_restarts++ == 0) { log_line("watching: " + spec->why + " From the start again"); stream_stop(); spec.reset(); watch_match = 0; return; }
+		if (watch_restarts++ == 0) { log_line("watching: " + spec->why + " From the start again"); stream_stop(); spec.reset(); watch_restarted = watch_match; watch_match = 0; return; }
 		watch_failed(tr::WATCH_OUT_OF_STEP); return;
 	case Spectator::State::failed: watch_failed(spec->why); return;
 	case Spectator::State::waiting:

@@ -4186,6 +4186,9 @@ int main(int argc, char **argv)
 		{
 			for (auto it = going.begin(); it != going.end();)
 				if (it->done->load()) { it->t.join(); it = going.erase(it); } else ++it;
+			// (no more than two still going: a menu opened and closed again and again, each a board of its own, at most
+			// two at once, the oldest waited for)
+			if (going.size() >= 2) { going.front().t.join(); going.erase(going.begin()); }
 			auto done = std::make_shared<std::atomic<bool>>(false);
 			going.push_back({ std::thread([q = std::move(p), done]() mutable { q.reset(); done->store(true); }), done });
 		}
@@ -4199,6 +4202,7 @@ int main(int argc, char **argv)
 	uint64_t preview_seq = 0;
 	std::vector<uint32_t> preview_px;
 	float preview_zoom = 1, preview_mid = 0.5f, preview_side = 0, preview_down = 0;
+	bool preview_told = false;   // (a new preview told where the fighter stands: each one made, not only the first)
 	float preview_shown = 0.75f, preview_seen = 0.75f, preview_middle = 0.5f;   // (Customize's: the parts of the picture the box and the window show, the fighter's middle in it)
 	// (VF3_RECORD_MENU with VF3_RECORD, a menu's footage: the screen's clock, the story's and the preview's frames the
 	// recording's own, a picture each pass; set below, where the recording is)
@@ -4207,6 +4211,7 @@ int main(int argc, char **argv)
 	auto start_preview = [&] {
 		if (preview || getenv("VF3_TEST_NO_PREVIEW")) return;   // (tests: the screen without its picture)
 		preview = std::make_unique<customise_preview::Preview>();
+		preview_told = false;
 		preview->open(board.profile, zip);
 		preview->stage(cfg.customize_stage);
 		preview->hold(true);
@@ -4391,7 +4396,7 @@ int main(int argc, char **argv)
 			const float c1 = std::max(whole.w / pw, whole.h / PREVIEW_H);
 			const float x = std::clamp((fx - (whole.w - pw * c1) / 2) / (pw * c1) * 2 - 1, -0.9f, 0.9f);
 			const float y = std::clamp(-((fy - (whole.h - PREVIEW_H * c1) / 2) / (PREVIEW_H * c1) * 2 - 1), -0.9f, 0.9f);
-			if (x != preview_side || y != preview_down) { preview_side = x, preview_down = y; preview->across(x, y); }
+			if (!preview_told || x != preview_side || y != preview_down) { preview_told = true; preview_side = x, preview_down = y; preview->across(x, y); }
 			preview->shape(whole.w / std::max(1.0f, whole.h));
 			// (Customize's views: the box's and the window's share of the picture's height, the fighter's middle in it)
 			preview_shown = box.h / (PREVIEW_H * c1), preview_seen = whole.h / (PREVIEW_H * c1), preview_middle = (1 - y) / 2;
