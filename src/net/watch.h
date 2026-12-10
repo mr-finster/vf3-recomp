@@ -320,6 +320,7 @@ private:
 	uint32_t had_at_ask = 0;              // (the frames held when it was asked)
 	bool replied = false;                 // (a reply to this match since it was asked)
 	double target_ms = 100, last_arrival = -1, steady_since = 0;
+	double held_avg = 0, hold_owed = 0;   // (the frames held, smoothed; a held frame's time owed, under the buffer)
 	std::deque<std::pair<double, double>> arrivals;       // (when frames came, against when they'd have come at best: the last 10 s)
 	uint64_t ticks = 0;
 	uint32_t snap_from = 0;

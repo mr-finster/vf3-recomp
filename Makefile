@@ -91,6 +91,12 @@ $(BIN)/vf3detect: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/l
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
+# watchpace: a watcher's pace simulated (src/net/watch.h's Spectator: the players' frames at their pace, the uploads
+# late, its sound queue as the game's): the frames held, how close together, the sound queue's least. No ROM, no network
+$(BIN)/watchpace: $(call objs,$(NET) tools/watchpace.cpp)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ $(LDLIBS) -lpthread -o $@
+
 # relaytest: a room match's way when the relay answers first: forwarders standing in for both ways, no servers
 $(BIN)/relaytest: $(call objs,$(NET) tools/relaytest.cpp)
 	@mkdir -p $(dir $@)

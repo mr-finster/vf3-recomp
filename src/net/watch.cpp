@@ -716,12 +716,23 @@ int Spectator::tick(bool *shown, double budget_ms)
 	}
 	// (held after running dry, or before the first picture: till the buffer's there again, or the rest of a match over)
 	if (st != State::playing && held < want && lobby_state != 2) return ran;
+	// (held, over about a second: the uploads' saw-tooth left out, a fifth of a second's frames each, a second's over HTTPS)
+	held_avg = st == State::playing ? held_avg + (double(held) - held_avg) / 60 : double(held);
 	st = State::playing;
 	ticks++;
-	// (the buffer nearly gone: a frame's time in 3 held, a little slower rather than running dry and stopping)
-	if (held < std::max<int64_t>(2, want / 3) && lobby_state != 2 && ticks % 3 == 0) return ran;
-	// (more held than the buffer wants: a frame in 4 more, unseen, till it's back to it: a quarter faster, no jump)
-	if (held > want + std::max<int64_t>(2, want / 4) && ticks % 4 == 0 && at + 1 < end) { run_one(false); ran++; extra_frames++; }
+	if (lobby_state != 2) {
+		// (the buffer nearly gone: a frame's time in 3 held, a little slower rather than running dry and stopping)
+		if (held < std::max<int64_t>(2, want / 3)) { if (ticks % 3 == 0) return ran; }
+		// (under nine tenths of the buffer on average: a frame's time held now and then, evenly, more the further under (a
+		// quarter of the buffer under, 1 in 16), so it's built back. Nothing else did but running dry: a match a little
+		// slower than the clock (a side's stalls) wore it down to the third above and it sat there, any upload a little
+		// late a run of frames held 1 in 3, their sound gone with them (0.7 s behind, not 1.5, 5-23 held a 600, a Mac
+		// watcher's log, 10 Dec; tools/watchpace)
+		else if (held_avg < 0.9 * double(want) && (hold_owed += 0.25 * (0.9 * double(want) - held_avg) / double(want)) >= 1) { hold_owed -= 1; return ran; }
+	}
+	// (more held than the buffer wants, on average (an upload's top of the saw-tooth isn't): a frame in 4 more, unseen,
+	// till it's back to it: a quarter faster, no jump)
+	if (held_avg > double(want + std::max<int64_t>(2, want / 4)) && ticks % 4 == 0 && at + 1 < end) { run_one(false); ran++; extra_frames++; }
 	if (st != State::playing) return ran;
 	run_one(true);
 	ran++;
