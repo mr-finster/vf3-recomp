@@ -4389,7 +4389,7 @@ int main(int argc, char **argv)
 		}
 	};
 	auto open_customise = [&] {
-		start_preview();
+		if (online.phase() == Online::Phase::off) start_preview();   // (never in an online match: a second board beside it)
 		menu.push(customise::page(cu));
 	};
 	auto game_page = [&] {
@@ -6990,6 +6990,14 @@ int main(int argc, char **argv)
 		preview_drawn = false;
 		menu.render(fps_shown);   // (the menu, or what's over the game: the FPS, a match's connection line, toasts, notices)
 		if (preview && !preview_drawn) preview->hold(true);   // (Customize's screen not up: its preview stops)
+		// (the menu closed, play on: the preview's board let go, its memory back; the next menu boots it again, unseen)
+		if (preview && (!menu.is_open() || online.phase() != Online::Phase::off)) {   // (and online: let go too)
+			preview.reset();
+			if (preview_tex) SDL_DestroyTexture(preview_tex);
+			preview_tex = nullptr;
+			preview_seq = 0;
+			preview_px.clear();
+		}
 		for (auto it = window_shots.begin(); it != window_shots.end();)
 			if (*it <= game_frame) { read_window("build/host_window_" + std::to_string(*it - 3) + ".png"); it = window_shots.erase(it); }
 			else ++it;
