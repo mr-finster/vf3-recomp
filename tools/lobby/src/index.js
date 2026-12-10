@@ -2314,14 +2314,17 @@ const ONLINE_FRESH_MS = 15000, ONLINE_PLAYING_MS = 600000, ONLINE_HOST_MS = 1000
 // Each game's pool (its NET_VERSION's base with its pool flag): its players meet everyone of it, whatever their
 // settings, and those older versions they can play; anyone else (an older version's player) counted as "older". VF1
 // has no pool and nothing that splits: all its players are its current ones. A game's new NET_VERSION or pool: here.
-// VF4's five sets: its NET_VERSION as it is (no flags), each set's players counted under its own key
-const VF4_POOL = 'vf4-online-26';
+// VF4's five sets: its NET_VERSION as it is (no flags), each set's players counted under its own key. Two current
+// while players move to the newer (10 Dec: vf4-online-27's rooms were "older", so the online page hid them); a list
+// counts each of its versions as current
+const VF4_POOL = ['vf4-online-26', 'vf4-online-27'];
 const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1', ...Object.fromEntries(VF4_SETS.map((g) => [g, VF4_POOL])) };
 const VF1_BASES = ['v1.5.0'];
 function variant_of(game, version) {
 	if (!(game in POOLS) || typeof version !== 'string') return 'older';
 	if (game === 'vf1') return VF1_BASES.includes(version) ? 'current' : 'older';
-	return version === POOLS[game] ? 'current' : 'older';
+	const p = POOLS[game];
+	return (Array.isArray(p) ? p.includes(version) : version === p) ? 'current' : 'older';
 }
 
 // (a room's or queue's telling, one after another: a room opened then closed is heard in that order; a telling that

@@ -125,6 +125,17 @@ check('Rooms 2: the same set and version: in', (await call('POST', '/v2/room/ent
 	for (const g of SETS) { const p = vf4('ASK', g); counts.push((await call('POST', '/v1/random/count', p, p.from)).body.players); }
 	check('"N online": each VF4 set\'s own', counts, SETS.map((g) => total[g]));
 }
+// (10 Dec: the next VF4 version, vf4-online-27, current with 26 while players move over: its listed Rooms 2 room
+// on the list, not marked older, its player not counted as older (the online page hides an older version's rooms))
+{
+	const n = vf4('N27', 'vf4cart', { rb: 6, version: 'vf4-online-27' });
+	const r = (await call('POST', '/v2/room/create', { ...n, listed: true, room: 'NEW ROOM' }, n.from)).body;
+	check('vf4-online-27: a Rooms 2 room made', typeof r.code, 'string');
+	const d = await online();
+	const row = (d.rooms || []).find((x) => x.v === 2 && x.name === 'NEW ROOM');
+	check('vf4-online-27: its listed room on the list, not older', [!!row, row && row.older], [true, false]);
+	check('vf4-online-27: its player counted as current', [d.games.vf4cart.total, d.games.vf4cart.older], [1, 0]);
+}
 // (none of it a game the lobby doesn't know: a VF4 version's name with another set's spelling is refused, as any)
 {
 	const p = vf4('BAD', 'vf4final');
