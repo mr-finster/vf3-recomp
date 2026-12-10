@@ -5880,6 +5880,11 @@ int main(int argc, char **argv)
 			menu.set_notice(tr::fill(tr::BANNER_WAITING_FOR, { { "name", online.opponent() } }), tr::fill(tr::NOTICE_DROPPED, { { "n", std::to_string(online.hold_left()) } }),
 			                tr::NOTICE_CARRIES_ON);
 		else if (r2_next_vs || (online.in_room2() && online.watch_between())) menu.set_notice("");   // (said in the versus screen's line; between the room's matches nothing)
+		// (10 Dec, VF4's: a room's watcher whose two left before their match began kept STARTING THE MATCH, "Getting the
+		// match...", up over the room page, the two fighting for the top. In a Rooms 2 room it's said only while a match
+		// is on at its table, and never over its page: the room page says what's going on)
+		else if (online.in_room2() && online.watching() && (menu.is_open() || !(r2m && (r2m->phase == "CONNECTING" || r2m->phase == "PLAYING"))))
+			menu.set_notice("");
 		else if (online.starting()) menu.set_notice(tr::NOTICE_STARTING, online.status());
 		else if (online.watch_between()) menu.set_notice(tr::MATCH_OVER, online.watch_status());   // (a watched match over: not its last picture, still)
 		else menu.set_notice("");
