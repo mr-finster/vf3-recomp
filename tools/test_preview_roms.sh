@@ -18,7 +18,7 @@ run() {   # run NAME DATA [env...] -- [args...]: the game hidden, from the tempo
 	if grep -q "(test) preview: showing" "$data/log.txt" 2>/dev/null; then echo "ok   $name"; else echo "FAIL $name: $(grep -E 'preview|ROM|zip' "$data/log.txt" "$T/$name.log" 2>/dev/null | tail -2 | tr '\n' ' ')"; fail=1; fi
 }
 prog() {   # prog DIR: the program copied into DIR with its assets beside it
-	mkdir -p "$1"; cp "$BIN" "$1/vf3"; ln -s "$ASSETS" "$1/assets"; PROG="$1/vf3"
+	mkdir -p "$1"; cp "$BIN" "$1/vf3" || { echo "FAIL couldn't copy the program to $1"; exit 1; }; ln -s "$ASSETS" "$1/assets"; PROG="$1/vf3"
 }
 link() { mkdir -p "$1"; for z in "${@:2}"; do ln -s "$ROMS/$z" "$1/$z"; done; }
 # 1 the data folder with the zip copied in (VF3_DATA/roms)
