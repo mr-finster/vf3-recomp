@@ -384,6 +384,16 @@ void look_preview::draw()
 	// heights' 5th and 95th of a hundred, not the extremes)
 	// (the joints, rebuilt each frame in view space, sit at one matrix far from the body: left out by their distance
 	// from the parts' median place)
+	// (and left out of that median too: they're known by their vertices, the body's places far from their matrix's.
+	// Dural's parts are few, each in its own viewport (her chrome's), and her joints outnumbered them: the median was
+	// the joints' place, 16,000 units below the floor, her body left out as far from it, and the camera looked there:
+	// an empty stage, the castle's upside down)
+	auto joint = [](const video::Model &m) {
+		for (const video::Mesh &me : *m.meshes)
+			for (const video::Vertex &q : me.verts)
+				if (std::fabs(q.pos[0]) > 4000 || std::fabs(q.pos[1]) > 4000 || std::fabs(q.pos[2]) > 4000) return true;
+		return false;
+	};
 	std::vector<float> ys[2], med[2][3];
 	std::vector<std::array<float, 2>> pts[2];   // (each fighter's parts' places across the floor: x, z)
 	std::vector<std::array<float, 3>> places[2];   // (and in full: x, y, z)
@@ -391,7 +401,7 @@ void look_preview::draw()
 		if (who[v] == STAGE) continue;
 		const int p = (who[v] == P1 ? 0 : 1) ^ SIDE;   // (0 the fighter shown, 1 the other)
 		for (const video::Model &m : sc.viewports[v].models)
-			if (m.addr < 0x100000) for (int k = 0; k < 3; k++) med[p][k].push_back(m.matrix.m[12 + k]);
+			if (m.addr < 0x100000 && !joint(m)) for (int k = 0; k < 3; k++) med[p][k].push_back(m.matrix.m[12 + k]);
 	}
 	float mid[2][3] = {};
 	for (int p = 0; p < 2; p++)
