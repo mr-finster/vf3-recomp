@@ -1376,7 +1376,7 @@ void Online::watch_poll()
 	}
 	switch (spec->state()) {
 	case Spectator::State::out_of_step:   // (once: from the match's start again, quietly; a second time, said)
-		if (spec->snapped_at()) snap_off = true;   // (from a snapshot: again from the match's start, without one)
+		snap_off = true;   // (again from the match's start, without a snapshot: one taken, or one it couldn't load)
 		if (watch_restarts++ == 0) { log_line("watching: " + spec->why + " From the start again"); stream_stop(); spec.reset(); watch_match = 0; return; }
 		watch_failed(tr::WATCH_OUT_OF_STEP); return;
 	case Spectator::State::failed: watch_failed(spec->why); return;
