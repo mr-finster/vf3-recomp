@@ -159,6 +159,7 @@ int main(int argc, char **argv)
 		int n = 120, k = 6;
 		float dist = 2.8f, rise = 0;
 		sscanf(bob, "%d,%d,%f,%f", &n, &k, &dist, &rise);
+		if (k < 1) k = 1;
 		pv.camera(135, dist, rise);
 		for (int i = 0; i <= n; i++) {
 			if (i % k == 0) { char b[32]; snprintf(b, sizeof b, "bob%04d", i); shot(b); }
