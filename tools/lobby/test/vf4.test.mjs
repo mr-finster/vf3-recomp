@@ -136,6 +136,21 @@ check('Rooms 2: the same set and version: in', (await call('POST', '/v2/room/ent
 	check('vf4-online-27: its listed room on the list, not older', [!!row, row && row.older], [true, false]);
 	check('vf4-online-27: its player counted as current', [d.games.vf4cart.total, d.games.vf4cart.older], [1, 0]);
 }
+// (vf4-online-28 likewise: its listed room current; and its players meet only each other, never a 27's, whose matches
+// can't play together)
+{
+	const before = (await online()).games.vf4evo;
+	const n = vf4('N28', 'vf4evo', { rb: 7, version: 'vf4-online-28' });
+	const r = (await call('POST', '/v2/room/create', { ...n, listed: true, room: 'NEWER ROOM' }, n.from)).body;
+	check('vf4-online-28: a Rooms 2 room made', typeof r.code, 'string');
+	const d = await online();
+	const row = (d.rooms || []).find((x) => x.v === 2 && x.name === 'NEWER ROOM');
+	check('vf4-online-28: its listed room on the list, not older', [!!row, row && row.older], [true, false]);
+	check('vf4-online-28: its player counted as current', [d.games.vf4evo.total - before.total, d.games.vf4evo.older], [1, 0]);
+	const a = vf4('Q28', 'vf4tuned', { rb: 8, version: 'vf4-online-28' }), b = vf4('Q27', 'vf4tuned', { rb: 9, version: 'vf4-online-27' });
+	const ra = (await call('POST', '/v1/random', a, a.from)).body, rb2 = (await call('POST', '/v1/random', b, b.from)).body;
+	check('Quick match: a 28 and a 27 not matched (each waits)', [typeof ra.ticket, ra.role, typeof rb2.ticket, rb2.role], ['string', undefined, 'string', undefined]);
+}
 // (none of it a game the lobby doesn't know: a VF4 version's name with another set's spelling is refused, as any)
 {
 	const p = vf4('BAD', 'vf4final');
