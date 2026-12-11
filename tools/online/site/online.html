@@ -1394,11 +1394,13 @@ function minutes(s) { s = n(s); return s < 60 ? T.now : s < 3600 ? fill(T.minute
 const game_of = (id) => GAMES.find((g) => g.id === id || (g.also || []).includes(id));
 // The game's own link: opens it straight into the room or the match (each game its own scheme, so all three can be
 // installed: vf3recomp://vf3/join/KXQ4M7, vf3recomp://vf3tb/watch/KXQ4M7)
-const SCHEME = { vf1: "vf1recomp", vf2: "vf2recomp", vf3: "vf3recomp", vf3tb: "vf3recomp" };
+const SCHEME = { vf1: "vf1recomp", vf2: "vf2recomp", vf3: "vf3recomp", vf3tb: "vf3recomp",
+	vf4: "vf4recomp", vf4cart: "vf4recomp", vf4evo: "vf4recomp", vf4evoct: "vf4recomp", vf4tuned: "vf4recomp" };
 function game_link(r, what) { return SCHEME[r.game] + "://" + r.game + "/" + what + "/" + (what === "watch" ? r.watch : r.code); }
 // (the games whose link enters a Rooms 2 room by its code (join, as Online > Enter code) and watches its match (watch):
-// VF1 v1.9.0, VF2 v0.1.24, VF3 v0.1.23-alpha on; a game without, its Rooms 2 rooms by their code, copied, only)
-const LINKS_R2 = { vf1: true, vf2: true, vf3: true, vf3tb: true };
+// VF1 v1.9.0, VF2 v0.1.24, VF3 v0.1.23-alpha, VF4 v1.0.0-rc2 on; a game without, its Rooms 2 rooms by their code,
+// copied, only)
+const LINKS_R2 = { vf1: true, vf2: true, vf3: true, vf3tb: true, vf4: true, vf4cart: true, vf4evo: true, vf4evoct: true, vf4tuned: true };
 
 // ---- the rooms, as the lobby lists them (each field checked) ----
 function rooms() {
