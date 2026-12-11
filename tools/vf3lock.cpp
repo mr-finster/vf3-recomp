@@ -89,12 +89,13 @@ int main(int argc, char **argv)
 {
 	std::string rom, script_path;
 	long frames = -1;
-	bool quiet = false;
+	bool quiet = false, every_slice = false;   // (--slices: the CPU's state compared after every slice of every frame, not only each frame's end)
 	for (int i = 1; i < argc; i++) {
 		std::string a = argv[i];
 		if (a == "--frames" && i + 1 < argc) frames = strtol(argv[++i], nullptr, 10);
 		else if (a == "--script" && i + 1 < argc) script_path = argv[++i];
 		else if (a == "--quiet") quiet = true;
+		else if (a == "--slices") every_slice = true;
 		else if (a[0] != '-' && rom.empty()) rom = a;
 		else {
 			fprintf(stderr, "vf3lock: unknown argument %s\nusage: vf3lock <vf3.zip> --script FILE [--frames N] [--quiet]\n", a.c_str());
@@ -126,14 +127,35 @@ int main(int argc, char **argv)
 	B.cpu.rec = &rec;
 	A.reset();
 	B.reset();
+	struct SliceAt { Snap x; uint32_t pc; };
+	std::vector<SliceAt> sl_a, sl_b;
+	uint64_t slices_seen = 0;
+	if (every_slice) {
+		A.after_slice = [&]() { sl_a.push_back({ snap(A), A.cpu.s.pc }); };
+		B.after_slice = [&]() { sl_b.push_back({ snap(B), B.cpu.s.pc }); };
+	}
 	auto t0 = std::chrono::steady_clock::now();
 	for (uint64_t f = 0;; f++) {
 		if (frames >= 0 && f >= uint64_t(frames))
 			break;
 		auto act = sa.step(A.controls, f);
 		sb.step(B.controls, f);
+		sl_a.clear(), sl_b.clear();
 		A.run_frame();
 		B.run_frame();
+		if (every_slice) {
+			slices_seen += sl_a.size();
+			if (sl_a.size() != sl_b.size()) { printf("frame %llu: %zu slices on the interpreter, %zu recompiled\n", (unsigned long long)A.frame, sl_a.size(), sl_b.size()); return 1; }
+			for (size_t n = 0; n < sl_a.size(); n++)
+				if (memcmp(sl_a[n].x.s, sl_b[n].x.s, sizeof sl_a[n].x.s) || sl_a[n].pc != sl_b[n].pc || sl_a[n].x.total != sl_b[n].x.total || sl_a[n].x.icount != sl_b[n].x.icount) {
+					printf("frame %llu slice %zu of %zu differs:\n", (unsigned long long)A.frame, n, sl_a.size());
+					char nb[16];
+					for (int i = 0; i < 128; i++)
+						if (sl_a[n].x.s[i] != sl_b[n].x.s[i]) printf("  %-12s interpreter %08X  recompiled %08X\n", field_name(i, nb), sl_a[n].x.s[i], sl_b[n].x.s[i]);
+					printf("  pc %08X / %08X, cycles %llu / %llu, left %d / %d\n", sl_a[n].pc, sl_b[n].pc, (unsigned long long)sl_a[n].x.total, (unsigned long long)sl_b[n].x.total, int(sl_a[n].x.icount), int(sl_b[n].x.icount));
+					return 1;
+				}
+		}
 		std::string d = diff(A, B);
 		if (d.empty()) {
 			if (act.quit) break;
@@ -190,6 +212,6 @@ int main(int argc, char **argv)
 	}
 	double secs = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
 	if (!quiet)
-		printf("%llu frames identical (interpreter and recompiled), %.1f s\n", (unsigned long long)A.frame, secs);
+		printf("%llu frames identical (interpreter and recompiled%s), %.1f s\n", (unsigned long long)A.frame, every_slice ? (", every one of " + std::to_string(slices_seen) + " slices").c_str() : "", secs);
 	return 0;
 }
