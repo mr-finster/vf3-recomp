@@ -1744,8 +1744,12 @@ Object.assign(Room.prototype, {
 		this.tell2_due = false;
 		const t = r.t, order = [t.a, t.b, ...r.line, ...Object.keys(r.members).filter((x) => r.members[x].watcher)].filter((x) => x && r.members[x]).map((x) => r.members[x]);
 		const seat = (x) => (x && r.members[x] ? [r.members[x].who.name, r.members[x].who.country] : null);
+		// (nobody at the table, its members all AWAY in the line: a host waiting for someone, 12 Dec. The list's row names the
+		// line's first as the one there, not counted in its line: a row with no name was "'S ROOM" in the games' lists and
+		// not shown on the online page at all. The list's only: what the room's members are told is as it is)
+		const first = !t.a && !t.b ? r.line.find((x) => r.members[x] && !r.members[x].watcher) || null : null;
 		const ev = { op: 'room2', code: r.code, game: r.game, version: r.version, playing: !!(t.a && t.b && R2_MATCH.has(t.phase)), listed: r.listed, locked: r.locked, room: r.name, region: r.region,
-			aid: r.aid, wid: switch_on(this.env, 'SWITCH_WATCH') ? r.wid : '', table: [seat(t.a), seat(t.b)], streak: t.streak, line: r.line.length,
+			aid: r.aid, wid: switch_on(this.env, 'SWITCH_WATCH') ? r.wid : '', table: [seat(t.a || first), seat(t.b)], streak: t.streak, line: r.line.length - (first ? 1 : 0),
 			ready: r.line.filter((x) => r.members[x] && !r.members[x].away).length, phase: t.phase,
 			members: Object.keys(r.members).length, max: (r.rules && r.rules.max) || 0,   // (in the room, as enter counts them for its max: the table, the line, the watchers; max 0: none)
 			sids: order.map((m) => m.sid), countries: order.map((m) => m.who.country) };
