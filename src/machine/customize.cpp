@@ -1699,10 +1699,12 @@ std::vector<std::pair<uint16_t, uint16_t>> joint_swaps(const Model3 &b, const Si
 // the body's entries whose joints are all swapped is replaced (for that side, by a stub at the task's start) by the
 // donor's own entry for those joints, its ids made the body's: the donor's joint, shaped as on the donor
 struct JointEntry { uint32_t rom; uint32_t w[12]; };
+constexpr uint32_t ENTRIES_FROM = 0xFFFF0100u;   // (Lau's from 0xFFFF4118; the others' from 0xFFFF6A44)
 bool entry_at(const Model3 &b, uint32_t e)
 {
 	const uint32_t p = b.peek32(e);
-	return p >= 0xFFFF0000u && p < 0xFFFF6000u && !(p & 3);
+	// (its next two pointers the table's next two words: Lau's entries sit below 0xFFFF6000, among the table's own words)
+	return p >= 0xFFFF0000u && p < 0xFFFF6000u && !(p & 3) && b.peek32(e + 20) == p + 4 && b.peek32(e + 24) == p + 8;
 }
 std::vector<JointEntry> joint_entries(const Model3 &b, const Sites &s, int body, int donor, bool upper)
 {
@@ -1717,7 +1719,7 @@ std::vector<JointEntry> joint_entries(const Model3 &b, const Sites &s, int body,
 		return id;
 	};
 	auto half = [&](uint32_t e, int k) { const uint32_t w = b.peek32(e + 4 + 4 * uint32_t(k / 2)); return uint16_t(k & 1 ? w : w >> 16); };
-	for (uint32_t e = 0xFFFF6000u; e + 48 <= 0xFFFFFFF0u && e >= 0xFFFF6000u; e += 4) {
+	for (uint32_t e = ENTRIES_FROM; e + 48 <= 0xFFFFFFF0u && e >= ENTRIES_FROM; e += 4) {
 		if (!entry_at(b, e)) continue;
 		const uint16_t id1 = half(e, 1);
 		if (std::none_of(sw.begin(), sw.end(), [&](const auto &p) { return p.first == id1; })) continue;
@@ -1725,7 +1727,7 @@ std::vector<JointEntry> joint_entries(const Model3 &b, const Sites &s, int body,
 		uint16_t want[4];
 		for (int k = 0; k < 4; k++) want[k] = k >= 1 ? to_donor(half(e, k), ok) : half(e, k);
 		if (!ok) continue;
-		for (uint32_t f = 0xFFFF6000u; f + 48 <= 0xFFFFFFF0u && f >= 0xFFFF6000u; f += 4) {
+		for (uint32_t f = ENTRIES_FROM; f + 48 <= 0xFFFFFFF0u && f >= ENTRIES_FROM; f += 4) {
 			if (f == e || !entry_at(b, f)) continue;
 			bool same = true;
 			for (int k = 1; k < 4 && same; k++) same = half(f, k) == want[k];   // (its ids; the rest its own: its flag, its bones' sizes)
@@ -2380,6 +2382,37 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 			const bool bh = bw != 0xFFFFFFFF && uint16_t(bw) != 0xFFFF, dh = dw != 0xFFFFFFFF && uint16_t(dw) != 0xFFFF;
 			if (dh && !bh) { cm.why = fighter_name(d.lower) + (d.lower >= 13 ? " 2P" : "") + "'s legs have joints this body hasn't"; cm.code = WHY_LEG_JOINTS, cm.who = d.lower; return cm; }
 		}
+	if (static const bool jd = getenv("VF3_JOINT_DEBUG") != nullptr; jd) {   // TESTONLY: each joint, the body's and the donor's, and the entries that build them
+		for (int k = 0; k < 20; k++) {
+			const int D = upper_joint(k) ? d.upper : d.lower;
+			const uint32_t bw = joint_word(b, s, B, k), dw = D >= 0 ? joint_word(b, s, D, k) : 0xFFFFFFFF;
+			fprintf(stderr, "JOINT %2d %s body %08x (%u) donor %08x (%u)\n", k, upper_joint(k) ? "U" : "L", bw, bw != 0xFFFFFFFF ? unsigned(model_size(b, uint16_t(bw))) : 0, dw, dw != 0xFFFFFFFF ? unsigned(model_size(b, uint16_t(dw))) : 0);
+		}
+		for (uint32_t e = ENTRIES_FROM; e + 48 <= 0xFFFFFFF0u && e >= ENTRIES_FROM; e += 4) {
+			if (!entry_at(b, e)) continue;
+			bool mine = false;
+			for (int c : { B, d.upper, d.lower })
+				for (int k = 0; c >= 0 && k < 20; k++) { const uint32_t w = joint_word(b, s, c, k); if (w != 0xFFFFFFFF && uint16_t(w) != 0xFFFF && uint16_t(b.peek32(e + 4)) == uint16_t(w)) mine = true; }
+			if (!mine) continue;
+			fprintf(stderr, "ENTRY %08x:", e);
+			for (int k = 0; k < 12; k++) fprintf(stderr, " %08x", b.peek32(e + 4 * uint32_t(k)));
+			fprintf(stderr, "\n");
+		}
+		for (int c = 0; c < fighter_look::COSTUMES; c++) {
+			fprintf(stderr, "COSTUME %2d joints", c);
+			for (int k = 0; k < 20; k++) {
+				const uint32_t w = joint_word(b, s, c, k);
+				uint32_t at = 0; int n = 0;
+				for (uint32_t e = 0xFFFF0000u; e + 48 <= 0xFFFFFFF0u && e >= 0xFFFF0000u; e += 2)
+					for (int h = 0; h < 3; h++) if (w != 0xFFFFFFFF && uint16_t(w) != 0xFFFF && rom16(b, e + 6 + 2 * uint32_t(h)) == uint16_t(w) && (b.peek32(e) >> 16) == 0xFFFF) { if (!at) at = e; n++; }
+				fprintf(stderr, " %04x@%04x%s", uint16_t(w), at & 0xFFFF, "",0 ? "" : "");
+			}
+			fprintf(stderr, "\n");
+		}
+		for (int upper : { 1, 0 })
+			if (const int D = upper ? d.upper : d.lower; D >= 0)
+				for (const JointEntry &je : joint_entries(b, s, B, D, upper)) fprintf(stderr, "REPLACED %08x (%s)\n", je.rom, upper ? "upper" : "lower");
+	}
 	cm.plan = plan_for(b, s, B, d);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
@@ -3112,7 +3145,7 @@ bool state_sane(const Model3 &b)
 		uint32_t j = 0;
 		for (; j < 64 && in_heap(jm + 8 * j, 4) && r32(jm + 8 * j); j++) {
 			const uint32_t rom = r32(jm + 8 * j), ours = r32(jm + 8 * j + 4);
-			if (rom < 0xFFFF6000u || (rom & 3) || !in_heap(jm + 8 * j, 8) || (ours & 3) || !in_heap(ours, 48)) return false;
+			if (rom < ENTRIES_FROM || (rom & 3) || !in_heap(jm + 8 * j, 8) || (ours & 3) || !in_heap(ours, 48)) return false;
 		}
 		if (j >= 64 || !in_heap(jm + 8 * j, 4)) return false;
 	}
