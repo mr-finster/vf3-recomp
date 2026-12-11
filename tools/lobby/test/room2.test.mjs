@@ -893,6 +893,11 @@ function start_bytes(match) {
 	const A = await create('HOSTA', { listed: true, room: 'WAITING' });
 	await act(A, 'away');
 	check('alone and AWAY: off the table, first in the line, the room kept', show(A.code), 'EMPTY -/- [HOSTA*] s0');
+	{
+		await told(A.code);
+		const row = ((await call('GET', '/v1/online')).body.rooms || []).find((y) => y.v === 2 && y.room2 && y.room2.code === A.code);
+		check('alone and AWAY: the list\'s row names the one waiting, none in its line', row ? [row.state, row.table.map((t) => (t ? t.name : '-')).join('/'), row.line] : 'unlisted', ['waiting', 'HOSTA/-', 0]);
+	}
 	const B = await enter(A.code, 'CAMEB');
 	check('alone and AWAY: the one who enters sits alone, no match', show(A.code), 'SOLO CAMEB/- [HOSTA*] s0');
 	await act(A, 'ready');
