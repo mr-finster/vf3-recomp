@@ -2317,8 +2317,9 @@ const ONLINE_FRESH_MS = 15000, ONLINE_PLAYING_MS = 600000, ONLINE_HOST_MS = 1000
 // has no pool and nothing that splits: all its players are its current ones. A game's new NET_VERSION or pool: here.
 // VF4's five sets: its NET_VERSION as it is (no flags), each set's players counted under its own key. Two current
 // while players move to the newer (10 Dec: vf4-online-27's rooms were "older", so the online page hid them); a list
-// counts each of its versions as current (10 Dec: vf4-online-28, the boot kept between sessions, added)
-const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28'];
+// counts each of its versions as current (10 Dec: vf4-online-28, the boot kept between sessions, added; 11 Dec:
+// vf4-online-29, rc2's (28's builds since 10 Dec drifted apart), added)
+const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28', 'vf4-online-29'];
 const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1', ...Object.fromEntries(VF4_SETS.map((g) => [g, VF4_POOL])) };
 const VF1_BASES = ['v1.5.0'];
 function variant_of(game, version) {
