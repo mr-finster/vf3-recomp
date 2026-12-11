@@ -388,10 +388,14 @@ void look_preview::draw()
 	// Dural's parts are few, each in its own viewport (her chrome's), and her joints outnumbered them: the median was
 	// the joints' place, 16,000 units below the floor, her body left out as far from it, and the camera looked there:
 	// an empty stage, the castle's upside down)
+	// (each mesh's first vertex only: a joint's are all far, together. Every vertex of every part each frame halved
+	// Customize's screen's frame rate, the owner)
 	auto joint = [](const video::Model &m) {
 		for (const video::Mesh &me : *m.meshes)
-			for (const video::Vertex &q : me.verts)
+			if (!me.verts.empty()) {
+				const video::Vertex &q = me.verts.front();
 				if (std::fabs(q.pos[0]) > 4000 || std::fabs(q.pos[1]) > 4000 || std::fabs(q.pos[2]) > 4000) return true;
+			}
 		return false;
 	};
 	std::vector<float> ys[2], med[2][3];
