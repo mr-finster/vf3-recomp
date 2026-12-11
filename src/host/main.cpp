@@ -4212,6 +4212,7 @@ int main(int argc, char **argv)
 		pv3.tex = pv3.under = nullptr;
 		pv3.w = pv3.h = pv3.k = pv3.uw = pv3.uh = 0;
 		pv3.have = false;
+		pv_gpu3d.drop_targets();   // (and the renderer's own targets: not kept through the matches after)
 	};
 	bool preview_drawn = false;   // (its picture drawn this pass: Customize's screen up. Not drawn, it's held: it went on
 	                              // drawing its fighter on its thread after the screen was left, in the game and online)
@@ -4451,12 +4452,18 @@ int main(int argc, char **argv)
 			// under 22, a step at most each 0.7 s; never under the arcade's 384 lines. It drew 8 million whatever they
 			// took: 5 pictures a second, the owner's "incredibly low fps")
 			static double cpu_most = 1.5e6;
-			static uint64_t cpu_most_at = 0;
+			static uint64_t cpu_most_at = 0, cpu_grew_at = 0, cpu_grow_from = 0, cpu_grow_wait = 30000000000ull;
 			if (!pv_gpu) {
 				const double ms = preview->step_ms();
 				if (const uint64_t now = SDL_GetTicksNS(); ms > 0 && now - cpu_most_at > 700000000ull) {
-					if (ms > 40) cpu_most = std::max(1.9e5, cpu_most * 30 / ms), cpu_most_at = now;
-					else if (ms < 22 && cpu_most < 8e6) cpu_most = std::min(8e6, cpu_most * 1.25), cpu_most_at = now;
+					if (ms > 40) {
+						// (a step up that didn't hold, down again within 5 s of it: not tried again for 30 s, then twice
+						// that, 10 minutes at most: the size, its antialiasing above all, went up and down every few seconds)
+						if (cpu_grew_at && now - cpu_grew_at < 5000000000ull) cpu_grow_from = now + cpu_grow_wait, cpu_grow_wait = std::min<uint64_t>(cpu_grow_wait * 2, 600000000000ull);
+						cpu_grew_at = 0;
+						cpu_most = std::max(1.9e5, cpu_most * 30 / ms), cpu_most_at = now;
+					}
+					else if (ms < 22 && cpu_most < 8e6 && now >= cpu_grow_from) cpu_most = std::min(8e6, cpu_most * 1.25), cpu_most_at = cpu_grew_at = now;
 				}
 			}
 			const double most = pv_gpu ? 16e6 : cpu_most;

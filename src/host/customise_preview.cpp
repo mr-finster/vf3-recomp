@@ -109,6 +109,12 @@ void Preview::view(int w, int h, int aa, float u0, float v0, float u1, float v1)
 void Preview::gpu(bool on)
 {
 	std::lock_guard<std::mutex> lk(d->mx);
+	// (to the CPU's, the GPU's failed: the view asked for was the GPU's size, up to 16 million pixels, and a picture of it
+	// on the CPU before the screen's next view() took seconds and a gigabyte; no larger than the CPU's first budget)
+	if (!on && d->gpu) {
+		d->view_aa = 1;
+		while (double(d->view_w) * double(d->view_h) > 1.5e6) d->view_w = d->view_w * 3 / 4, d->view_h = d->view_h * 3 / 4;
+	}
 	d->gpu = on;
 }
 
@@ -298,7 +304,13 @@ void Preview::run()
 		publish();
 		{
 			std::lock_guard<std::mutex> lk(d->mx);
-			d->step_ms = d->step_ms > 0 ? d->step_ms * 0.8 + took * 0.2 : took;
+			// (one slow step alone left out: the demonstration's start again, a state's load and the look put on, every
+			// loop or 20 s; it took the average over the screen's 40 ms and the CPU's picture a size down each time, and
+			// a steady 22 to 40 ms never brought it back. Two in a row count: the pictures are slower)
+			static thread_local bool spiked = false;
+			const bool spike = d->step_ms > 0 && took > d->step_ms * 2.5 && !spiked;
+			spiked = spike;
+			if (!spike) d->step_ms = d->step_ms > 0 ? d->step_ms * 0.8 + took * 0.2 : took;
 		}
 	}
 }

@@ -26,6 +26,9 @@ public:
 	// On the host renderer's device (SDL_GetGPURendererDevice); false if its shaders can't be made here
 	bool init(SDL_GPUDevice *device);
 	const std::string &error() const { return err; }
+	// Its pictures' targets let go (made again at the next picture): a renderer not drawing for now, Customize's
+	// preview's closed, kept half a gigabyte of them at a large window through every match after
+	void drop_targets() { free_targets(); }
 	const char *driver() const;
 	// The whole texture memory sent with the next picture (its changes were taken elsewhere meanwhile: the CPU drew)
 	void retexture() { texram_full = true; }
