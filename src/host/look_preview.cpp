@@ -3,6 +3,7 @@
 #include "vf3_netplay.h"
 #include "../machine/customize.h"
 #include "../video/parallel.h"
+#include "free_cam.h"
 
 #include <algorithm>
 #include <array>
@@ -41,6 +42,10 @@ look_preview::look_preview(const m3::Profile *profile, const std::string &zip)
 	if (!m_board->set_customize(true)) { m_board.reset(); return; }
 	m_board->custom_keep_uploads = true;   // (the game's uploads of the fighters' tiles kept: a look's colours put on as a match does, recolour_side)
 	m_board->set_dural(true, true);
+	// (nothing culled against the game's camera, as the match's free camera: the preview's looks from anywhere round
+	// the fighter, and the stage ended where the game's own view did: the owner, "the stages are culled beyond the initial
+	// camera angle")
+	m_builder.cull_off = !getenv("VF3_PREVIEW_CULL");
 	m_ok = true;
 	set_scale(2);
 }
@@ -332,7 +337,20 @@ void look_preview::draw()
 			for (int i = 0; i < 3; i++) r.m[12 + i] = -(r.m[i] * m[12] + r.m[4 + i] * m[13] + r.m[8 + i] * m[14]);
 			return r;
 		};
-		if (m_since_ready > 1 && m_ref_ok) {   // (the models chosen then: their viewport first, else any)
+		// (by the game's camera itself, the stage's viewport's root matrix, as the match's free camera (free_cam.h: F = V
+		// R0 R^-1): exact on every stage. It was by the stage's models alone, below: none found on three stages (the
+		// cave, the roof, the desert: under 48 of the ROM's in the viewport), the game's camera's own sway left in the
+		// picture, the owner: "some levels the camera bobs"; and one of them a moving model on others. Those stay for a
+		// scene with no such viewport)
+		const int root_vp = getenv("VF3_PREVIEW_REFS") ? -1 : freecam::Cam::main_viewport(sc);
+		const bool rooted = root_vp >= 0 && (m_since_ready <= 1 || m_root_ok);
+		if (rooted) {
+			const video::Mat4 &now = sc.viewports[size_t(root_vp)].root;
+			if (m_since_ready <= 1) m_root0 = now, m_root_ok = true;
+			m_back = m_since_ready <= 1 ? video::Mat4::identity() : m_root0 * affine_inverse(now);
+		} else if (m_since_ready <= 1) m_root_ok = false;
+		if (rooted && m_since_ready > 1) {
+		} else if (m_since_ready > 1 && m_ref_ok) {   // (the models chosen then: their viewport first, else any)
 			auto find = [&](const video::Viewport &vp, const Ref &r) {
 				for (const video::Model &m : vp.models) if (m.addr == r.addr && m.node_path == r.path) return &m;
 				return static_cast<const video::Model *>(nullptr);
@@ -356,7 +374,7 @@ void look_preview::draw()
 		} else {   // (the round's start: models of the ROM's in the viewport with the most of them, the stage's)
 			m_ref_ok = false;
 			m_refs.clear();
-			m_back = video::Mat4::identity();
+			if (!rooted) m_back = video::Mat4::identity();
 			// (never a fighter's: their viewports hold ROM models of theirs too, a costume's pieces, 76 in Akira's,
 			// and the stage's were fewer, so the camera was kept on his chest and went with his stance's breathing:
 			// the stage behind moving to and fro, turning a little, the owner)
@@ -378,7 +396,7 @@ void look_preview::draw()
 				m_ref_ok = !m_refs.empty();
 			}
 		}
-		if (m_ref_ok && !getenv("VF3_PREVIEW_FOLLOW_GAME_CAMERA")) {
+		if ((rooted || m_ref_ok) && !getenv("VF3_PREVIEW_FOLLOW_GAME_CAMERA")) {
 			const video::Mat4 &e = m_back;
 			for (auto &vp : sc.viewports) {
 				for (auto &m : vp.models) m.matrix = e * m.matrix;
@@ -502,9 +520,19 @@ void look_preview::draw()
 		// demonstration's followed by the middle: a dash or a lunge takes them away)
 		float feet[3] = {};
 		int nf = 0;
-		for (const auto &q : places[0])
-			if (q[1] <= lo[0] + (hi[0] - lo[0]) * 0.1f) { for (int k = 0; k < 3; k++) feet[k] += q[k]; nf++; }
-		if (nf) for (float &f : feet) f /= float(nf);
+		// (the lowest parts, each by how low: all of one at the lowest, none a fifth of the height up, the height the
+		// round's start's. It was every part under a tenth of this frame's height, counted whole: the height goes with the
+		// stance's breathing, a shin in and out of the count frame by frame, and on the temple the feet's place, the
+		// camera with it, jumped 170 units to and fro: the owner, "some levels the camera bobs")
+		float fw = 0;
+		const float band = (m_since_ready > 1 && m_span > 0 ? m_span : hi[0] - lo[0]) * 0.2f;
+		for (const auto &q : places[0]) {
+			const float w = band > 0 ? std::clamp(1 - (q[1] - lo[0]) / band, 0.0f, 1.0f) : 0;
+			for (int k = 0; k < 3; k++) feet[k] += q[k] * w;
+			fw += w;
+			nf += w > 0;
+		}
+		if (nf && fw > 0) for (float &f : feet) f /= fw;
 		else feet[0] = c1[0], feet[1] = lo[0], feet[2] = c1[2];
 		if (m_since_ready <= 1 || m_span <= 0) {
 			m_span = hi[0] - lo[0], m_floor = lo[0], m_fwd[0] = c2[0] - c1[0], m_fwd[1] = c2[2] - c1[2];
@@ -580,6 +608,18 @@ void look_preview::draw()
 			vp.fog_start -= vp.fog_density * delta;
 			vp.spot_ellipse[0] = px + (vp.spot_ellipse[0] - mx) * k, vp.spot_ellipse[1] = py + (vp.spot_ellipse[1] - my) * k;
 			vp.spot_ellipse[2] *= k, vp.spot_ellipse[3] *= k;
+		}
+		if (static const bool bl = getenv("VF3_PREVIEW_BOB") != nullptr; bl) {   // (tests: the stage's models the scene's put back by, in the preview's view, a line a frame: still, while the fighter stands)
+			fprintf(stderr, "cam %d: %.2f %.2f %.2f D %.2f rooted %d\n", m_since_ready, c[0], c[1], c[2], D, int(m_root_ok));
+			fprintf(stderr, "bob %d: refs %zu", m_since_ready, m_ref_ok ? m_refs.size() : 0);
+			if (m_ref_ok && m_ref_vp < sc.viewports.size())
+				for (const Ref &r : m_refs) {
+					bool found = false;
+					for (const video::Model &m : sc.viewports[m_ref_vp].models)
+						if (m.addr == r.addr && m.node_path == r.path) { fprintf(stderr, " %.1f,%.1f,%.1f", m.matrix.m[12], m.matrix.m[13], m.matrix.m[14]); found = true; break; }
+					if (!found) fprintf(stderr, " -");
+				}
+			fprintf(stderr, "\n");
 		}
 		crop(LENS);   // (the lens: the frustum LENS times wider, so a texel's that much smaller on the screen than the game's)
 		if (!m_gpu) m_raster.render(sc, b.tex_ram.data());

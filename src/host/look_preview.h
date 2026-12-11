@@ -108,7 +108,8 @@ private:
 	float m_track[3] = {};   // (the feet's place followed: past a few units' slack)
 	// (the game's view at the round's start's first frame, by a stage model's place then: the scene put back in that view
 	// every frame, so its camera's own moves (a stage's opening sweep still going) don't turn the preview's)
-	bool m_ref_ok = false;
+	bool m_ref_ok = false, m_root_ok = false;
+	video::Mat4 m_root0 = video::Mat4::identity();   // (the game's camera at the round's start: the stage's viewport's root)
 	size_t m_ref_vp = 0;
 	// (the stage's models the scene is put back by: several, the one most agree with taken each frame, as one of them may
 	// move by itself (Team Battle's night beach, its roof: the stage turned out of the picture))
