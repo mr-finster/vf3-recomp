@@ -301,7 +301,7 @@ const T = {
 	],
 	'away': [
 		["EMPTY -/- [] s0","410 removed"],
-		["SOLO A*/- [] s0","ok"],
+		["EMPTY -/- [A*] s0","ok"],
 		["SOLO A/- [D*,C*,B*] s0","ok"],
 		["CONNECTING A/C [B*,D] s0","ok"],
 		["PLAYING A/B* [C,D] s0","ok"],
@@ -886,6 +886,22 @@ function start_bytes(match) {
 	// (the rooms list a release build reads: the beta's Rooms 2 room isn't in it; the count has the beta's members)
 	const d = (await call('GET', '/v1/online')).body;
 	check('beta: the list as a release build reads it: no Rooms 2 row; the beta\'s players counted among the game\'s', [d.rooms.some((y) => y.v === 2 && y.p1), d.games.vf3.total >= 2], [false, true]);
+}
+
+// ---- alone at the table and AWAY (12 Dec): a host waiting for someone isn't played by the first to enter ----
+{
+	const A = await create('HOSTA', { listed: true, room: 'WAITING' });
+	await act(A, 'away');
+	check('alone and AWAY: off the table, first in the line, the room kept', show(A.code), 'EMPTY -/- [HOSTA*] s0');
+	const B = await enter(A.code, 'CAMEB');
+	check('alone and AWAY: the one who enters sits alone, no match', show(A.code), 'SOLO CAMEB/- [HOSTA*] s0');
+	await act(A, 'ready');
+	check('alone and AWAY: READY again, seated across at once', show(A.code), 'CONNECTING CAMEB/HOSTA [] s0');
+	const C = await create('HOSTC', { listed: true, room: 'BACK' });
+	await act(C, 'away');
+	await act(C, 'ready');
+	check('alone and AWAY, then READY with nobody else: at the table again', show(C.code), 'SOLO HOSTC/- [] s0');
+	await act(B, 'leave'); await act(A, 'leave'); await act(C, 'leave');
 }
 
 console.log(`\nroom2: ${checks - fails} of ${checks} checks passed`);
