@@ -82,7 +82,7 @@ inline float tex_locations(int wrap, float size, float u, float &u0, float &u1)
 
 } // namespace
 
-void Raster::resize(int width, int height, int game_width)
+void Raster::resize(int width, int height, int game_width, bool buffers)
 {
 	if (game_width <= 0) game_width = int(std::lround(496.0 * height / 384.0));
 	game_width = std::min(game_width, width);
@@ -94,7 +94,8 @@ void Raster::resize(int width, int height, int game_width)
 	scale = h / 384.0f;
 	xscale = gw / 496.0f;
 	gx = (w - gw) / 2;
-	alloc();
+	if (buffers) alloc();
+	else drop_buffers();
 }
 
 void Raster::alloc()
@@ -767,7 +768,8 @@ void Raster::draw_tri(const Tri &T, int layer, int band0, int band1)
 
 void Raster::compose(const uint32_t *under, uint32_t *out) const
 {
-	for (size_t i = 0, n = size_t(w) * h; i < n; i++) {
+	parallel_rows(h, [&](int y0, int y1) {   // (by rows, on the pool's threads: Customize's preview, a window's size)
+	for (size_t i = size_t(y0) * size_t(w), n = size_t(y1) * size_t(w); i < n; i++) {
 		uint32_t u = under[i];
 		float r = (u & 0xFF) / 255.0f, g = ((u >> 8) & 0xFF) / 255.0f, b = ((u >> 16) & 0xFF) / 255.0f;
 		const Px &p = base[i];
@@ -789,6 +791,7 @@ void Raster::compose(const uint32_t *under, uint32_t *out) const
 		auto q = [](float c) { return uint32_t(std::lround(std::clamp(c, 0.0f, 1.0f) * 255.0f)); };
 		out[i] = 0xFF000000u | q(b) << 16 | q(g) << 8 | q(r);
 	}
+	});
 }
 
 void Raster::to_premultiplied(uint8_t *dst, size_t pitch, int k) const

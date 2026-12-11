@@ -4196,6 +4196,23 @@ int main(int argc, char **argv)
 	} preview_reaper;
 	SDL_Texture *preview_tex = nullptr;
 	int preview_w = 0, preview_h = 0, preview_said = -1;
+	// Its 3D drawn here on the GPU when the game's is (a renderer of its own: its own texture memory, the preview
+	// board's), from the scene the preview's thread makes, as the match's pictures are drawn: at the window's size
+	// whatever the view, a picture a frame. The CPU's 3D on the preview's thread took 0.2 s a picture at a window's
+	// size (the owner: "incredibly low fps"); it stays for the game on the CPU's 3D, and if this one fails
+	static R3dGpu pv_gpu3d;
+	static video::Raster pv_raster;
+	struct { bool tried = false, failed = false, have = false; SDL_Texture *tex = nullptr, *under = nullptr; int w = 0, h = 0, k = 0, uw = 0, uh = 0; float src[4] = {}; } pv3;
+	customise_preview::Preview::Gpu pv_view;
+	std::vector<uint16_t> pv_texram;
+	std::vector<m3::Model3::TexUpload> pv_uploads;
+	auto pv3_drop = [&] {   // (its textures: the output's own stays the renderer's, made again at the next picture)
+		if (pv3.tex) SDL_DestroyTexture(pv3.tex);
+		if (pv3.under) SDL_DestroyTexture(pv3.under);
+		pv3.tex = pv3.under = nullptr;
+		pv3.w = pv3.h = pv3.k = pv3.uw = pv3.uh = 0;
+		pv3.have = false;
+	};
 	bool preview_drawn = false;   // (its picture drawn this pass: Customize's screen up. Not drawn, it's held: it went on
 	                              // drawing its fighter on its thread after the screen was left, in the game and online)
 	constexpr float PREVIEW_H = 384;   // (the whole picture's height in the measures below: any, they're its shares)
@@ -4211,6 +4228,7 @@ int main(int argc, char **argv)
 	auto start_preview = [&] {
 		if (preview || getenv("VF3_TEST_NO_PREVIEW")) return;   // (tests: the screen without its picture)
 		preview = std::make_unique<customise_preview::Preview>();
+		pv3.have = false;
 		preview_told = false;
 		preview->open(board.profile, zip);
 		preview->stage(cfg.customize_stage);
@@ -4306,8 +4324,81 @@ int main(int argc, char **argv)
 			if (cu.status() != 1) loading_for = 0;
 			for (int i = 0; i < 3000 && cu.status() == 2 && preview->latest_seq() == preview_seq; i++) SDL_Delay(1);   // (this tick's picture)
 		}
+		static const bool pv_cpu = getenv("VF3_PREVIEW_CPU") != nullptr;   // (tests: the CPU's pictures whatever the game's 3D)
+		const bool pv_gpu = g3.on && !pv3.failed && !pv_cpu;
+		preview->gpu(pv_gpu);
+		if (pv_gpu && !pv3.tried) {
+			pv3.tried = true;
+			SDL_GPUDevice *gd = SDL_GetGPURendererDevice(r);
+			if (!gd || !pv_gpu3d.init(gd)) { pv3.failed = true; fprintf(stderr, "Customize's preview on the GPU: %s (the CPU's)\n", gd ? pv_gpu3d.error().c_str() : "no device"); }
+		}
+		if (pv_gpu && !pv3.failed && preview->take(pv_view, pv_texram, pv_uploads, preview_seq) && !pv_texram.empty() && pv_view.w > 0 && pv_view.h > 0) {
+			const customise_preview::Preview::Gpu &v = pv_view;
+			const int bw = v.w * v.aa, bh = v.h * v.aa;
+			std::string why;
+			pv_raster.resize(bw, bh, bw, false);
+			if (!pv3.tex || pv3.w != v.w || pv3.h != v.h || pv3.k != v.aa) {
+				if (pv3.tex) { SDL_DestroyTexture(pv3.tex); pv3.tex = nullptr; }
+				if (SDL_GPUTexture *gt = pv_gpu3d.output(bw, bh, v.aa)) {
+					SDL_PropertiesID pr = SDL_CreateProperties();
+					SDL_SetNumberProperty(pr, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_ABGR8888);
+					SDL_SetNumberProperty(pr, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
+					SDL_SetNumberProperty(pr, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, v.w);
+					SDL_SetNumberProperty(pr, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, v.h);
+					SDL_SetPointerProperty(pr, SDL_PROP_TEXTURE_CREATE_GPU_TEXTURE_POINTER, gt);
+					pv3.tex = SDL_CreateTextureWithProperties(r, pr);
+					SDL_DestroyProperties(pr);
+					if (!pv3.tex) why = std::string("the renderer won't show its pictures: ") + SDL_GetError();
+					else {
+						SDL_SetTextureBlendMode(pv3.tex, SDL_BLENDMODE_BLEND_PREMULTIPLIED);
+						SDL_SetTextureScaleMode(pv3.tex, SDL_SCALEMODE_LINEAR);
+						pv3.w = v.w, pv3.h = v.h, pv3.k = v.aa;
+					}
+				} else why = pv_gpu3d.error();
+			}
+			if (pv3.tex) {
+				pv_raster.prepare(v.scene);
+				if (!pv_gpu3d.render(v.scene, pv_raster, pv_texram, pv_uploads)) why = pv_gpu3d.error();
+			}
+			// (the 2D under it: the backdrop's own pixels, enlarged below as the match's backgrounds; its texture only
+			// ever made larger, the part in use the top left)
+			if (why.empty() && v.uw > 0 && v.uh > 0 && v.under.size() >= size_t(v.uw) * size_t(v.uh)) {
+				if (!pv3.under || v.uw > pv3.uw || v.uh > pv3.uh) {
+					if (pv3.under) SDL_DestroyTexture(pv3.under);
+					pv3.uw = std::max(pv3.uw, (v.uw + 63) / 64 * 64), pv3.uh = std::max(pv3.uh, (v.uh + 63) / 64 * 64);
+					pv3.under = SDL_CreateTexture(r, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_STREAMING, pv3.uw, pv3.uh);
+					if (pv3.under) SDL_SetTextureBlendMode(pv3.under, SDL_BLENDMODE_NONE);
+					else why = std::string("its backdrop's texture: ") + SDL_GetError();
+				}
+				if (pv3.under) {
+					const SDL_Rect part{ 0, 0, v.uw, v.uh };
+					SDL_UpdateTexture(pv3.under, &part, v.under.data(), v.uw * 4);
+					for (int i = 0; i < 4; i++) pv3.src[i] = v.src[i];
+				}
+			}
+			if (why.empty()) pv3.have = pv3.tex && pv3.under;
+			else {   // (the CPU's pictures from the next)
+				fprintf(stderr, "Customize's preview on the GPU: %s (the CPU's)\n", why.c_str());
+				pv3.failed = true;
+				pv3_drop();
+				preview_seq = 0;
+			}
+			if (static const bool tl = getenv("VF3_TEST_CU_LOG") != nullptr; tl) {   // (tests: its pictures a second)
+				static uint64_t t0 = SDL_GetTicksNS();
+				static int n = 0;
+				n++;
+				if (const uint64_t now = SDL_GetTicksNS(); now - t0 >= 2000000000ull) { fprintf(stderr, "(test) preview on the GPU: %.1f pictures a second (%dx%d, antialiasing %d)\n", n * 1e9 / double(now - t0), v.w, v.h, v.aa); t0 = now, n = 0; }
+			}
+		}
+		const bool pv_shown = pv_gpu && pv3.have;   // (the picture drawn below: the GPU's, or the thread's own)
 		int w = 0, h = 0;
-		if (preview->picture(preview_px, w, h, preview_seq)) {
+		if (!pv_gpu && preview->picture(preview_px, w, h, preview_seq)) {
+			if (static const bool tl = getenv("VF3_TEST_CU_LOG") != nullptr; tl) {   // (tests: its pictures a second)
+				static uint64_t t0 = SDL_GetTicksNS();
+				static int n = 0;
+				n++;
+				if (const uint64_t now = SDL_GetTicksNS(); now - t0 >= 2000000000ull) { fprintf(stderr, "(test) preview on the CPU: %.1f pictures a second (%dx%d), %.1f ms each\n", n * 1e9 / double(now - t0), w, h, preview->step_ms()); t0 = now, n = 0; }
+			}
 			if (!preview_tex || w != preview_w || h != preview_h) {
 				if (preview_tex) SDL_DestroyTexture(preview_tex);
 				preview_tex = SDL_CreateTexture(r, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, w, h);
@@ -4319,6 +4410,7 @@ int main(int argc, char **argv)
 		}
 		const int st = cu.status();
 		if (st == 3 && preview_tex) { SDL_DestroyTexture(preview_tex); preview_tex = nullptr; }   // (failed: never the last picture, another fighter's, under "No preview")
+		if (st == 3) pv3.have = false;
 		preview->smooth_bg(cfg.smooth_bg);
 		int ow = 0, oh = 0;
 		SDL_GetCurrentRenderOutputSize(r, &ow, &oh);
@@ -4347,15 +4439,29 @@ int main(int argc, char **argv)
 		dy = std::clamp(dy, whole.h - dh, 0.0f);
 		{
 			// (the game's 3D: 384 x the render scale lines over the picture's height, the window's or its 4:3's; at most
-			// about 8 million pixels drawn, the antialiasing lowered first, then the lines)
+			// so many pixels drawn (below), the antialiasing lowered first, then the lines)
 			const float pic_h = std::max(1.0f, std::min(whole.h, whole.w * 3 / 4));
 			// (never fewer lines than the window's own pixels: the preview is a close view, and below them it was enlarged
 			// on the screen, its edges in steps; the owner's Mac, a retina window at 2x and less, "low res")
 			float lines = std::max(384.0f * float(std::max(1, scale)), std::round(pic_h));
 			int k = aa_now();
 			auto drawn = [&] { const float d = lines / pic_h; return double(whole.w * d * k) * double(whole.h * d * k); };
-			while (k > 1 && drawn() > 8e6) k--;
-			while (lines > 384 && drawn() > 8e6) lines -= 96;
+			// (on the GPU twice that, as the match's own pictures. On the CPU's 3D, the preview's thread's, as many as
+			// keep it near 30 pictures a second: from 1.5 million, fewer when a picture takes over 40 ms, more again
+			// under 22, a step at most each 0.7 s; never under the arcade's 384 lines. It drew 8 million whatever they
+			// took: 5 pictures a second, the owner's "incredibly low fps")
+			static double cpu_most = 1.5e6;
+			static uint64_t cpu_most_at = 0;
+			if (!pv_gpu) {
+				const double ms = preview->step_ms();
+				if (const uint64_t now = SDL_GetTicksNS(); ms > 0 && now - cpu_most_at > 700000000ull) {
+					if (ms > 40) cpu_most = std::max(1.9e5, cpu_most * 30 / ms), cpu_most_at = now;
+					else if (ms < 22 && cpu_most < 8e6) cpu_most = std::min(8e6, cpu_most * 1.25), cpu_most_at = now;
+				}
+			}
+			const double most = pv_gpu ? 16e6 : cpu_most;
+			while (k > 1 && drawn() > most) k--;
+			while (lines > 384 && drawn() > most) lines -= 96;
 			const float d = lines / pic_h;
 			const int vw = std::max(16, int(std::lround(whole.w * d))), vh = std::max(16, int(std::lround(whole.h * d)));
 			preview->view(vw, vh, k, -dx / dw, -dy / dh, (whole.w - dx) / dw, (whole.h - dy) / dh);
@@ -4364,14 +4470,19 @@ int main(int argc, char **argv)
 				if (said_w != vw || said_h != vh || said_k != k) { said_w = vw, said_h = vh, said_k = k; fprintf(stderr, "(test) preview drawn %dx%d, antialiasing %d (window %.0fx%.0f, scale %d)\n", vw, vh, k, whole.w, whole.h, scale); }
 			}
 		}
-		if (!preview_tex) {   // (the first boot: a spinner over "Getting the fighter ready", on the screen's dark)
+		if (!(pv_shown || (!pv_gpu && preview_tex))) {   // (the first boot: a spinner over "Getting the fighter ready", on the screen's dark)
 			SDL_SetRenderDrawBlendMode(r, SDL_BLENDMODE_NONE);
 			SDL_SetRenderDrawColor(r, 11, 16, 38, 255);
 			SDL_RenderFillRect(r, &whole);
 			if (st < 2) draw_spinner(r, fx, box.y + box.h * 0.43f, spin_r, spin_w);
 			return;
 		}
-		SDL_RenderTexture(r, preview_tex, nullptr, &whole);
+		if (pv_shown) {
+			SDL_SetTextureScaleMode(pv3.under, cfg.smooth_bg ? SDL_SCALEMODE_LINEAR : SDL_SCALEMODE_NEAREST);
+			const SDL_FRect src{ pv3.src[0], pv3.src[1], pv3.src[2], pv3.src[3] };
+			SDL_RenderTexture(r, pv3.under, &src, &whole);
+			SDL_RenderTexture(r, pv3.tex, nullptr, &whole);
+		} else SDL_RenderTexture(r, preview_tex, nullptr, &whole);
 		{   // the panel's dark over the picture's left (customise.rcss .cu-fade's place): #070b1c at 0.8 under the words to
 			// 400 dp, then fading out to 1,100 dp on a smoothstep, one strip of triangles in vertex colours (the image
 			// VF1's draws it from didn't show on SDL's software renderer: the words unreadable over a bright stage)
@@ -5315,6 +5426,7 @@ int main(int argc, char **argv)
 				}
 			}
 		}
+		pv3_drop();
 		fprintf(stderr, "the renderer's %s reset: its textures made again\n", device ? "device" : "targets");
 		if (tex3d) { SDL_DestroyTexture(tex3d); tex3d = nullptr; tex_w = tex_h = 0; }
 		if (g3.tex) { SDL_DestroyTexture(g3.tex); g3.tex = nullptr; g3.w = g3.h = 0; }
@@ -7017,6 +7129,8 @@ int main(int argc, char **argv)
 			preview_tex = nullptr;
 			preview_seq = 0;
 			preview_px.clear();
+			pv3_drop();
+			pv_view = {};
 		}
 		for (auto it = window_shots.begin(); it != window_shots.end();)
 			if (*it <= game_frame) { read_window("build/host_window_" + std::to_string(*it - 3) + ".png"); it = window_shots.erase(it); }
@@ -7391,6 +7505,8 @@ int main(int argc, char **argv)
 	for (auto &p : pads) if (p) SDL_CloseGamepad(p);
 	menu_owner.reset();
 	if (g3.tex) SDL_DestroyTexture(g3.tex);
+	pv3_drop();
+	pv_gpu3d.shutdown();
 	gpu3d.shutdown();
 	SDL_DestroyTexture(tex3d);
 	if (glass) SDL_DestroyTexture(glass);

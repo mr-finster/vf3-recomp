@@ -2,6 +2,7 @@
 #include "look_preview.h"
 #include "vf3_netplay.h"
 #include "../machine/customize.h"
+#include "../video/parallel.h"
 
 #include <algorithm>
 #include <array>
@@ -58,10 +59,26 @@ void look_preview::set_view(int w, int h, int aa, float u0, float v0, float u1, 
 	m_crop[0] = u0, m_crop[1] = v0, m_crop[2] = u1, m_crop[3] = v1;
 	if (w == m_w && h == m_h && aa == m_aa) return;
 	m_w = w, m_h = h, m_aa = aa;
+	if (m_gpu) {   // (the host draws: the size only, no pictures' memory)
+		m_raster.resize(w * aa, h * aa, w * aa, false);
+		m_pic = {}, m_under = {}, m_big = {};
+		return;
+	}
 	m_raster.resize(w * aa, h * aa, w * aa);   // (the game's 496 x 384 over all of it: the part shown is the frustum's, draw())
 	m_pic.assign(size_t(m_w) * size_t(m_h), 0);
 	m_under.assign(size_t(w * aa) * size_t(h * aa), 0);
 	m_big.assign(aa > 1 ? m_under.size() : 0, 0);
+}
+
+void look_preview::set_gpu(bool on)
+{
+	if (on == m_gpu) return;
+	m_gpu = on;
+	const int w = m_w, h = m_h;
+	m_w = m_h = 0;   // (the pictures' memory made, or let go)
+	set_view(w, h, m_aa, m_crop[0], m_crop[1], m_crop[2], m_crop[3]);
+	// (the host's GPU has none of the texture memory yet, or not its changes since)
+	if (on && m_board) { m_board->tex_uploads.clear(); m_board->tex_uploads.push_back({ 0, 0, 2048, 2048 }); }
 }
 
 void look_preview::set_stage(int place) { m_stage = ((place % 16) + 16) % 16; }
@@ -78,6 +95,9 @@ void look_preview::load(const std::vector<uint8_t> &s)
 {
 	m3::Model3 &b = *m_board;
 	b.load_state(s.data(), s.size());
+	// (the texture memory another moment's: all of it the host's GPU's to take again)
+	b.tex_uploads.clear();
+	b.tex_uploads.push_back({ 0, 0, 2048, 2048 });
 	m_rec.recount();
 	m_since_ready = 0;
 	m_showroom = &s == &m_ready;
@@ -436,7 +456,7 @@ void look_preview::draw()
 		}
 	if (!n[0] || !n[1]) {   // (not a fight's scene: drawn as the game's)
 		crop(1);
-		m_raster.render(sc, b.tex_ram.data());
+		if (!m_gpu) m_raster.render(sc, b.tex_ram.data());
 	} else {
 		float c1[3], c2[3];
 		for (int k = 0; k < 3; k++) c1[k] = sum[0][k] / float(n[0]), c2[k] = sum[1][k] / float(n[1]);
@@ -562,7 +582,7 @@ void look_preview::draw()
 			vp.spot_ellipse[2] *= k, vp.spot_ellipse[3] *= k;
 		}
 		crop(LENS);   // (the lens: the frustum LENS times wider, so a texel's that much smaller on the screen than the game's)
-		m_raster.render(sc, b.tex_ram.data());
+		if (!m_gpu) m_raster.render(sc, b.tex_ram.data());
 	}
 	// over the stage's sky: its whole backdrop (the game's map of it, TileGen::panorama, as the free camera draws it)
 	// turned as the camera's turned from the game's (freecam::SKY_TURN: 3968 of its pixels a turn), at the lens's
@@ -595,6 +615,48 @@ void look_preview::draw()
 		}
 		return o;
 	};
+	if (m_gpu) {
+		// The host's: the backdrop's own pixels under the part shown, a pixel more each side for its filter, and where
+		// in them the picture's edges fall (the same places as the CPU's below: u, v by the output's column and row)
+		const float gx0 = cu0 * video::W, gx1 = (cu0 + cuw) * video::W, gy0 = cv0 * video::H, gy1 = (cv0 + cvh) * video::H;
+		const bool sky = have_turn && pn.ok && pn.w > 0 && pn.h > 0 && pn.px.size() == size_t(pn.w) * size_t(pn.h);
+		constexpr float SKY_PX = 3968.0f / (2 * 3.14159265f), LENS_W = 1.4f;
+		const bool wraps = sky && 3968 % pn.w == 0;
+		float u0 = gx0, u1 = gx1, v0 = gy0, v1 = gy1;
+		if (sky) {
+			const float off = float(pn.x) + (turn - back_yaw) * SKY_PX + video::W / 2.0f;
+			u0 = off + (gx0 - video::W / 2.0f) * LENS_W, u1 = off + (gx1 - video::W / 2.0f) * LENS_W;
+			if (wraps) { const float turns = std::floor(u0 / float(pn.w)) * float(pn.w); u0 -= turns, u1 -= turns; }
+			v0 = float(pn.y) + (gy0 - video::H / 2.0f) * LENS_W + video::H / 2.0f, v1 = float(pn.y) + (gy1 - video::H / 2.0f) * LENS_W + video::H / 2.0f;
+		}
+		const int iu0 = int(std::floor(u0)) - 1, iu1 = int(std::ceil(u1)) + 1, iv0 = int(std::floor(v0)) - 1, iv1 = int(std::ceil(v1)) + 1;
+		GpuView &g = m_gv;
+		g.uw = std::clamp(iu1 - iu0, 1, 4096), g.uh = std::clamp(iv1 - iv0, 1, 4096);
+		g.under.resize(size_t(g.uw) * size_t(g.uh));
+		const uint32_t above = pn.above ? pn.above : 0xFF000000u, below_c = pn.below ? pn.below : above;
+		const std::vector<uint32_t> &below = m_tiles.below;
+		for (int y = 0; y < g.uh; y++) {
+			const int v = iv0 + y;
+			uint32_t *row = &g.under[size_t(y) * size_t(g.uw)];
+			for (int x = 0; x < g.uw; x++) {
+				const int u = iu0 + x;
+				uint32_t p;
+				if (sky) {
+					if (v < 0) p = above;
+					else if (v >= pn.h) p = below_c;
+					else p = pn.px[size_t(v) * size_t(pn.w) + size_t(wraps ? ((u % pn.w) + pn.w) % pn.w : std::clamp(u, 0, pn.w - 1))];
+				} else {
+					p = below[size_t(std::clamp(v, 0, video::H - 1)) * size_t(video::W) + size_t(std::clamp(u, 0, video::W - 1))];
+					if (!(p >> 24)) p = 0;
+				}
+				row[x] = p | 0xFF000000u;
+			}
+		}
+		g.src[0] = u0 - float(iu0), g.src[1] = v0 - float(iv0), g.src[2] = u1 - u0, g.src[3] = v1 - v0;
+		g.w = m_w, g.h = m_h, g.aa = m_aa;
+		g.scene = std::move(sc);
+		return;
+	}
 	// (each of the output's columns and rows as the whole picture's: the arcade's 496 x 384)
 	std::vector<float> gxs(static_cast<size_t>(rw)), gys(static_cast<size_t>(rh));
 	for (int x = 0; x < rw; x++) gxs[size_t(x)] = (cu0 + (float(x) + 0.5f) / float(rw) * cuw) * video::W;
@@ -603,7 +665,8 @@ void look_preview::draw()
 		constexpr float SKY_PX = 3968.0f / (2 * 3.14159265f), LENS_W = 1.4f;
 		const bool wraps = 3968 % pn.w == 0;
 		const uint32_t above = pn.above ? pn.above : 0xFF000000u, below_c = pn.below ? pn.below : above;
-		for (int y = 0; y < rh; y++) {
+		parallel_rows(rh, [&](int ya, int yb) {   // (the rows shared out, as the 3D's: a window's size of them)
+		for (int y = ya; y < yb; y++) {
 			const float v = float(pn.y) + (gys[size_t(y)] - video::H / 2.0f) * LENS_W + video::H / 2.0f;
 			for (int x = 0; x < rw; x++) {
 				uint32_t p;
@@ -618,21 +681,25 @@ void look_preview::draw()
 				m_under[size_t(y) * size_t(rw) + size_t(x)] = p | 0xFF000000u;
 			}
 		}
+		});
 	} else {
 		const std::vector<uint32_t> &below = m_tiles.below;
-		for (int y = 0; y < rh; y++) {
+		parallel_rows(rh, [&](int ya, int yb) {
+		for (int y = ya; y < yb; y++) {
 			for (int x = 0; x < rw; x++) {
 				const uint32_t p = sample(below.data(), video::W, video::H, gxs[size_t(x)], gys[size_t(y)], false);
 				m_under[size_t(y) * size_t(rw) + size_t(x)] = (p >> 24) ? p : 0xFF000000u;
 			}
 		}
+		});
 	}
 	// (antialiasing: drawn aa times larger, each output pixel the average of its aa x aa)
 	const int k = m_aa;
 	if (k <= 1) m_raster.compose(m_under.data(), m_pic.data());
 	else {
 		m_raster.compose(m_under.data(), m_big.data());
-		for (int y = 0; y < m_h; y++)
+		parallel_rows(m_h, [&](int ya, int yb) {
+		for (int y = ya; y < yb; y++)
 			for (int x = 0; x < m_w; x++) {
 				uint32_t sum[4] = {};
 				for (int j = 0; j < k; j++)
@@ -644,6 +711,7 @@ void look_preview::draw()
 				for (int c = 0; c < 4; c++) o |= (sum[c] / uint32_t(k * k)) << (8 * c);
 				m_pic[size_t(y) * size_t(m_w) + size_t(x)] = o;
 			}
+		});
 	}
 	for (uint32_t &p : m_pic) p = (p & 0xFF) << 16 | (p & 0xFF00) | (p >> 16 & 0xFF);   // (RGBA, red in the low byte, to 0x00RRGGBB)
 }

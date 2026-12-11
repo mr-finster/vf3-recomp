@@ -63,6 +63,17 @@ public:
 	void set_stage(int place);
 	// The 2D backgrounds behind the 3D smoothed between their pixels when enlarged (Display's background filter), or blocks
 	void set_smooth_bg(bool on) { m_smooth_bg = on; }
+	// The 3D drawn by the host, on the GPU as the match's (R3dGpu): step() and show() then make no picture but what
+	// the host draws one from, gpu_view(): the scene through the preview's camera (the part shown over w x h, drawn aa
+	// times larger each way), and the 2D under it, the stage's backdrop: its own pixels (RGBA, red in the low byte),
+	// uw x uh, of which the part src (x, y, w, h in them) lies under the whole picture: enlarged by the host as the
+	// match's backgrounds are. The board's texture memory and its changes (board().tex_uploads) are the host's to take.
+	// A picture's sharpness is then the GPU's, at any size: the CPU's 3D took 0.2 s a picture at a window's size (the owner:
+	// "incredibly low fps")
+	struct GpuView { video::Scene scene; int w = 0, h = 0, aa = 1; std::vector<uint32_t> under; int uw = 0, uh = 0; float src[4] = {}; };
+	void set_gpu(bool on);
+	bool gpu() const { return m_gpu; }
+	GpuView &gpu_view() { return m_gv; }
 	int stage() const { return m_stage; }
 	// The moves shown: these inputs (0x40 forward, 0x80 back, 0x20 up, 0x10 down, 1 P, 2 K, 4 G, each for its frames)
 	// given to the fighter from the round's start, over and over; none: standing
@@ -80,7 +91,8 @@ private:
 	video::TileGen::Panorama m_pano;
 	video::SceneBuilder m_builder;
 	video::Raster m_raster;
-	bool m_ok = false, m_booted = false, m_smooth_bg = true;
+	bool m_ok = false, m_booted = false, m_smooth_bg = true, m_gpu = false;
+	GpuView m_gv;
 	int m_head = -1, m_upper = -1, m_lower = -1;   // (the parts worn in the round's start saved: others need the match's loads again)
 	int m_fighter = -1, m_outfit = -1, m_stage = 1, m_ready_stage = -1, m_select_stage = -1, m_w = 0, m_h = 0, m_aa = 1;
 	float m_crop[4] = { 0, 0, 1, 1 };   // (the part of the whole picture drawn: u0, v0, u1, v1)

@@ -219,6 +219,12 @@ $(BIN)/lookstest: $(call objs,tools/lookstest.cpp src/host/looks.cpp)
 	@mkdir -p $(dir $@)
 	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
 
+# previewgpu: Customize's preview on the GPU, as the window draws it, against its CPU picture; not for a release
+$(OBJ)/tools/previewgpu.o: CXXFLAGS += $(SDL_CFLAGS)
+$(BIN)/previewgpu: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/looks.cpp src/host/look_preview.cpp src/gpu/r3d_gpu.cpp tools/previewgpu.cpp) $(SLJIT_OBJ)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS) $(SDL_LIBS)
+
 # previewtest: Game > Customize's preview engine headless (src/host/look_preview.h): timings and pictures; not for a release
 $(BIN)/previewtest: $(call objs,$(CORE) $(NET) src/host/vf3_netplay.cpp src/host/looks.cpp src/host/look_preview.cpp src/host/customise_preview.cpp tools/previewtest.cpp) $(SLJIT_OBJ)
 	@mkdir -p $(dir $@)

@@ -26,13 +26,19 @@ struct Preview::Impl
 	float yaw = look_preview::YAW, distance = look_preview::DISTANCE, height = 0, ax = 0, ay = 0, aspect = 16.0f / 9;
 	std::vector<Step> steps;
 	int view_w = 0, view_h = 0, view_aa = 1;
-	bool smooth_bg = true;
+	bool smooth_bg = true, gpu = false;
+	// (made for the host's GPU: the newest scene, the texture memory as of its last change, the areas changed since
+	// the host last took it)
+	bool gv_new = false;
+	Gpu gv;
+	std::vector<uint16_t> tex;
+	std::vector<m3::Model3::TexUpload> ups;
 	float crop[4] = { 0, 0, 1, 1 };
 	// (made: the newest picture)
 	std::vector<uint32_t> px;
 	int w = 0, h = 0;
 	uint64_t seq = 0;
-	double change_ms = 0;
+	double change_ms = 0, step_ms = 0;
 	bool lock_on = false;   // (a recording: in step with the host's pictures, ticks under mx)
 	uint64_t ticks_given = 0, ticks_used = 0;
 };
@@ -100,6 +106,27 @@ void Preview::view(int w, int h, int aa, float u0, float v0, float u1, float v1)
 	d->crop[0] = u0, d->crop[1] = v0, d->crop[2] = u1, d->crop[3] = v1;
 }
 
+void Preview::gpu(bool on)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	d->gpu = on;
+}
+
+bool Preview::take(Gpu &out, std::vector<uint16_t> &tex, std::vector<m3::Model3::TexUpload> &uploads, uint64_t &seq)
+{
+	std::lock_guard<std::mutex> lk(d->mx);
+	if (d->seq == seq || !d->gv_new) return false;
+	std::swap(out, d->gv);
+	d->gv_new = false;
+	if (!d->ups.empty()) {   // (the copy's whole: the one given back is written over at the next change)
+		std::swap(tex, d->tex);
+		uploads.insert(uploads.end(), d->ups.begin(), d->ups.end());
+		d->ups.clear();
+	}
+	seq = d->seq;
+	return true;
+}
+
 void Preview::smooth_bg(bool on)
 {
 	std::lock_guard<std::mutex> lk(d->mx);
@@ -132,6 +159,7 @@ void Preview::hold(bool on)
 	d->cv.notify_all();
 }
 
+double Preview::step_ms() const { std::lock_guard<std::mutex> lk(d->mx); return d->step_ms; }
 double Preview::last_change_ms() const { std::lock_guard<std::mutex> lk(d->mx); return d->change_ms; }
 uint64_t Preview::shown() const { std::lock_guard<std::mutex> lk(d->mx); return d->shown; }
 
@@ -145,8 +173,27 @@ void Preview::run()
 	pv->cancel_when([this] { return d->quit.load(); });   // (the boot and replays give up when the screen's closed for good)
 	auto publish = [&] {
 		std::lock_guard<std::mutex> lk(d->mx);
-		d->w = pv->width(), d->h = pv->height();
-		d->px = pv->picture();
+		m3::Model3 &b = pv->board();
+		if (pv->gpu()) {
+			look_preview::GpuView &g = pv->gpu_view();
+			d->gv.scene = std::move(g.scene);
+			d->gv.under.swap(g.under);
+			d->gv.w = g.w, d->gv.h = g.h, d->gv.aa = g.aa, d->gv.uw = g.uw, d->gv.uh = g.uh;
+			for (int k = 0; k < 4; k++) d->gv.src[k] = g.src[k];
+			d->gv_new = true;
+			if (!b.tex_uploads.empty()) {
+				d->tex = b.tex_ram;
+				d->ups.insert(d->ups.end(), b.tex_uploads.begin(), b.tex_uploads.end());
+				if (d->ups.size() > 256) d->ups.assign(1, { 0, 0, 2048, 2048 });
+			}
+			d->px.clear();
+			d->w = d->h = 0;
+		} else {
+			d->w = pv->width(), d->h = pv->height();
+			d->px = pv->picture();
+			d->gv_new = false;
+		}
+		b.tex_uploads.clear();   // (taken, or the CPU's drawing, which reads the memory itself: they were kept for ever)
 		d->seq++;
 	};
 	bool started = false;
@@ -159,7 +206,7 @@ void Preview::run()
 		looks::Look l;
 		float yaw, dist, height, ax, ay, aspect, crop[4];
 		int vw, vh, vaa;
-		bool sbg;
+		bool sbg, gpu;
 		std::vector<Step> steps;
 		{
 			std::unique_lock<std::mutex> lk(d->mx);
@@ -167,13 +214,14 @@ void Preview::run()
 			if (d->quit) return;
 			g = d->gen, dg = d->demo_gen, f = d->fighter, st = d->stage, l = d->look, shown = d->shown;
 			yaw = d->yaw, dist = d->distance, height = d->height, ax = d->ax, ay = d->ay, aspect = d->aspect;
-			vw = d->view_w, vh = d->view_h, vaa = d->view_aa, sbg = d->smooth_bg;
+			vw = d->view_w, vh = d->view_h, vaa = d->view_aa, sbg = d->smooth_bg, gpu = d->gpu;
 			for (int k = 0; k < 4; k++) crop[k] = d->crop[k];
 			if (dg != demo_seen) steps = d->steps;
 		}
 		pv->camera(yaw, dist, height);
 		pv->across(ax, ay);
 		pv->shape(aspect);
+		pv->set_gpu(gpu);
 		if (vw > 0 && vh > 0) pv->set_view(vw, vh, vaa, crop[0], crop[1], crop[2], crop[3]);
 		pv->set_stage(st);
 		pv->set_smooth_bg(sbg);
@@ -244,8 +292,14 @@ void Preview::run()
 			if (next > now) std::this_thread::sleep_until(next);
 			else if (now - next > std::chrono::milliseconds(100)) next = now;
 		}
+		const auto ts = clock_::now();
 		pv->step();
+		const double took = std::chrono::duration<double, std::milli>(clock_::now() - ts).count();
 		publish();
+		{
+			std::lock_guard<std::mutex> lk(d->mx);
+			d->step_ms = d->step_ms > 0 ? d->step_ms * 0.8 + took * 0.2 : took;
+		}
 	}
 }
 

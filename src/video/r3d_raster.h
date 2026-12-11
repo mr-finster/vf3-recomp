@@ -20,7 +20,8 @@ class Raster
 public:
 	// Output size, and the width the game's 496 x 384 screen takes in it (centred; 0: 496 / 384 of the height,
 	// square pixels as the reference draws them; the host's is 4:3, as the arcade's monitor shows it)
-	void resize(int width, int height, int game_width = 0);
+	// (buffers false: the size only, for prepare() alone, the GPU drawing: no drawing buffers made, 58 bytes a pixel)
+	void resize(int width, int height, int game_width = 0, bool buffers = true);
 	// the drawing buffers let go (the 3D on the GPU: only the triangles prepared are used); render() makes them again
 	void drop_buffers();
 	int width() const { return w; }

@@ -5,7 +5,9 @@
 // through its camera. The player's own board is never touched.
 #pragma once
 #include "looks.h"
+#include "../machine/model3.h"
 #include "../machine/profile.h"
+#include "../video/r3d_scene.h"
 
 #include <atomic>
 #include <cstdint>
@@ -40,6 +42,13 @@ public:
 	void demo(const std::vector<Step> &steps);
 	// The newest picture, if newer than seq (which it updates): 0x00RRGGBB, w x h pixels (the arcade's 4:3)
 	bool picture(std::vector<uint32_t> &px, int &w, int &h, uint64_t &seq);
+	// The 3D drawn by the host on the GPU, as the match's (look_preview::set_gpu): no pictures made here then, but
+	// what the host draws them from, take(): the newest scene and the 2D under it if newer than seq (which it updates),
+	// and the board's texture memory when it's changed since the last take (tex swapped for the newest copy, its
+	// changed areas added to uploads: R3dGpu::render's)
+	void gpu(bool on);
+	struct Gpu { video::Scene scene; int w = 0, h = 0, aa = 1; std::vector<uint32_t> under; int uw = 0, uh = 0; float src[4] = {}; };
+	bool take(Gpu &out, std::vector<uint16_t> &tex, std::vector<m3::Model3::TexUpload> &uploads, uint64_t &seq);
 	// Held, it stops between pictures (the screen not shown)
 	void hold(bool on);
 	// A recording's (VF3_RECORD_MENU): a picture each tick() of the host's, the showroom's frames in step with the
@@ -50,6 +59,9 @@ public:
 	enum class State { off, booting, loading, showing, failed };
 	State state() const { return state_.load(); }
 	double last_change_ms() const;   // (tests)
+	// What a picture takes on its thread, of late (ms; 0 before the first): its frame and, without gpu(), its drawing.
+	// The host draws fewer pixels when it's more than a picture's time
+	double step_ms() const;
 	uint64_t shown() const;
 
 private:
