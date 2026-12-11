@@ -185,6 +185,9 @@ one acts for anyone else.
 
 - **READY / AWAY**: every member is READY from entering. AWAY members keep their places and are passed over; READY
   again puts them back in turn. An empty seat is taken at once by the first READY member in line (no countdown).
+  A member alone at the table who says `away` (a room's host waiting for someone, 12 Dec) goes off it to the front of
+  the line, the streak gone with the seat: whoever enters meanwhile sits alone, no match, and READY again seats the
+  one who waited as it does anyone in line.
 - **The table**: EMPTY (nobody), SOLO (one, nobody READY in line), CONNECTING (a new pair: both say `started` within
   30 s), PLAYING, DECIDED (one result in, 25 s for the other: a game says its own again 3 s, 9 and 21 s after the first
   time till it's taken), READY (after a match, both still seated, the next READY

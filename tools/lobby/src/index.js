@@ -1277,6 +1277,17 @@ function r2_away(r, mid, now, out_n = null) {
 	m.away = true;
 	if (r.ready && r.ready.mid === mid) { r.ready = null; r2_advance(r, now); return null; }
 	if (side && t.phase === 'CONNECTING' && t.holder !== mid) { r2_unseat(r, side, 'away', now); return null; }
+	// (12 Dec, a VF4 tester's: a room's host alone at its table turns READY off to wait for someone, and the first to
+	// enter was seated across at once all the same, AWAY meaning nothing at the table. Alone at it and AWAY: off the
+	// table to the front of the line, as any AWAY member passed over (the streak, the table's, gone with the seat); the
+	// next READY member sits alone meanwhile, and READY again seats this one as it does anyone in the line)
+	if (side && t.phase === 'SOLO') {
+		t[side] = null;
+		r.line = r.line.filter((x) => x !== mid);
+		r.line.unshift(mid);
+		r2_advance(r, now);
+		return null;
+	}
 	// (a play-on's loser, its rematch not begun (neither said started): off the table to the back of the line, AWAY, the
 	// last match's result as it stands; the holder waits for a challenger. Their game says so when its rematch's Start
 	// isn't pressed in 20 s, or they lost with no input at all (reno, 22 Nov). A play-on's session goes on from the
