@@ -2341,7 +2341,7 @@ const ONLINE_FRESH_MS = 15000, ONLINE_PLAYING_MS = 600000, ONLINE_HOST_MS = 1000
 // counts each of its versions as current (10 Dec: vf4-online-28, the boot kept between sessions, added; 11 Dec:
 // vf4-online-29, rc2's (28's builds since 10 Dec drifted apart), added; 12 Dec: vf4-online-30, rc3's (the card
 // readers in an online match's boot), added)
-const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28', 'vf4-online-29', 'vf4-online-30'];
+const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28', 'vf4-online-29', 'vf4-online-30', 'vf4-online-31'];
 const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1', ...Object.fromEntries(VF4_SETS.map((g) => [g, VF4_POOL])) };
 const VF1_BASES = ['v1.5.0'];
 function variant_of(game, version) {
