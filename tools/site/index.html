@@ -390,7 +390,7 @@ dialog .x:hover{background:rgba(255,255,255,.2)}
     <span class="info"><button class="lnk" aria-expanded="false">Known issues</button>
       <div class="pop" role="dialog" aria-label="Known issues">
         <ul>
-          <li>It's an <b>alpha</b>: if something looks or plays differently from the arcade, say so in <a href="https://github.com/mr-finster/vf3-recomp/issues" target="_blank" rel="noopener">GitHub Issues</a>, with the <code>log.txt</code> from the game's data folder.</li>
+          <li>If something looks or plays differently from the arcade, say so in <a href="https://github.com/mr-finster/vf3-recomp/issues" target="_blank" rel="noopener">GitHub Issues</a>, with the <code>log.txt</code> from the game's data folder.</li>
           <li>Shun's stage water is the game's own low-resolution 2D art, so it's soft up close.</li>
           <li>Direct3D 12 hasn't been tried on real Windows hardware yet. If it draws wrong, the game switches to Vulkan, or the CPU.</li>
           <li>Online play is <b>experimental</b>: both players need the same <code>vf3.zip</code>, and a build from v0.1.7-online-preview on. Report anything odd with both players' <code>log.txt</code>.</li>
@@ -402,6 +402,16 @@ dialog .x:hover{background:rgba(255,255,255,.2)}
       <div class="pop" role="dialog" aria-label="Changelog">
         <p><b>%VERSION%</b> &middot; %DATE%</p>
         <ul>
+          <li><b>Out of alpha.</b></li>
+          <li><b>Practice mode</b>, in Revision D and Team Battle. A dummy that stands, guards, counters or plays back what you record (up to 3 recordings, one at random if you like), a position reset on Start, with input display, hit damage with the rule behind each number (counter, body, dodge and the rest), counter hit and hitboxes.</li>
+          <li><b>Portable by default</b> on Windows and Mac. Settings and saves beside the game, brought over from earlier versions on the first start.</li>
+          <li>PCs without Vulkan are told so, start at 1x and get the CRT colours.</li>
+          <li>Online matches never wait on the screen (V-Sync off while a match is played or watched), and relay matches move to a direct connection once one works.</li>
+          <li>Rooms. The winner may pick again on a rematch, and a new room&rsquo;s creator stays on in its first match.</li>
+          <li>Watching catches up sooner, and HUD Off now hides the HUD on the Continue screen too.</li>
+          <li>No update is forced. Plays v0.1.23-alpha online in Quick match and rooms.</li>
+        </ul>
+        <details><summary>v0.1.23-alpha</summary><ul>
           <li><b>Rooms where the winner stays on</b> (Online &rarr; Create room): the two at the table play, and everyone else waits in a line they can all see, in order. The winner stays on, their wins in a row shown over their energy bar; the loser goes to the back of the line. The room belongs to the online service, not its creator: the creator can leave and it carries on.</li>
           <li><b>Your turn by itself</b>: the next one sees YOU PLAY AFTER THIS MATCH; when it ends, the winner&rsquo;s ending (KO, replay, win pose) plays out, GET READY counts 3 and you&rsquo;re in. <b>READY NOW</b> sits you down at once, <b>SKIP THIS TURN</b> lets this turn go; <b>READY: OFF</b> (AWAY) keeps your place while the others play. Nobody READY: the two at the table play on.</li>
           <li><b>Watching</b>: WATCH on the room&rsquo;s page shows the match on; a watcher in the line follows on to the next match by itself. NEXT at the bottom of the screen says who plays next.</li>
@@ -410,7 +420,7 @@ dialog .x:hover{background:rgba(255,255,255,.2)}
           <li><b>&ldquo;Version X is out&rdquo;</b>: a line in the menu when a newer version is out, checked at most once a day (nothing is ever downloaded). Game &rarr; Check for updates turns it off.</li>
           <li><b>Dural&rsquo;s stage, on by default</b> (Cheats &rarr; Dural&rsquo;s stage): Start + Guard on the stage screen picks the Dural version, Start + Punch the VF3 version, any other button the plain stage. Offline at once; online a countdown on the stage screen shows when it comes. Off for the arcade&rsquo;s way.</li>
           <li>No update is forced: plays v0.1.22-alpha and every build it played online as before (Quick match, and the rooms made on them), and the betas (v0.1.23-alpha-beta1, -beta2), rooms too. The new rooms need v0.1.23-alpha: a friend on an older version given a room&rsquo;s code is told to get the newest.</li>
-        </ul>
+        </ul></details>
         <details><summary>v0.1.22-alpha</summary><ul>
           <li><b>Reverb</b> (vf3-recomp #24): the sound chip&rsquo;s reverb as the hardware has it. Hits and voices get their reverb (the cave stages, the round calls), and the music&rsquo;s echo fades away as it should.</li>
           <li><b>Widescreen select screens</b>: on a picture wider than 4:3, the character select&rsquo;s and the stage screen&rsquo;s sides are filled from their own background, no more black bars.</li>

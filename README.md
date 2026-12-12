@@ -62,7 +62,7 @@ the hardware; none of its code is in this one.
 | Online play | Experimental: rollback netplay with room codes, no setup (see [Online play](#online-play-experimental)) |
 | Virtua Fighter 3 Team Battle (`vf3tb`) | Working, online too (see [Team Battle](#team-battle)) |
 
-**This is an alpha.** Please report anything that looks or plays differently from the arcade in
+Please report anything that looks or plays differently from the arcade in
 [Issues](https://github.com/mr-finster/vf3-recomp/issues), with the `log.txt` from the game's data folder.
 
 Known issues: Shun's stage water is the game's own low-resolution
