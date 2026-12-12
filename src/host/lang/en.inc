@@ -1029,3 +1029,4 @@ T(CU_WHY_HAIR_ROM, "{fighter}'s hair is drawn straight from the ROM, so it can't
 T(CU_WHY_BELT_APRON, "{fighter}'s belt and apron stay on, so another's body won't go under them")
 T(CU_WHY_HIPS_PIECE, "{fighter}'s own piece at the hips won't follow another's legs")
 T(CU_WHY_LEG_JOINTS, "{fighter}'s legs have joints this body hasn't")
+T(CU_WHY_SHINE, "{fighter}'s clothes only shine on their own body")

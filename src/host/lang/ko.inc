@@ -1022,3 +1022,4 @@ T(CU_WHY_HAIR_ROM, "{fighter}의 머리카락은 ROM에서 바로 그려져서 �
 T(CU_WHY_BELT_APRON, "{fighter}의 띠와 앞치마는 그대로 남아서 다른 몸이 그 아래에 들어가지 않습니다")
 T(CU_WHY_HIPS_PIECE, "{fighter}의 허리 전용 파츠는 다른 다리를 따라가지 않습니다")
 T(CU_WHY_LEG_JOINTS, "{fighter}의 다리에는 이 몸에 없는 관절이 있습니다")
+T(CU_WHY_SHINE, "{fighter}의 옷은 본인 몸에서만 쓸 수 있습니다")

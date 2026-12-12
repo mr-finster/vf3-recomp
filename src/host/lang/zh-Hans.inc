@@ -1022,3 +1022,4 @@ T(CU_WHY_HAIR_ROM, "{fighter} 的头发直接从 ROM 画出，所以不能放到
 T(CU_WHY_BELT_APRON, "{fighter} 的带子和围布不会取下，别的身体放不到下面")
 T(CU_WHY_HIPS_PIECE, "{fighter} 下身的专用部件不会跟着别人的腿动")
 T(CU_WHY_LEG_JOINTS, "{fighter} 的腿有这个身体没有的关节")
+T(CU_WHY_SHINE, "{fighter} 的服装只能用在自己身上")

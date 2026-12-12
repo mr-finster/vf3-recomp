@@ -565,6 +565,21 @@ int main(int argc, char **argv)
 			int moved = 0;
 			for (uint32_t m : models) moved += retex(m, int(num(2)), int(num(3)), int(num(4)), int(num(5)));
 			printf("retexid %X: %zu models, %d polygons moved\n", hex(1), models.size(), moved);
+		} else if (c == "texhalf") {   // texhalf PAGE X Y W H: the rect at half detail (each 2x2 of 1555 texels averaged), as a half-size copy would draw
+			int pg = int(num(1)), x0 = int(num(2)), y0 = int(num(3)), w = int(num(4)), h = int(num(5));
+			auto at = [&](int x, int y) -> uint16_t & { return board.tex_ram[size_t(pg * 1024 + y) * 2048 + size_t(x)]; };
+			for (int y = y0; y + 1 < y0 + h; y += 2)
+				for (int x = x0; x + 1 < x0 + w; x += 2) {
+					unsigned r = 0, g = 0, bl = 0, al = 0;
+					for (int k = 0; k < 4; k++) {
+						const uint16_t t = at(x + (k & 1), y + (k >> 1));
+						r += t >> 10 & 31, g += t >> 5 & 31, bl += t & 31, al += t >> 15;
+					}
+					const uint16_t v = uint16_t((al >= 2 ? 0x8000 : 0) | ((r + 2) / 4) << 10 | ((g + 2) / 4) << 5 | ((bl + 2) / 4));
+					for (int k = 0; k < 4; k++) at(x + (k & 1), y + (k >> 1)) = v;
+				}
+			board.tex_uploads.push_back({ unsigned(x0), unsigned(pg * 1024 + y0), unsigned(w), unsigned(h) });
+			board.tex_serial++;
 		} else if (c == "texdump") {   // texdump PAGE X Y W H PATH: texels, 16-bit little-endian, row by row
 			int pg = int(num(1)), x0 = int(num(2)), y0 = int(num(3)), w = int(num(4)), h = int(num(5));
 			FILE *f = fopen(a[6].c_str(), "wb");

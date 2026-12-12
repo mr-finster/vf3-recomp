@@ -1022,3 +1022,4 @@ T(CU_WHY_HAIR_ROM, "{fighter}の髪はROMから直接描かれるため、ほか
 T(CU_WHY_BELT_APRON, "{fighter}の帯とエプロンは外れないため、ほかの体はその下に入りません")
 T(CU_WHY_HIPS_PIECE, "{fighter}の腰の専用パーツはほかの脚に付いて動きません")
 T(CU_WHY_LEG_JOINTS, "{fighter}の脚にはこの体にないジョイントがあります")
+T(CU_WHY_SHINE, "{fighter}の服は本人の体でしか使えません")

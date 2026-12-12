@@ -68,6 +68,7 @@ std::string refusal_text(const m3::custom::Refusal &r)
 		{ WHY_JOINTS_ARMS, tr::CU_WHY_JOINTS_ARMS }, { WHY_JOINTS_LEGS, tr::CU_WHY_JOINTS_LEGS },
 		{ WHY_HAIR_ROM, tr::CU_WHY_HAIR_ROM }, { WHY_BELT_APRON, tr::CU_WHY_BELT_APRON },
 		{ WHY_HIPS_PIECE, tr::CU_WHY_HIPS_PIECE }, { WHY_LEG_JOINTS, tr::CU_WHY_LEG_JOINTS },
+		{ WHY_SHINE, tr::CU_WHY_SHINE },
 	};
 	const std::string who = r.fighter >= 0 && r.fighter < 26 ? std::string(SHORT[r.fighter % 13]) + (r.fighter >= 13 ? " 2P" : "") : std::string();
 	for (const auto &[code, t] : said)

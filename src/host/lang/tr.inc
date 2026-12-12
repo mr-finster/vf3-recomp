@@ -1023,3 +1023,4 @@ T(CU_WHY_HAIR_ROM, "{fighter} karakterinin saçı doğrudan ROM'dan çizilir, bu
 T(CU_WHY_BELT_APRON, "{fighter} karakterinin kemeri ve önlüğü yerinde kalır, altına başka bir gövde girmez")
 T(CU_WHY_HIPS_PIECE, "{fighter} karakterinin kalçadaki kendi parçası başkasının bacaklarını izlemez")
 T(CU_WHY_LEG_JOINTS, "{fighter} karakterinin bacaklarında bu gövdede olmayan eklemler var")
+T(CU_WHY_SHINE, "{fighter} karakterinin kıyafetleri yalnızca kendi gövdesinde parlar")

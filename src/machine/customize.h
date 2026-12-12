@@ -96,7 +96,7 @@ std::string parts_refusal(const Model3 &board, int body_costume, int head, int u
 // menus' own words (customise.cpp's refusal_text); why: the English, for the log and the tests
 enum Why { WHY_NONE, WHY_OTHER, WHY_PROGRAM, WHY_COSTUME, WHY_NO_OWN_HEAD, WHY_HEAD_ONE, WHY_CHROME, WHY_NO_ROOM, WHY_TOO_BIG,
            WHY_KNEE_GAP, WHY_FRAME_BIG, WHY_FRAME_SMALL, WHY_OWN_CODE_UPPER, WHY_OWN_CODE_LEGS, WHY_JOINTS_ARMS, WHY_JOINTS_LEGS,
-           WHY_HAIR_ROM, WHY_BELT_APRON, WHY_HIPS_PIECE, WHY_LEG_JOINTS };
+           WHY_HAIR_ROM, WHY_BELT_APRON, WHY_HIPS_PIECE, WHY_LEG_JOINTS, WHY_SHINE };
 struct Refusal { std::string why; Why code = WHY_NONE; int fighter = -1; bool empty() const { return why.empty(); } };
 Refusal parts_refusal_of(const Model3 &board, int body_costume, int head, int upper, int lower);
 // A side's tiles recoloured as they are now (they must be as uploaded: the preview's, on a state saved with no

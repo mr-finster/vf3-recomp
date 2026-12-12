@@ -1022,3 +1022,4 @@ T(CU_WHY_HAIR_ROM, "włosy postaci {fighter} są rysowane prosto z ROM-u, więc 
 T(CU_WHY_BELT_APRON, "pas i fartuch postaci {fighter} zostają, inne ciało się pod nimi nie zmieści")
 T(CU_WHY_HIPS_PIECE, "własny element na biodrach postaci {fighter} nie podąża za cudzymi nogami")
 T(CU_WHY_LEG_JOINTS, "nogi postaci {fighter} mają stawy, których to ciało nie ma")
+T(CU_WHY_SHINE, "ubranie postaci {fighter} błyszczy tylko na jej własnym ciele")

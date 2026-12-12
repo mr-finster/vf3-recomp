@@ -1447,6 +1447,29 @@ template <class F> void each_cover(const std::vector<uint32_t> &w, F f)
 	}
 }
 
+// Each polygon of a model's words: f(i, h, uvw, count), where its header starts, its header (7 words, the CPU's order) and for each of its vertices
+// the word holding its texture coordinates (u high, v low; a vertex shared with the polygon before, that one's word;
+// SIZE_MAX past the words' end)
+template <class F> void each_poly(const std::vector<uint32_t> &w, F f)
+{
+	const size_t n = w.size();
+	size_t prev[4] = { SIZE_MAX, SIZE_MAX, SIZE_MAX, SIZE_MAX };
+	for (size_t i = 0; i + 7 <= n;) {
+		uint32_t h[7];
+		for (int k = 0; k < 7; k++) h[k] = __builtin_bswap32(w[i + size_t(k)]);
+		if (h[6] == 0) break;
+		const int count = (h[0] & 0x40) ? 4 : 3;
+		size_t uvw[4] = { SIZE_MAX, SIZE_MAX, SIZE_MAX, SIZE_MAX };
+		int j = 0;
+		for (int k = 0; k < 4 && j < 4; k++) if (h[0] & (1u << k)) uvw[j++] = prev[k];
+		size_t d = i + 7;
+		for (; j < count; j++, d += 4) uvw[j] = d + 4 <= n ? d + 3 : SIZE_MAX;
+		f(i, static_cast<const uint32_t *>(h), static_cast<const size_t *>(uvw), count);
+		memcpy(prev, uvw, sizeof prev);
+		i = d;
+	}
+}
+
 // Each costume's pieces on its head bone that its own code draws (hair and ribbons on chains, earrings; list B's),
 // from a survey of each as player 1 at five moments (tools/vf3study models), each widened to its run of ids in list B:
 // emptied when another head is on it
@@ -1914,8 +1937,16 @@ struct Island
 	std::vector<uint8_t> cells;    // (its 32 x 32 cells drawn, in its box, w / 32 x h / 32: islands' boxes may overlap)
 	std::vector<uint8_t> named;    // (and those its textures name whole: where a polygon's texture starts)
 	bool has(unsigned tx, unsigned ty) const { return tx >= x && tx < x + w && ty >= y && ty < y + h && named[(ty - y) / 32 * (w / 32) + (tx - x) / 32]; }
+	// (at half size, when the body has no room for it whole: each way it can (every texture in it starting an even number
+	// of cells in and 64 or more across), its texels averaged 2 to 1 and its polygons' sizes and coordinates halved; what
+	// it takes where it goes, fw x fh, its cells fcells: its own box and cells when whole)
+	unsigned sx = 1, sy = 1, fw = 0, fh = 0;
+	bool can_x = false, can_y = false;
+	std::vector<uint8_t> fcells;
+	bool halved() const { return sx > 1 || sy > 1; }
+	bool moved() const { return nx != x || ny != y || halved(); }
 };
-struct Plan { bool ok = false; std::string why; Why code = WHY_NONE; std::vector<Island> islands; };
+struct Plan { bool ok = false; std::string why; Why code = WHY_NONE; int who = -1; std::vector<Island> islands; };
 // The models of a costume's lists with no copy in the ROM's model table (size 0: the game draws them straight from the
 // ROM, their texture places fixed) and the places they draw, by a survey of every costume in a match (vf3study survey,
 // random play, both sides): their places can't be read from the table, and a donor's texels put there showed on them
@@ -1988,6 +2019,11 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 	}
 	for (int c : { d.upper, d.lower })
 		if (c >= 0 && (c % 13 == 9 || body % 13 == 9)) { pl.why = "Dural's chrome is one piece"; pl.code = WHY_CHROME; return pl; }
+	// (Kage 2P's clothes: the game stamps his shiny models' texture place each frame by the costume wearing them (Revision D
+	// 0x450F8, from tasks about 0x44A00-0x44F10: SHINE's), so on another body his shirt drew that body's own cloth and his
+	// trousers lost their shins)
+	for (int c : { d.upper, d.lower })
+		if (c == 16 && body != 16) { pl.why = "Kage 2P's clothes only shine on his own body"; pl.code = WHY_SHINE; pl.who = c; return pl; }
 	// the cells: 64 x 16 (2048 x 512 logical); usable: the body's places (its head set's, its body set's) and the free
 	// ones; used: every texture of the body's it keeps
 	constexpr int CW = 64, CH = 16;
@@ -2090,6 +2126,7 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 		std::vector<std::array<unsigned, 4>> rects;   // (in cells: x0, y0, x1, y1 inclusive)
 		std::vector<std::vector<uint16_t>> rect_models;
 		std::vector<uint8_t> drawn(CW * CH, 0);       // (the cells its polygons draw)
+		std::vector<size_t> rect_island;               // (each rect's island, once made; SIZE_MAX none)
 		for (uint16_t id : models) {
 			std::vector<uint32_t> w;
 			if (!rom_model(b, id, w)) continue;
@@ -2105,6 +2142,7 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 			});
 		}
 		std::vector<size_t> group(rects.size());
+		rect_island.assign(rects.size(), SIZE_MAX);
 		for (size_t i = 0; i < group.size(); i++) group[i] = i;
 		std::function<size_t(size_t)> root = [&](size_t i) { return group[i] == i ? i : group[i] = root(group[i]); };
 		for (size_t i = 0; i < rects.size(); i++)
@@ -2135,49 +2173,86 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 			std::vector<uint32_t> ms;
 			for (size_t i = 0; i < rects.size(); i++)
 				if (root(i) == g) for (uint16_t id : rect_models[i]) if (std::find(ms.begin(), ms.end(), uint32_t(donor) << 16 | id) == ms.end()) ms.push_back(uint32_t(donor) << 16 | id);
+			is.fw = is.w, is.fh = is.h, is.fcells = is.cells;
+			if (donor != body) {
+				is.can_x = is.can_y = true;
+				for (size_t i = 0; i < rects.size(); i++)
+					if (root(i) == g) {
+						if ((rects[i][0] - is.x) % 2 || rects[i][2] - rects[i][0] + 1 < 2) is.can_x = false;
+						if ((rects[i][1] - is.y) % 2 || rects[i][3] - rects[i][1] + 1 < 2) is.can_y = false;
+					}
+			}
+			for (size_t i = 0; i < rects.size(); i++) if (root(i) == g) rect_island[i] = pl.islands.size();
 			island_models.push_back(ms);
 			pl.islands.push_back(is);
 		}
+		// (half size only where each vertex's coordinates serve polygons of the one island: a vertex shared with another
+		// island's polygon, or with one whose coordinates count another way, keeps both whole)
+		if (donor != body)
+			for (uint16_t id : models) {
+				std::vector<uint32_t> w;
+				if (!rom_model(b, id, w)) continue;
+				std::map<size_t, std::pair<size_t, uint32_t>> users;   // (a vertex's coordinates' word: its island, its polygons' scale bit)
+				each_poly(w, [&](size_t, const uint32_t *h, const size_t *uvw, int count) {
+					if (!((h[6] & 0x400) && (h[4] >> 6 & 1))) return;
+					const unsigned x = tex_x(h[4], h[5]), y = logical_y(tex_y(h[5])), tw = tex_w(h[3]), th = tex_h(h[3]);
+					const std::array<unsigned, 4> r = { x / 32, y / 32, std::min<unsigned>(CW, (x + tw + 31) / 32) - 1, std::min<unsigned>(CH, (y + th + 31) / 32) - 1 };
+					const auto at = std::find(rects.begin(), rects.end(), r);
+					if (at == rects.end()) return;
+					const size_t isl = rect_island[size_t(at - rects.begin())];
+					if (isl == SIZE_MAX) return;
+					const uint32_t whole = h[1] & 0x40;
+					for (int k = 0; k < count; k++) {
+						if (uvw[k] == SIZE_MAX) { pl.islands[isl].can_x = pl.islands[isl].can_y = false; continue; }
+						// (whole-texel coordinates become eighths: no more than 16 bits)
+						const uint32_t t = __builtin_bswap32(w[uvw[k]]);
+						if (whole && ((t >> 16) >= 8192 || (t & 0xFFFF) >= 8192)) pl.islands[isl].can_x = pl.islands[isl].can_y = false;
+						auto [it, fresh] = users.insert({ uvw[k], { isl, whole } });
+						if (!fresh && (it->second.first != isl || it->second.second != whole))
+							for (size_t o : { isl, it->second.first }) pl.islands[o].can_x = pl.islands[o].can_y = false;
+					}
+				});
+			}
 	}
 	// place them: as they are if free, else the first room (within a band)
 	std::vector<uint8_t> taken(CW * CH, 0);
 	auto fits = [&](unsigned x, unsigned y, const Island &is) {
-		if (x + is.w > CW || y + is.h > CH || (y < 8 && y + is.h > 8)) return false;
-		for (unsigned yy = 0; yy < is.h; yy++)
-			for (unsigned xx = 0; xx < is.w; xx++) {
-				if (!is.cells[yy * is.w + xx]) continue;
+		if (x + is.fw > CW || y + is.fh > CH || (y < 8 && y + is.fh > 8)) return false;
+		for (unsigned yy = 0; yy < is.fh; yy++)
+			for (unsigned xx = 0; xx < is.fw; xx++) {
+				if (!is.fcells[yy * is.fw + xx]) continue;
 				const size_t c = (y + yy) * CW + x + xx;
 				if (!usable[c] || used[c] || taken[c]) return false;
 			}
 		return true;
 	};
 	auto take = [&](unsigned x, unsigned y, const Island &is) {
-		for (unsigned yy = 0; yy < is.h; yy++) for (unsigned xx = 0; xx < is.w; xx++) if (is.cells[yy * is.w + xx]) taken[(y + yy) * CW + x + xx] = 1;
+		for (unsigned yy = 0; yy < is.fh; yy++) for (unsigned xx = 0; xx < is.fw; xx++) if (is.fcells[yy * is.fw + xx]) taken[(y + yy) * CW + x + xx] = 1;
 	};
 	// (packed largest first, row by row; the same by height or width first, or column by column; a borrowed upper body's
 	// textures often only fit so. 133 of the 1,250 single top or legs mixes had the cells free but none of these orders
 	// fit them, so then shuffled orders too)
-	auto area = [&](size_t i) { return std::count(pl.islands[i].cells.begin(), pl.islands[i].cells.end(), 1); };
+	auto area = [&](size_t i) { return std::count(pl.islands[i].fcells.begin(), pl.islands[i].fcells.end(), 1); };
 	// (the body's own islands: at home wherever nothing was put (their cells may be a fixed model's too), else moved)
 	auto home_free = [&](const Island &is) {
-		for (unsigned yy = 0; yy < is.h; yy++)
-			for (unsigned xx = 0; xx < is.w; xx++) if (is.cells[yy * is.w + xx] && taken[(is.y + yy) * CW + is.x + xx]) return false;
+		for (unsigned yy = 0; yy < is.fh; yy++)
+			for (unsigned xx = 0; xx < is.fw; xx++) if (is.fcells[yy * is.fw + xx] && taken[(is.y + yy) * CW + is.x + xx]) return false;
 		return true;
 	};
 	size_t miss = 0;
+	uint32_t seq = 0;
+	uint64_t best_cost = 0;
+	std::vector<std::pair<unsigned, unsigned>> best;
 	// (first with the body's own all at home, as they always were; then the donors' first and the body's own making way)
 	// (and when none of those fit: every island in turn first fit, the order shuffled by a fixed sequence (the same plan on
 	// every machine: online both sides make it), the larger ones still first, at most PACK_TRIES times)
-	uint32_t seq = 0x9E3779B9u;
 	auto next = [&]() { seq ^= seq << 13; seq ^= seq >> 17; seq ^= seq << 5; return seq; };
 	// (of the plans that fit, the one with the fewest model bytes moved: each model with a texture moved is copied into
 	// the side's block, which a look of every fighter's shares; one that moves none ends the search)
-	uint64_t best_cost = ~uint64_t(0);
-	std::vector<std::pair<unsigned, unsigned>> best;
 	auto keep = [&]() {
 		std::vector<uint32_t> moved;
 		for (size_t i = 0; i < pl.islands.size(); i++)
-			if (pl.islands[i].nx != pl.islands[i].x || pl.islands[i].ny != pl.islands[i].y)
+			if (pl.islands[i].moved())
 				for (uint32_t m : island_models[i]) if (std::find(moved.begin(), moved.end(), m) == moved.end()) moved.push_back(m);
 		uint64_t cost = 0;
 		for (uint32_t m : moved) cost += model_size(b, uint16_t(m));
@@ -2188,71 +2263,101 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 		}
 		return cost == 0 || !cheapest;
 	};
-	for (int v = 0; v < 12 + PACK_TRIES; v++) {
-		std::vector<size_t> order(pl.islands.size());
-		for (size_t i = 0; i < order.size(); i++) order[i] = i;
-		const int key = v % 3;
-		const bool by_col = v % 6 >= 3, make_way = v >= 6, shuffled = v >= 12;
-		if (make_way && own.empty() && !shuffled) continue;
-		if (shuffled) {
-			std::vector<uint32_t> r(order.size());
-			for (uint32_t &x : r) x = next();
-			// (by area in bands of a place's quarter, so a whole place's island still goes before the small ones)
-			std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
-				const long ai = area(i) / 16, aj = area(j) / 16;
-				return ai != aj ? ai > aj : r[i] < r[j];
-			});
-		} else
-			std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
-				const Island &p = pl.islands[i], &q = pl.islands[j];
-				if (key == 1 && p.h != q.h) return p.h > q.h;
-				if (key == 2 && p.w != q.w) return p.w > q.w;
-				return area(i) > area(j);
-			});
-		std::fill(taken.begin(), taken.end(), 0);
-		std::vector<bool> placed(pl.islands.size(), false);
-		auto first_fit = [&](size_t i) {
-			Island &is = pl.islands[i];
-			for (unsigned a0 = 0; a0 < unsigned(by_col ? CW : CH) && !placed[i]; a0++)
-				for (unsigned a1 = 0; a1 < unsigned(by_col ? CH : CW) && !placed[i]; a1++) {
-					const unsigned x = by_col ? a0 : a1, y = by_col ? a1 : a0;
-					if (fits(x, y, is)) { is.nx = x, is.ny = y; take(x, y, is); placed[i] = true; }
+	auto pack = [&]() {
+		seq = 0x9E3779B9u, best_cost = ~uint64_t(0), best.clear(), miss = 0;
+		for (int v = 0; v < 12 + PACK_TRIES; v++) {
+			std::vector<size_t> order(pl.islands.size());
+			for (size_t i = 0; i < order.size(); i++) order[i] = i;
+			const int key = v % 3;
+			const bool by_col = v % 6 >= 3, make_way = v >= 6, shuffled = v >= 12;
+			if (make_way && own.empty() && !shuffled) continue;
+			if (shuffled) {
+				std::vector<uint32_t> r(order.size());
+				for (uint32_t &x : r) x = next();
+				// (by area in bands of a place's quarter, so a whole place's island still goes before the small ones)
+				std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+					const long ai = area(i) / 16, aj = area(j) / 16;
+					return ai != aj ? ai > aj : r[i] < r[j];
+				});
+			} else
+				std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+					const Island &p = pl.islands[i], &q = pl.islands[j];
+					if (key == 1 && p.fh != q.fh) return p.fh > q.fh;
+					if (key == 2 && p.fw != q.fw) return p.fw > q.fw;
+					return area(i) > area(j);
+				});
+			std::fill(taken.begin(), taken.end(), 0);
+			std::vector<bool> placed(pl.islands.size(), false);
+			auto first_fit = [&](size_t i) {
+				Island &is = pl.islands[i];
+				for (unsigned a0 = 0; a0 < unsigned(by_col ? CW : CH) && !placed[i]; a0++)
+					for (unsigned a1 = 0; a1 < unsigned(by_col ? CH : CW) && !placed[i]; a1++) {
+						const unsigned x = by_col ? a0 : a1, y = by_col ? a1 : a0;
+						if (fits(x, y, is)) { is.nx = x, is.ny = y; take(x, y, is); placed[i] = true; }
+					}
+				return bool(placed[i]);
+			};
+			auto at_home = [&](size_t i) { Island &is = pl.islands[i]; is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; };
+			if (shuffled) {
+				// (each island first fit; or where it is when that's free, else first fit; or those that stay all first)
+				miss = pl.islands.size();
+				const int mode = v % 3;
+				if (mode == 1) for (size_t i : order) if (fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
+				for (size_t i : order) {
+					if (placed[i]) continue;
+					if (mode && fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
+					else if (!first_fit(i)) { miss = i; break; }
 				}
-			return bool(placed[i]);
-		};
-		auto at_home = [&](size_t i) { Island &is = pl.islands[i]; is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; };
-		if (shuffled) {
-			// (each island first fit; or where it is when that's free, else first fit; or those that stay all first)
+				if (miss == pl.islands.size() && keep()) break;
+				continue;
+			}
+			if (!make_way) for (size_t i : order) if (pl.islands[i].donor == body) at_home(i);
+			for (size_t i : order) {   // (first those that stay)
+				Island &is = pl.islands[i];
+				if (is.donor != body && fits(is.x, is.y, is)) at_home(i);
+			}
 			miss = pl.islands.size();
-			const int mode = v % 3;
-			if (mode == 1) for (size_t i : order) if (fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
 			for (size_t i : order) {
-				if (placed[i]) continue;
-				if (mode && fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
-				else if (!first_fit(i)) { miss = i; break; }
+				if (placed[i] || pl.islands[i].donor == body) continue;
+				if (!first_fit(i)) { miss = i; break; }
+			}
+			if (miss == pl.islands.size() && make_way) {
+				for (size_t i : order) if (!placed[i] && home_free(pl.islands[i])) at_home(i);
+				for (size_t i : order) if (!placed[i] && !first_fit(i)) { miss = i; break; }
 			}
 			if (miss == pl.islands.size() && keep()) break;
-			continue;
 		}
-		if (!make_way) for (size_t i : order) if (pl.islands[i].donor == body) at_home(i);
-		for (size_t i : order) {   // (first those that stay)
-			Island &is = pl.islands[i];
-			if (is.donor != body && fits(is.x, is.y, is)) at_home(i);
+		if (!best.empty()) {
+			for (size_t i = 0; i < pl.islands.size(); i++) pl.islands[i].nx = best[i].first, pl.islands[i].ny = best[i].second;
+			miss = pl.islands.size();
 		}
-		miss = pl.islands.size();
-		for (size_t i : order) {
-			if (placed[i] || pl.islands[i].donor == body) continue;
-			if (!first_fit(i)) { miss = i; break; }
+		return miss == pl.islands.size();
+	};
+	// (and when the whole textures find no room: the donors' islands at half size, as few as fit, the ones that save the
+	// most cells first: 1, 2, 4 ... of them, then all that can be)
+	static const bool half_all = getenv("VF3_HALF_ALL") != nullptr;   // TESTONLY: every island that can, at half size
+	if (half_all || !pack()) {
+		auto halve = [&](Island &is) {
+			is.sx = is.can_x ? 2 : 1, is.sy = is.can_y ? 2 : 1;
+			is.fw = (is.w + is.sx - 1) / is.sx, is.fh = (is.h + is.sy - 1) / is.sy;
+			is.fcells.assign(is.fw * is.fh, 0);
+			for (unsigned y = 0; y < is.h; y++)
+				for (unsigned x = 0; x < is.w; x++) if (is.cells[y * is.w + x]) is.fcells[y / is.sy * is.fw + x / is.sx] = 1;
+		};
+		std::vector<size_t> can;
+		std::vector<long> saves(pl.islands.size(), 0);
+		for (size_t i = 0; i < pl.islands.size(); i++) {
+			Island t = pl.islands[i];
+			if (!t.can_x && !t.can_y) continue;
+			halve(t);
+			saves[i] = std::count(t.cells.begin(), t.cells.end(), 1) - std::count(t.fcells.begin(), t.fcells.end(), 1);
+			if (saves[i] > 0) can.push_back(i);
 		}
-		if (miss == pl.islands.size() && make_way) {
-			for (size_t i : order) if (!placed[i] && home_free(pl.islands[i])) at_home(i);
-			for (size_t i : order) if (!placed[i] && !first_fit(i)) { miss = i; break; }
+		std::stable_sort(can.begin(), can.end(), [&](size_t i, size_t j) { return saves[i] > saves[j]; });
+		for (size_t k = half_all ? can.size() : 1, done = 0; done < can.size(); k *= 2) {
+			for (; done < std::min(k, can.size()); done++) halve(pl.islands[can[done]]);
+			if (pack()) break;
 		}
-		if (miss == pl.islands.size() && keep()) break;
-	}
-	if (!best.empty()) {
-		for (size_t i = 0; i < pl.islands.size(); i++) pl.islands[i].nx = best[i].first, pl.islands[i].ny = best[i].second;
-		miss = pl.islands.size();
 	}
 	if (miss != pl.islands.size()) {
 		const Island &is = pl.islands[miss];
@@ -2264,12 +2369,12 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 		pl.code = WHY_NO_ROOM;
 		return pl;
 	}
-	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32;
+	for (Island &is : pl.islands) is.x *= 32, is.y *= 32, is.w *= 32, is.h *= 32, is.nx *= 32, is.ny *= 32, is.fw *= 32, is.fh *= 32;
 	if (getenv("VF3_PLAN_DEBUG"))
 		for (const Island &is : pl.islands) {
 			std::string cells;
 			for (uint8_t c : is.cells) cells += char('0' + c);
-			fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u cells %s\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny, cells.c_str());
+			fprintf(stderr, "plan %d: donor %d island %u,%u %ux%u -> %u,%u /%u,%u cells %s\n", body, is.donor, is.x, is.y, is.w, is.h, is.nx, is.ny, is.sx, is.sy, cells.c_str());
 		}
 	pl.ok = true;
 	return pl;
@@ -2547,18 +2652,44 @@ void ram_put32(Model3 &b, uint32_t a, uint32_t v)
 void retarget(std::vector<uint32_t> &w, const Plan &pl, int body, int donor)
 {
 	const unsigned rowbit = body >= 13 ? 256 : 0;
+	auto island_of = [&](unsigned x, unsigned y) -> const Island * {
+		for (const Island &is : pl.islands) if (is.donor == donor && is.has(x, y)) return &is;
+		return nullptr;
+	};
+	// (an island at half size: its polygons' texture sizes halved, their coordinates too (each vertex's once; whole-texel
+	// ones made eighths, so none is rounded to a whole texel))
+	if (std::any_of(pl.islands.begin(), pl.islands.end(), [&](const Island &is) { return is.donor == donor && is.halved(); })) {
+		std::vector<uint8_t> done(w.size(), 0);
+		each_poly(w, [&](size_t i, const uint32_t *h, const size_t *uvw, int count) {
+			if (!((h[6] & 0x400) && (h[4] >> 6 & 1))) return;
+			const Island *is = island_of(tex_x(h[4], h[5]), logical_y(tex_y(h[5])));
+			if (!is || !is->halved()) return;
+			const bool whole = h[1] & 0x40;
+			for (int k = 0; k < count; k++) {
+				if (uvw[k] == SIZE_MAX || done[uvw[k]]) continue;
+				done[uvw[k]] = 1;
+				const uint32_t t = __builtin_bswap32(w[uvw[k]]);
+				uint32_t u = t >> 16, v = t & 0xFFFF;
+				if (whole) u *= 8, v *= 8;
+				u = (u + is->sx / 2) / is->sx, v = (v + is->sy / 2) / is->sy;
+				w[uvw[k]] = __builtin_bswap32((u & 0xFFFF) << 16 | (v & 0xFFFF));
+			}
+			uint32_t h3 = h[3];
+			if (is->sx > 1) h3 = (h3 & ~0x38u) | (((h3 >> 3 & 7) - 1) << 3);
+			if (is->sy > 1) h3 = (h3 & ~0x7u) | ((h3 & 7) - 1);
+			w[i + 1] = __builtin_bswap32(h[1] & ~0x40u);
+			w[i + 3] = __builtin_bswap32(h3);
+		});
+	}
 	each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t) {
 		const unsigned x = tex_x(h4, h5), ym = tex_y(h5), y = logical_y(ym);
-		for (const Island &is : pl.islands)
-			if (is.donor == donor && is.has(x, y)) {
-				if (is.nx == is.x && is.ny == is.y) return;
-				const unsigned nx = x - is.x + is.nx, ny = y - is.y + is.ny;
-				const unsigned my = (ny & 255) | rowbit | (ny >> 8) << 9;
-				const unsigned X6 = nx / 32, Y5 = (my / 32) & 0x1F;
-				h4 = (h4 & ~0x1Fu) | (X6 >> 1);
-				h5 = (h5 & ~0x9Fu) | ((X6 & 1) << 7) | Y5;
-				return;
-			}
+		const Island *is = island_of(x, y);
+		if (!is || !is->moved()) return;
+		const unsigned nx = (x - is->x) / is->sx + is->nx, ny = (y - is->y) / is->sy + is->ny;
+		const unsigned my = (ny & 255) | rowbit | (ny >> 8) << 9;
+		const unsigned X6 = nx / 32, Y5 = (my / 32) & 0x1F;
+		h4 = (h4 & ~0x1Fu) | (X6 >> 1);
+		h5 = (h5 & ~0x9Fu) | ((X6 & 1) << 7) | Y5;
 	});
 }
 
@@ -2614,12 +2745,13 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 	// legs (or arms) drawn by the joints, or none (Pai's and Jeffry's shins, Shun's second outfit's: empty models, the
 	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped. But for
 	// Jeffry's legs on another and another's legs on Jeffry or Pai: those play as they should (fights watched: Pai's
-	// legs on another came apart at the shins, the feet left on the floor; Aoi's had none)
+	// legs on another came apart at the shins, the feet left on the floor; Aoi's had none). Not Jeffry's on Pai's second
+	// outfit, whose trousers are joints of their own: his shoes were left on the floor (a fight, once half size made room)
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
 		if (D < 0 || allow('j')) continue;
 		for (int c : { B, D }) {
-			if (!upper && ((c == D && D % 13 == 5) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
+			if (!upper && ((c == D && D % 13 == 5 && B != 19) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
 			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
@@ -2690,7 +2822,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 				for (const JointEntry &je : joint_entries(b, s, B, D, upper)) fprintf(stderr, "REPLACED %08x (%s) routine %05x, the body's %05x\n", je.rom, upper ? "upper" : "lower", je.run, joint_routine(b, je.rom));
 	}
 	cm.plan = plan_for(b, s, B, d, cheapest);
-	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; return cm; }
+	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; cm.who = cm.plan.who; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
 	const std::vector<uint16_t> A = rom_list(b, s.list_a, B), Bl = rom_list(b, s.list_b, B);
 	// the head: the donor's mesh to face in the body's place (its eyes after when they aren't in it), its assembly and
@@ -3314,29 +3446,56 @@ void head_upload(Model3 &b, unsigned page, unsigned x0, unsigned y0)
 		};
 		// the islands into their places (the side's row), then each tile touched its levels below made again
 		bool touched[12] = {};
-		for (const Island &is : pl.islands)
-			for (unsigned y = 0; y < is.h; y++)
-				for (unsigned x = 0; x < is.w; x++) {
-					if (!is.cells[y / 32 * (is.w / 32) + x / 32] || (is.donor == c && is.nx == is.x && is.ny == is.y)) continue;
-					const unsigned lx = is.x + x, ly = is.y + y, nx = is.nx + x, ny = is.ny + y;
-					const int sp = place_at(lx, ly), dp = place_at(nx, ny);
-					if (sp < 0 || dp < 0) continue;
-					const std::vector<uint16_t> &t = src[is.donor * 16 + sp];
-					uint16_t texel = t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
-					if (want[0] || want[1] || want[2]) {
-						const uint8_t g = group_at(is.donor, lx, ly);
-						if (g != G_NONE) {
-							const Rgb col = texel_rgb(texel);
-							const HeadColours &dh = head_colours(b, is.donor);
-							Class k = class_of(g, col, is.donor, &dh, int(lx), int(ly));
-							if (k == K_CLOTHES && !main_colour(col, dom_of(is.donor))) k = K_NONE;
-							if (k != K_NONE && want[k]) texel = tint(texel, to[k], k == K_HAIR && dh.ok ? hair_k(dh, luma(col)) : luma(col) / refs_of(is.donor)[size_t(k)]);
-						}
-					}
-					const unsigned ry = 1024 + (ny & 255) + (ny >> 8) * 512 + row * 256;
-					b.tex_ram[size_t(ry) * 2048 + nx] = texel;
-					touched[dp] = true;
+		auto shaded = [&](const Island &is, unsigned lx, unsigned ly) -> uint16_t {   // (a source texel, in the look's colours)
+			const int sp = place_at(lx, ly);
+			const std::vector<uint16_t> &t = src[is.donor * 16 + sp];
+			uint16_t texel = t.empty() ? 0 : t[(ly & 255) * 256 + (lx & 255)];
+			if (want[0] || want[1] || want[2]) {
+				const uint8_t g = group_at(is.donor, lx, ly);
+				if (g != G_NONE) {
+					const Rgb col = texel_rgb(texel);
+					const HeadColours &dh = head_colours(b, is.donor);
+					Class k = class_of(g, col, is.donor, &dh, int(lx), int(ly));
+					if (k == K_CLOTHES && !main_colour(col, dom_of(is.donor))) k = K_NONE;
+					if (k != K_NONE && want[k]) texel = tint(texel, to[k], k == K_HAIR && dh.ok ? hair_k(dh, luma(col)) : luma(col) / refs_of(is.donor)[size_t(k)]);
 				}
+			}
+			return texel;
+		};
+		auto put = [&](unsigned nx, unsigned ny, uint16_t texel) {
+			const int dp = place_at(nx, ny);
+			if (dp < 0) return;
+			const unsigned ry = 1024 + (ny & 255) + (ny >> 8) * 512 + row * 256;
+			b.tex_ram[size_t(ry) * 2048 + nx] = texel;
+			touched[dp] = true;
+		};
+		for (const Island &is : pl.islands) {
+			if (is.donor == c && !is.moved()) continue;   // (the body's own, at home: as the game loaded it)
+			if (!is.halved()) {
+				for (unsigned y = 0; y < is.h; y++)
+					for (unsigned x = 0; x < is.w; x++) {
+						if (!is.cells[y / 32 * (is.w / 32) + x / 32]) continue;
+						if (place_at(is.x + x, is.y + y) < 0) continue;
+						put(is.nx + x, is.ny + y, shaded(is, is.x + x, is.y + y));
+					}
+				continue;
+			}
+			// (at half size: each texel the mean of the sx x sy it stands for (transparent when half or more are))
+			for (unsigned y = 0; y < is.fh; y++)
+				for (unsigned x = 0; x < is.fw; x++) {
+					if (!is.fcells[y / 32 * (is.fw / 32) + x / 32]) continue;
+					unsigned sr = 0, sg = 0, sb = 0, sa = 0, n = 0;
+					for (unsigned dy = 0; dy < is.sy; dy++)
+						for (unsigned dx = 0; dx < is.sx; dx++) {
+							const unsigned ox = x * is.sx + dx, oy = y * is.sy + dy;
+							if (ox >= is.w || oy >= is.h || place_at(is.x + ox, is.y + oy) < 0) continue;
+							const uint16_t t = shaded(is, is.x + ox, is.y + oy);
+							sr += t >> 10 & 31, sg += t >> 5 & 31, sb += t & 31, sa += t >> 15, n++;
+						}
+					if (!n) continue;
+					put(is.nx + x, is.ny + y, uint16_t((2 * sa >= n ? 0x8000u : 0) | ((sr + n / 2) / n) << 10 | ((sg + n / 2) / n) << 5 | (sb + n / 2) / n));
+				}
+		}
 		for (int place = 0; place < 12; place++) {
 			if (!touched[place]) continue;
 			const uint32_t h = header_of(row, place);

@@ -1022,3 +1022,4 @@ T(CU_WHY_HAIR_ROM, "les cheveux de {fighter} sont dessinés directement depuis l
 T(CU_WHY_BELT_APRON, "la ceinture et le tablier de {fighter} restent, aucun autre corps ne passe dessous")
 T(CU_WHY_HIPS_PIECE, "la pièce propre aux hanches de {fighter} ne suit pas les jambes d'un autre")
 T(CU_WHY_LEG_JOINTS, "les jambes de {fighter} ont des articulations que ce corps n'a pas")
+T(CU_WHY_SHINE, "les vêtements de {fighter} ne brillent que sur son propre corps")
