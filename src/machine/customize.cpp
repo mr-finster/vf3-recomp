@@ -293,8 +293,9 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	std::vector<uint32_t> p;
 	auto pat = [&] { return pick + 4 * uint32_t(p.size()); };
 	p.push_back(rlwnm_dot(2, 4, 5, 0, 0));                 // (the word replaced: Start held)
-	// the side's look for the fighter as staged taken now: its entry, its two outfits' head blocks and the buffer they're
-	// in (a fighter held, not picked again, keeps the look it was picked with; r2 and cr0 kept: lwz/stw only)
+	// the side's look for the fighter as staged taken now: its entry; its two outfits' head blocks none till the next
+	// frame's start builds them (build_picks: the fighter + 1 left for it) (a fighter held, not picked again, keeps the
+	// look it was picked with; r2 and cr0 kept: lwz/stw/addi only)
 	{
 		constexpr int HI = int(custom::RAM_AT >> 16);
 		auto o = [](uint32_t x) { return int(x & 0xFFFF); };
@@ -310,13 +311,11 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 		p.push_back(slwi(0, 7, 2));
 		p.push_back(add(8, 8, 0));
 		p.push_back(addis(8, 8, HI));
-		for (int k : { 0, 13 * 4 }) {
-			p.push_back(lwz(0, o(custom::HB_STAGE) + k, 8));
-			p.push_back(stw(0, o(custom::HB) + k, 8));
-		}
+		p.push_back(li(0, 0));
+		for (int k : { 0, 13 * 4 }) p.push_back(stw(0, o(custom::HB) + k, 8));
 		p.push_back(addis(8, 3, HI));
-		p.push_back(lbz(0, o(custom::STAGE_BUF), 8));
-		p.push_back(stb(0, o(custom::STAGE_BUF) + 2, 8));
+		p.push_back(addi(0, 7, 1));
+		p.push_back(stb(0, o(custom::PICKED), 8));
 	}
 	p.push_back(slwi(8, 3, 4));
 	p.push_back(add(8, 8, 7));
@@ -747,13 +746,21 @@ void clear_ram(Model3 &b)
 namespace {
 uint8_t ram8(const Model3 &b, uint32_t a);
 void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&looks)[fighter_look::FIGHTERS]);
+// (a side's blocks into the buffer its pick hasn't taken, then taken: the looks given)
+void build_side(Model3 &board, int side, const Look (&looks)[fighter_look::FIGHTERS])
+{
+	const Sites *s = sites_for(board.profile);
+	if (!s) return;
+	const int buf = 1 - (ram8(board, STAGE_BUF + 2 + uint32_t(side)) & 1);
+	write_parts(board, *s, side, buf, looks);
+	put8(board, STAGE_BUF + 2 + uint32_t(side), uint8_t(buf));
+}
 }
 
 void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGHTERS], bool now)
 {
 	if (board.ram.size() < RAM_END || side < 0 || side > 1) return;
-	// the buffer the side's pick hasn't taken: its heads written there, its entries and blocks staged (now: taken too)
-	const int buf = 1 - (ram8(board, STAGE_BUF + 2 + uint32_t(side)) & 1);
+	// its entries staged (now: taken too, and every look's blocks built)
 	for (int f = 0; f < 16; f++) {
 		const uint32_t e = ENTRIES_STAGE + uint32_t(side * 16 + f) * ENTRY;
 		for (uint32_t k = 0; k < ENTRY; k++) put8(board, e + k, 0);
@@ -771,12 +778,10 @@ void write_looks(Model3 &board, int side, const Look (&looks)[fighter_look::FIGH
 		put8(board, e + E_UPPER, l.upper >= 0 && l.upper < fighter_look::COSTUMES ? uint8_t(l.upper) : 0xFF);
 		put8(board, e + E_LOWER, l.lower >= 0 && l.lower < fighter_look::COSTUMES ? uint8_t(l.lower) : 0xFF);
 	}
-	if (const Sites *s = sites_for(board.profile)) write_parts(board, *s, side, buf, looks);
-	put8(board, STAGE_BUF + uint32_t(side), uint8_t(buf));
 	if (now) {
 		for (uint32_t k = 0; k < 16 * ENTRY; k++) put8(board, ENTRIES + uint32_t(side) * 16 * ENTRY + k, ram8(board, ENTRIES_STAGE + uint32_t(side) * 16 * ENTRY + k));
-		for (uint32_t k = 0; k < 128; k++) put8(board, HB + uint32_t(side) * 128 + k, ram8(board, HB_STAGE + uint32_t(side) * 128 + k));
-		put8(board, STAGE_BUF + 2 + uint32_t(side), uint8_t(buf));
+		put8(board, PICKED + uint32_t(side), 0);
+		build_side(board, side, looks);
 	}
 }
 
@@ -787,6 +792,31 @@ void clear_looks(Model3 &board)
 	for (uint32_t a = HB; a < HB + 256; a++) put8(board, a, 0);
 	for (uint32_t a = ENTRIES_STAGE; a < ENTRIES_STAGE + 2 * 16 * ENTRY; a++) put8(board, a, 0);
 	for (uint32_t a = HB_STAGE; a < HB_STAGE + 256; a++) put8(board, a, 0);
+	put8(board, PICKED, 0), put8(board, PICKED + 1, 0);
+}
+
+void build_picks(Model3 &board)
+{
+	if (board.ram.size() < RAM_END) return;
+	for (int side = 0; side < 2; side++) {
+		const uint8_t p = ram8(board, PICKED + uint32_t(side));
+		if (!p) continue;
+		put8(board, PICKED + uint32_t(side), 0);
+		if (p > fighter_look::FIGHTERS) continue;
+		// the fighter's look as its pick took it (its entry: write_looks' fields back), the others none
+		const int f = p - 1;
+		const uint32_t e = ENTRIES + uint32_t(side * 16 + f) * ENTRY;
+		Look looks[fighter_look::FIGHTERS];
+		if (ram8(board, e + E_FLAGS) & 1) {
+			Look &l = looks[f];
+			auto field = [&](uint32_t k) { const uint8_t v = ram8(board, e + k); return v == 0xFF ? fighter_look::OWN : int8_t(v); };
+			auto colour = [&](uint32_t k) { const uint16_t v = uint16_t(ram8(board, e + k) << 8 | ram8(board, e + k + 1)); return v & 0x8000 ? fighter_look::from555(v & 0x7FFF) : 0u; };
+			l.moves = field(E_MOVES), l.outfit = field(E_OUTFIT), l.voice = field(E_VOICE);
+			l.head = field(E_HEAD), l.upper = field(E_UPPER), l.lower = field(E_LOWER);
+			l.clothes = colour(E_CLOTHES), l.skin = colour(E_SKIN), l.hair = colour(E_HAIR);
+		}
+		build_side(board, side, looks);
+	}
 }
 
 // ---- the colours ----
@@ -2847,7 +2877,7 @@ bool tint_polys(std::vector<uint32_t> &w, uint8_t g, int costume, const PolyTint
 
 void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&looks)[fighter_look::FIGHTERS])
 {
-	for (uint32_t c = 0; c < 32; c++) ram_put32(board, HB_STAGE + uint32_t(side) * 128 + 4 * c, 0);
+	for (uint32_t c = 0; c < 32; c++) ram_put32(board, HB + uint32_t(side) * 128 + 4 * c, 0);
 	uint32_t heap = heap_at(side, buf), heap_end = heap + BUF_HEAP;
 	uint32_t mod = heap_end, mod_end = heap + BUF_SIZE;
 	auto put_be = [&](uint32_t a, uint32_t v) { ram_put32(board, a, v); };
@@ -3011,7 +3041,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			}
 			put_be(jmap + 12 * uint32_t(jes.size()), 0);
 			heap = end;
-			put_be(HB_STAGE + uint32_t(side) * 128 + 4 * uint32_t(B), blk);
+			put_be(HB + uint32_t(side) * 128 + 4 * uint32_t(B), blk);
 		}
 	}
 }
@@ -3345,6 +3375,7 @@ bool state_sane(const Model3 &b)
 	}
 	for (uint32_t c = 0; c < 27; c++)
 		if (r32(DEF_A + 4 * c) != b.peek32(s->list_a + 4 * c) || r32(DEF_B + 4 * c) != b.peek32(s->list_b + 4 * c)) return false;
+	if (r8(PICKED) > 13 || r8(PICKED + 1) > 13) return false;
 	for (uint32_t e0 = 0; e0 < 4 * 16 * ENTRY; e0 += ENTRY) {
 		const uint32_t e = (e0 < 2 * 16 * ENTRY ? ENTRIES : ENTRIES_STAGE - 2 * 16 * ENTRY) + e0;
 		if (r8(e + E_FLAGS) > 3) return false;

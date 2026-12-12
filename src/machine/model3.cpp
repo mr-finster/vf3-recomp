@@ -503,6 +503,7 @@ void Model3::run_lines(unsigned from, unsigned to)
 
 void Model3::run_frame_start()
 {
+	if (customize_on()) custom::build_picks(*this);   // (a side's pick in the last frame: its fighter's looks' blocks)
 	if (debug_mode && profile->debug_flags)   // (Arcade settings > Debug mode: the secret code's bit, before each frame)
 		write32(profile->debug_flags, read32(profile->debug_flags) | 0x200000);
 	auto exec = [this](int n) {

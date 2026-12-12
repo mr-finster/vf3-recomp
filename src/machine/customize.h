@@ -43,11 +43,13 @@ constexpr uint32_t HB = RAM_AT + 0x700;      // [side 2][costume 32] a block's p
                                              // the lower body's costumes
 constexpr uint32_t HEADST = RAM_AT + 0x808;  // [side 2] the donor's costume + 1 this round (0 none), then [side 2] its tiles in
 // (each side's looks as staged by write_looks, taken at its pick by the pick stub: a fighter keeps the look it was
-// picked with till its next pick, however the looks change meanwhile; the heap and models two buffers a side, the one
-// written the one not taken)
+// picked with till its next pick, however the looks change meanwhile. Its blocks are built for the fighter picked
+// alone, at the next frame's start (build_picks): a block for every fighter's looks filled a side's buffer at about
+// twelve costumes, and the rest went without. The heap and models two buffers a side, the one written the one not taken)
 constexpr uint32_t ENTRIES_STAGE = RAM_AT + 0xA00;   // [side 2][fighter 16] x 16, as ENTRIES
-constexpr uint32_t HB_STAGE = RAM_AT + 0xC00;        // [side 2][costume 32], as HB
-constexpr uint32_t STAGE_BUF = RAM_AT + 0xD00;       // [side 2] the buffer staged, then [side 2] the buffer taken
+constexpr uint32_t HB_STAGE = RAM_AT + 0xC00;        // [side 2][costume 32], as HB (no longer written: an older state's)
+constexpr uint32_t STAGE_BUF = RAM_AT + 0xD00;       // [side 2] (no longer written), then [side 2] the buffer taken
+constexpr uint32_t PICKED = RAM_AT + 0xE00;          // [side 2] the fighter the side's pick took + 1, its blocks to build (0 none)
 constexpr uint32_t RAM_END = RAM_AT + 0x8000;
 // a side's buffer (two a side): its blocks, lists and records (the first 0x20000), then the donors' models with their
 // texture places moved; RAM the game never touches (above 2 MB)
@@ -109,6 +111,9 @@ void place_block_models(Model3 &board, int side);
 // loaded at a round's start, the preview's; nothing held there)
 void write_looks(Model3 &board, int side, const fighter_look::Look (&looks)[fighter_look::FIGHTERS], bool now = false);
 void clear_looks(Model3 &board);
+// A side's pick's blocks (the fighter's two outfits' looks as taken), built at the start of the frame after it (Model3:
+// from RAM alone, so a rollback and both sides of a match build the same)
+void build_picks(Model3 &board);
 // The hit spheres' table as the program has it (each costume its own fighter's): the patched read's before any round
 void reset_spheres(Model3 &board);
 // Customize's RAM (all but Play as Dural's, inside it): its two pieces, from the board's copy (a reset) or cleared
