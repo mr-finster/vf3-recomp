@@ -2458,8 +2458,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
 	for (int c : { d.head, d.upper, d.lower })
 		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
+	static const char *allow_env = getenv("VF3_ALLOW");   // TESTONLY: rules left out (f frame, o own code, j joints-drawn, b belt, h hips piece, k knee)
+	auto allow = [&](char c) { return allow_env && strchr(allow_env, c); };
 	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
-	if (d.upper >= 0 || d.lower >= 0) {
+	if ((d.upper >= 0 || d.lower >= 0) && !allow('f')) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
 		const float r = frame_of(b, s, U) / std::max(0.01f, frame_of(b, s, L));
 		if (r > 1.25f) {
@@ -2477,7 +2479,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	// second outfit's trousers: list A's, not the part list's) can't be taken off or put on another
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
-		if (D < 0) continue;
+		if (D < 0 || allow('o')) continue;
 		for (int c : { B, D }) {
 			const std::vector<uint16_t> A = rom_list(b, s.list_a, c);
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
@@ -2495,7 +2497,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
-		if (D < 0) continue;
+		if (D < 0 || allow('j')) continue;
 		for (int c : { B, D }) {
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
 			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
@@ -2521,10 +2523,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	}
 	// Taka-Arashi's belt and apron are drawn by his own code on his hips and chest: another's chest or legs under them
 	// came out in pieces (the owner: broken combos with the larger fighters)
-	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
+	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12 && !allow('b')) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
 	// Shun's own piece at his hips (drawn by his code between his hips and legs) hangs out as a long stick under another's
 	// legs (Akira's, Wolf's, Taka-Arashi's: seen in matches)
-	if (d.lower >= 0 && B % 13 == 8) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
+	if (d.lower >= 0 && B % 13 == 8 && !allow('h')) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
 	// a donor's legs with joints the body hasn't (Shun has no joints between the hips and knees but the four the knees'):
 	// those connectors had no entries of the body's to be built by, and one hung from the hips as a long stick (another's
 	// chest with joints Shun hasn't comes out whole: their connectors just aren't drawn)
@@ -2640,7 +2642,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	if (list_words(a2) > LIST_WORDS || list_words(b2) > LIST_WORDS) { cm.why = "too big for this body's room"; cm.code = WHY_TOO_BIG; return cm; }
 	// Akira's legs (either outfit's) on Sarah's first outfit: the preview's deeper stance opens a gap at the knee (the
 	// donor's joint-bend list closes it in a fight's stance only); Sarah's second outfit has no room for them anyway
-	if (B == 2 && (d.lower == 0 || d.lower == 13)) { cm.why = "leaves a gap at the knee on this body"; cm.code = WHY_KNEE_GAP; return cm; }
+	if (B == 2 && (d.lower == 0 || d.lower == 13) && !allow('k')) { cm.why = "leaves a gap at the knee on this body"; cm.code = WHY_KNEE_GAP; return cm; }
 	return cm;
 }
 
