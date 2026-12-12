@@ -1890,6 +1890,12 @@ const RomDrawn ROM_DRAWN[] = {
 	{ 21, 0x416, { { 1280, 0, 128, 256 }, { 896, 192, 128, 64 } } },
 };
 
+// The costumes the game makes shine (Revision D 0x450F8, from its tasks for them each frame: Kage's second outfit's
+// trousers, 0x2D4-0x2E4, 0xFF0, 0xFF1, 0x105F, 0x1060; Sarah's first's, Dural's): their shiny models' texture put at one
+// place by costume (its x and y bits from 0x126078 and the like, the row's), logical
+struct Shine { int costume; unsigned x, y; };
+const Shine SHINE[] = { { 2, 0, 256 }, { 9, 256, 0 }, { 16, 0, 256 } };
+
 // The body's own parts a look keeps (the half that isn't a donor's: its part list's models, its hands', its joints'):
 // their textures can move too. A body's kept textures lie scattered over its places, and a donor's sheet often needs
 // a whole place free: 56 of the 312 mixes of one fighter's chest or legs on another had no room (every other top on
@@ -1900,8 +1906,19 @@ std::vector<uint16_t> kept_models(const Model3 &b, const Sites &s, int body, con
 	if (d.upper < 0 && d.lower < 0) return v;
 	std::vector<uint16_t> lists = rom_list(b, s.list_a, body);
 	for (uint16_t id : rom_list(b, s.list_b, body)) lists.push_back(id);
+	// (but the shiny ones: the game's shine (Revision D 0x450F8, each frame) puts their textures back at the costume's
+	// one place, whatever the copy says; Kage's second outfit's trousers came out in a borrowed top's cloth, the owner)
+	const auto shine = std::find_if(std::begin(SHINE), std::end(SHINE), [&](const Shine &sh) { return sh.costume == body; });
+	auto shiny = [&](uint16_t id) {
+		if (shine == std::end(SHINE)) return false;
+		std::vector<uint32_t> w;
+		bool at = false;
+		if (rom_model(b, id, w))
+			each_texture(w, [&](uint32_t &h4, uint32_t &h5, uint32_t) { at |= tex_x(h4, h5) == shine->x && logical_y(tex_y(h5)) == shine->y; });
+		return at;
+	};
 	auto put = [&](uint16_t id) {
-		if (std::find(lists.begin(), lists.end(), id) != lists.end() && std::find(v.begin(), v.end(), id) == v.end() && model_size(b, id)) v.push_back(id);
+		if (std::find(lists.begin(), lists.end(), id) != lists.end() && std::find(v.begin(), v.end(), id) == v.end() && model_size(b, id) && !shiny(id)) v.push_back(id);
 	};
 	for (int upper : { 1, 0 }) {
 		if ((upper ? d.upper : d.lower) >= 0) continue;
@@ -1911,9 +1928,15 @@ std::vector<uint16_t> kept_models(const Model3 &b, const Sites &s, int body, con
 			if (upper_joint(k) == bool(upper) && w != 0xFFFFFFFF && uint16_t(w) != 0xFFFF) put(uint16_t(w));
 		}
 	}
+	// (and the rest of its lists it keeps: its head's models, its hair's and cloth's pieces, the joints a donor doesn't
+	// lend. On Jacky his hair's two sheets (C8, 109: 512 x 224 each) held what room a donor's chest needed, fixed)
+	const std::vector<uint16_t> gone = replaced_models(b, s, body, d);
+	for (uint16_t id : lists) if (std::find(gone.begin(), gone.end(), id) == gone.end()) put(id);
 	return v;
 }
-Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
+constexpr int PACK_TRIES = 200;
+// (cheapest false: the first plan that fits, for whether one does)
+Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool cheapest = true)
 {
 	Plan pl;
 	if (d.head >= 0) {
@@ -2019,8 +2042,10 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	// in one)
 	std::vector<std::pair<int, std::vector<uint16_t>>> lenders = donor_models(b, s, body, d);
 	if (!own.empty()) lenders.push_back({ body, own });
+	std::vector<std::vector<uint32_t>> island_models;   // (each island's models: the donor's costume << 16 | id)
 	for (const auto &[donor, models] : lenders) {
 		std::vector<std::array<unsigned, 4>> rects;   // (in cells: x0, y0, x1, y1 inclusive)
+		std::vector<std::vector<uint16_t>> rect_models;
 		std::vector<uint8_t> drawn(CW * CH, 0);       // (the cells its polygons draw)
 		for (uint16_t id : models) {
 			std::vector<uint32_t> w;
@@ -2028,7 +2053,9 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			each_cover(w, [&](unsigned x, unsigned y, unsigned tw, unsigned th, unsigned u0, unsigned v0, unsigned u1, unsigned v1) {
 				const std::array<unsigned, 4> r = { x / 32, y / 32, std::min<unsigned>(CW, (x + tw + 31) / 32) - 1, std::min<unsigned>(CH, (y + th + 31) / 32) - 1 };
 				if (r[0] > r[2] || r[1] > r[3]) return;
-				if (std::find(rects.begin(), rects.end(), r) == rects.end()) rects.push_back(r);
+				const auto at = std::find(rects.begin(), rects.end(), r);
+				if (at == rects.end()) rects.push_back(r), rect_models.push_back({ id });
+				else if (auto &m = rect_models[size_t(at - rects.begin())]; std::find(m.begin(), m.end(), id) == m.end()) m.push_back(id);
 				if (whole_textures) u0 = v0 = 0, u1 = tw - 1, v1 = th - 1;
 				for (unsigned cy = (y + v0) / 32; cy <= (y + v1) / 32 && cy < CH; cy++)
 					for (unsigned cx = (x + u0) / 32; cx <= (x + u1) / 32 && cx < CW; cx++) drawn[cy * CW + cx] = 1;
@@ -2055,6 +2082,17 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 				if (root(i) == g)
 					for (unsigned y = rects[i][1]; y <= rects[i][3]; y++)
 						for (unsigned x = rects[i][0]; x <= rects[i][2]; x++) is.named[(y - is.y) * is.w + x - is.x] = 1, is.cells[(y - is.y) * is.w + x - is.x] = drawn[y * CW + x];
+			// (the body's own on texels that stay anyway (Akira's head set): left where it is)
+			if (donor == body) {
+				bool fixed = true;
+				for (unsigned y = 0; y < is.h && fixed; y++)
+					for (unsigned x = 0; x < is.w && fixed; x++) if (is.cells[y * is.w + x] && !used[(is.y + y) * CW + is.x + x]) fixed = false;
+				if (fixed) continue;
+			}
+			std::vector<uint32_t> ms;
+			for (size_t i = 0; i < rects.size(); i++)
+				if (root(i) == g) for (uint16_t id : rect_models[i]) if (std::find(ms.begin(), ms.end(), uint32_t(donor) << 16 | id) == ms.end()) ms.push_back(uint32_t(donor) << 16 | id);
+			island_models.push_back(ms);
 			pl.islands.push_back(is);
 		}
 	}
@@ -2073,8 +2111,9 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	auto take = [&](unsigned x, unsigned y, const Island &is) {
 		for (unsigned yy = 0; yy < is.h; yy++) for (unsigned xx = 0; xx < is.w; xx++) if (is.cells[yy * is.w + xx]) taken[(y + yy) * CW + x + xx] = 1;
 	};
-	// (packed largest first, row by row; when that leaves one out, the same by height or width first, or column by column:
-	// a plan that fits any way is as good, and a borrowed upper body's textures often only fit so)
+	// (packed largest first, row by row; the same by height or width first, or column by column; a borrowed upper body's
+	// textures often only fit so. 133 of the 1,250 single top or legs mixes had the cells free but none of these orders
+	// fit them, so then shuffled orders too)
 	auto area = [&](size_t i) { return std::count(pl.islands[i].cells.begin(), pl.islands[i].cells.end(), 1); };
 	// (the body's own islands: at home wherever nothing was put (their cells may be a fixed model's too), else moved)
 	auto home_free = [&](const Island &is) {
@@ -2084,18 +2123,49 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 	};
 	size_t miss = 0;
 	// (first with the body's own all at home, as they always were; then the donors' first and the body's own making way)
-	for (int v = 0; v < 12; v++) {
+	// (and when none of those fit: every island in turn first fit, the order shuffled by a fixed sequence (the same plan on
+	// every machine: online both sides make it), the larger ones still first, at most PACK_TRIES times)
+	uint32_t seq = 0x9E3779B9u;
+	auto next = [&]() { seq ^= seq << 13; seq ^= seq >> 17; seq ^= seq << 5; return seq; };
+	// (of the plans that fit, the one with the fewest model bytes moved: each model with a texture moved is copied into
+	// the side's block, which a look of every fighter's shares; one that moves none ends the search)
+	uint64_t best_cost = ~uint64_t(0);
+	std::vector<std::pair<unsigned, unsigned>> best;
+	auto keep = [&]() {
+		std::vector<uint32_t> moved;
+		for (size_t i = 0; i < pl.islands.size(); i++)
+			if (pl.islands[i].nx != pl.islands[i].x || pl.islands[i].ny != pl.islands[i].y)
+				for (uint32_t m : island_models[i]) if (std::find(moved.begin(), moved.end(), m) == moved.end()) moved.push_back(m);
+		uint64_t cost = 0;
+		for (uint32_t m : moved) cost += model_size(b, uint16_t(m));
+		if (cost < best_cost) {
+			best_cost = cost;
+			best.clear();
+			for (const Island &is : pl.islands) best.push_back({ is.nx, is.ny });
+		}
+		return cost == 0 || !cheapest;
+	};
+	for (int v = 0; v < 12 + PACK_TRIES; v++) {
 		std::vector<size_t> order(pl.islands.size());
 		for (size_t i = 0; i < order.size(); i++) order[i] = i;
 		const int key = v % 3;
-		const bool by_col = v % 6 >= 3, make_way = v >= 6;
-		if (make_way && own.empty()) break;
-		std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
-			const Island &p = pl.islands[i], &q = pl.islands[j];
-			if (key == 1 && p.h != q.h) return p.h > q.h;
-			if (key == 2 && p.w != q.w) return p.w > q.w;
-			return area(i) > area(j);
-		});
+		const bool by_col = v % 6 >= 3, make_way = v >= 6, shuffled = v >= 12;
+		if (make_way && own.empty() && !shuffled) continue;
+		if (shuffled) {
+			std::vector<uint32_t> r(order.size());
+			for (uint32_t &x : r) x = next();
+			// (by area in bands of a place's quarter, so a whole place's island still goes before the small ones)
+			std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+				const long ai = area(i) / 16, aj = area(j) / 16;
+				return ai != aj ? ai > aj : r[i] < r[j];
+			});
+		} else
+			std::stable_sort(order.begin(), order.end(), [&](size_t i, size_t j) {
+				const Island &p = pl.islands[i], &q = pl.islands[j];
+				if (key == 1 && p.h != q.h) return p.h > q.h;
+				if (key == 2 && p.w != q.w) return p.w > q.w;
+				return area(i) > area(j);
+			});
 		std::fill(taken.begin(), taken.end(), 0);
 		std::vector<bool> placed(pl.islands.size(), false);
 		auto first_fit = [&](size_t i) {
@@ -2108,6 +2178,19 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			return bool(placed[i]);
 		};
 		auto at_home = [&](size_t i) { Island &is = pl.islands[i]; is.nx = is.x, is.ny = is.y; take(is.x, is.y, is); placed[i] = true; };
+		if (shuffled) {
+			// (each island first fit; or where it is when that's free, else first fit; or those that stay all first)
+			miss = pl.islands.size();
+			const int mode = v % 3;
+			if (mode == 1) for (size_t i : order) if (fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
+			for (size_t i : order) {
+				if (placed[i]) continue;
+				if (mode && fits(pl.islands[i].x, pl.islands[i].y, pl.islands[i])) at_home(i);
+				else if (!first_fit(i)) { miss = i; break; }
+			}
+			if (miss == pl.islands.size() && keep()) break;
+			continue;
+		}
 		if (!make_way) for (size_t i : order) if (pl.islands[i].donor == body) at_home(i);
 		for (size_t i : order) {   // (first those that stay)
 			Island &is = pl.islands[i];
@@ -2122,7 +2205,11 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d)
 			for (size_t i : order) if (!placed[i] && home_free(pl.islands[i])) at_home(i);
 			for (size_t i : order) if (!placed[i] && !first_fit(i)) { miss = i; break; }
 		}
-		if (miss == pl.islands.size()) break;
+		if (miss == pl.islands.size() && keep()) break;
+	}
+	if (!best.empty()) {
+		for (size_t i = 0; i < pl.islands.size(); i++) pl.islands[i].nx = best[i].first, pl.islands[i].ny = best[i].second;
+		miss = pl.islands.size();
 	}
 	if (miss != pl.islands.size()) {
 		const Island &is = pl.islands[miss];
@@ -2452,7 +2539,7 @@ struct Composed
 	uint16_t poses[62];
 	Head hb, hd;
 };
-Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
+Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool cheapest = true)
 {
 	Composed cm;
 	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
@@ -2559,7 +2646,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 			if (const int D = upper ? d.upper : d.lower; D >= 0)
 				for (const JointEntry &je : joint_entries(b, s, B, D, upper)) fprintf(stderr, "REPLACED %08x (%s) routine %05x, the body's %05x\n", je.rom, upper ? "upper" : "lower", je.run, joint_routine(b, je.rom));
 	}
-	cm.plan = plan_for(b, s, B, d);
+	cm.plan = plan_for(b, s, B, d, cheapest);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; return cm; }
 	const uint32_t brec = b.peek32(s.costume_table + 4 * uint32_t(B));
 	const std::vector<uint16_t> A = rom_list(b, s.list_a, B), Bl = rom_list(b, s.list_b, B);
@@ -2649,7 +2736,7 @@ Donors donors_for(const Model3 &b, const Sites &s, int B, const Look &l)
 	if (!d.any()) return d;
 	const Donors tries[] = { d, { d.head, d.upper, -1 }, { d.head, -1, d.lower }, { d.head, -1, -1 }, { -1, d.upper, d.lower }, { -1, d.upper, -1 }, { -1, -1, d.lower } };
 	for (const Donors &t : tries)
-		if (t.any() && compose(b, s, B, t).why.empty()) return t;
+		if (t.any() && compose(b, s, B, t, false).why.empty()) return t;
 	return {};
 }
 
@@ -2662,7 +2749,7 @@ Refusal parts_refusal_of(const Model3 &b, int body, int head, int upper, int low
 	Donors d;
 	d.head = head == body ? -1 : head, d.upper = upper == body ? -1 : upper, d.lower = lower == body ? -1 : lower;
 	if (!d.any()) return {};
-	const Composed cm = compose(b, *s, body, d);
+	const Composed cm = compose(b, *s, body, d, false);
 	return { cm.why, cm.why.empty() ? WHY_NONE : cm.code == WHY_NONE ? WHY_OTHER : cm.code, cm.code == WHY_NONE ? -1 : cm.who };
 }
 std::string parts_refusal(const Model3 &b, int body, int head, int upper, int lower) { return parts_refusal_of(b, body, head, upper, lower).why; }
