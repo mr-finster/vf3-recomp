@@ -2513,6 +2513,11 @@ int main(int argc, char **argv)
 	// (Display > V-Sync: SDL sets it for whichever renderer this is, its gpu renderer's Vulkan, Direct3D 12 or Metal
 	// swapchain, or Direct3D 11, OpenGL, Metal, the software one; a renderer without it says so)
 	if (!SDL_SetRenderVSync(ren, cfg.vsync ? 1 : 0)) fprintf(stderr, "vsync %s: not taken (%s)\n", cfg.vsync ? "on" : "off", SDL_GetError());
+	// (an online match, played or watched (VF4's, 10 Dec): the presents never wait for the screen, V-Sync off for the
+	// renderer till it ends. The match's steps run on this thread between presents, so with V-Sync a step a little late
+	// cost a whole refresh (testers' 30-40 a second on a slower PC). Online there are no in-between pictures, so a picture
+	// comes with each new frame: the game's own clock paces them, at most its pictures a second)
+	bool net_pace = false;
 	fprintf(stderr, "renderer: %s\n", SDL_GetRendererName(ren));
 	// (SDL's OpenGL renderers: which OpenGL, and whose: a board's driver, or Mesa's llvmpipe drawing it on the CPU)
 	if (const char *rn = SDL_GetRendererName(ren); rn && (!strcmp(rn, "opengl") || !strcmp(rn, "opengles2")))
@@ -3949,7 +3954,7 @@ int main(int argc, char **argv)
 			[&] { return on_off(cfg.vsync); },
 			[&](int) {
 				cfg.vsync = !cfg.vsync; cfg_dirty = true;
-				const bool ok = SDL_SetRenderVSync(ren, cfg.vsync ? 1 : 0);
+				const bool ok = SDL_SetRenderVSync(ren, cfg.vsync && !net_pace ? 1 : 0);   // (online: off till the match ends)
 				fprintf(stderr, "Display > V-Sync: %s%s%s\n", cfg.vsync ? "on" : "off", ok ? "" : " (not taken: ", ok ? "" : (std::string(SDL_GetError()) + ")").c_str());
 			} });
 		p.items.push_back({ tr::D_FRAME_LIMIT, tr::D_FRAME_LIMIT_HELP,
@@ -6955,6 +6960,14 @@ int main(int argc, char **argv)
 		// The picture: smooth motion's, between the last two frames, at every pass; else the newest frame's
 		// (in a match, each frame as it is: a picture between two frames the rollback may yet change showed the
 		// change as a ghost; and the in-between's time is better spent on the frames)
+		if (const bool net = online.playing(); net != net_pace) {   // (an online match: the presents never wait for the screen)
+			net_pace = net;
+			const bool ok = SDL_SetRenderVSync(ren, cfg.vsync && !net ? 1 : 0);
+			int vs = 0;
+			vsync_on = present_rate.faked() || (SDL_GetRenderVSync(ren, &vs) && vs != 0);
+			if (net) fprintf(stderr, "an online match: presented without waiting for the screen, a picture each frame%s\n", ok ? "" : " (V-Sync off not taken)");
+			else fprintf(stderr, "the online match over: V-Sync %s again\n", cfg.vsync ? "on" : "off");
+		}
 		const bool smooth = cfg.smooth && !ff && !online.playing();
 		const uint64_t bt = SDL_GetTicksNS();
 		const double cap = picture_cap();
