@@ -608,7 +608,7 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 	}
 	// The joints' tasks' start (joint_entries): each lwz r29,0(r28) that reads a joint's entry (r28; r14 the fighter),
 	// with lwz r29,0(r29); cmpwi r29,0 after it and its joints' count, 2 or 3, before the build (Revision D 0x38304, 0x38408): the side's block for the costume, past its
-	// copies' list, its pairs of entries; r28 ours where it's one of them. r3 free (set on both ways on), r20-r26 kept
+	// copies' list, its entries (the ROM's, ours, ours' routine); r28 and r30 ours where it's one of them. r3 free (set on both ways on), r20-r26 kept
 	// on the stack, cr0 set again after
 	{
 		std::vector<uint32_t> sites;
@@ -643,10 +643,11 @@ std::vector<Word> patches(const Sites &s, const std::function<uint32_t(uint32_t)
 			const size_t n2 = q.size(); q.push_back(0);   // beq done
 			q.push_back(cmplw(25, 28));
 			const size_t n3 = q.size(); q.push_back(0);   // beq hit
-			q.push_back(addi(24, 24, 8));
+			q.push_back(addi(24, 24, 12));
 			q.push_back(b(qat(), look));
 			const uint32_t hit = qat();
 			q.push_back(lwz(28, 4, 24));
+			q.push_back(lwz(30, 8, 24));   // (its routine too: r30, set just before the site by each task's start)
 			const uint32_t done = qat();
 			for (int k = 0; k < 7; k++) q.push_back(lwz(20 + k, 8 + 4 * k, 1));
 			q.push_back(addi(1, 1, 0x30));
@@ -1698,8 +1699,43 @@ std::vector<std::pair<uint16_t, uint16_t>> joint_swaps(const Model3 &b, const Si
 // vertices where the body's limbs end: a gap or a fold at every knee, elbow and shoulder of another's size. So each of
 // the body's entries whose joints are all swapped is replaced (for that side, by a stub at the task's start) by the
 // donor's own entry for those joints, its ids made the body's: the donor's joint, shaped as on the donor
-struct JointEntry { uint32_t rom; uint32_t w[12]; };
+struct JointEntry { uint32_t rom; uint32_t w[12]; uint32_t run; };
+// An entry's routine. Each costume's joints are a list of tasks in the program (a start, its entry, a third word): the
+// start sets r30 to the routine that builds that joint each frame (lis r30; addi r30) and goes on to the build. The
+// waist has three routines (Revision D 0x39440 Sarah's, 0x39520 Akira's and Jacky's, 0x39640 Kage's), each reading the
+// entry its own way; the shoulders two. With the donor's entry under the body's routine the waist came out a bow tie
+// (the owner: "sarah with kage upper body has waist twist. most of them do"). So the donor's routine goes with its entry
+uint32_t joint_routine(const Model3 &b, uint32_t entry)
+{
+	for (uint32_t a = 0x30000; a < 0x48000; a += 4) {
+		if (b.peek32(a + 4) != entry) continue;
+		const uint32_t start = b.peek32(a);
+		if (start < 0x30000 || start >= 0x48000 || (start & 3)) continue;
+		const uint32_t hi = b.peek32(start), lo = b.peek32(start + 4);
+		if ((hi & 0xFFFF0000u) != 0x3FC00000u || (lo & 0xFFFF0000u) != 0x3BDE0000u) continue;   // (lis r30; addi r30,r30)
+		return (hi << 16) + uint32_t(int32_t(int16_t(lo)));
+	}
+	return 0;
+}
 constexpr uint32_t ENTRIES_FROM = 0xFFFF0100u;   // (Lau's from 0xFFFF4118; the others' from 0xFFFF6A44)
+// The waist's fit. Its routines keep the middle of the waist to a ball about the hips (the entry's radius), by the
+// fighter (a table by 0x71(r14), read at the routine's start): 1 (Sarah, Pai, Aoi) no point of it further out than the
+// radius, 2 (Taka-Arashi) none nearer, 0 as it is. The others' entries have a radius never used (0.03): on Sarah's
+// body Kage's waist was drawn in to it, an hourglass pinched to a knot. So where the body's kind isn't the donor's the
+// radius is one that leaves the donor's waist as it is
+void waist_radius(const Model3 &b, int body, int donor, JointEntry &je)
+{
+	for (uint32_t a = je.run; a < je.run + 0x60; a += 4) {
+		if (b.peek32(a + 8) != lbz(4, 0x71, 14) || (b.peek32(a) & 0xFFFF0000u) != 0x3CA00000u || (b.peek32(a + 4) & 0xFFFF0000u) != 0x38A50000u) continue;   // (lis r5; addi r5,r5)
+		const uint32_t tab = (b.peek32(a) << 16) + uint32_t(int32_t(int16_t(b.peek32(a + 4))));
+		auto kind = [&](int c) { const uint32_t at = tab + uint32_t(c % 13); return (b.peek32(at & ~3u) >> (24 - 8 * (at & 3))) & 0xFF; };
+		const uint32_t kb = kind(body);
+		if (kb == kind(donor) || kb == 0 || kb > 2) return;
+		const float r = kb == 1 ? 1e9f : 0.f;
+		memcpy(&je.w[7], &r, 4);
+		return;
+	}
+}
 bool entry_at(const Model3 &b, uint32_t e)
 {
 	const uint32_t p = b.peek32(e);
@@ -1732,13 +1768,15 @@ std::vector<JointEntry> joint_entries(const Model3 &b, const Sites &s, int body,
 			bool same = true;
 			for (int k = 1; k < 4 && same; k++) same = half(f, k) == want[k];   // (its ids; the rest its own: its flag, its bones' sizes)
 			if (!same) continue;
-			JointEntry je{ e, {} };
+			JointEntry je{ e, {}, joint_routine(b, f) };
+			if (!je.run || !joint_routine(b, e)) break;
 			for (int k = 0; k < 12; k++) je.w[k] = b.peek32(f + 4 * uint32_t(k));
 			for (int k = 1; k <= 3; k++) {   // (the ids the body's: the donor's models are loaded under them)
 				const uint32_t at = 1 + uint32_t(k / 2);
 				const uint16_t id = half(e, k);
 				je.w[at] = k & 1 ? (je.w[at] & 0xFFFF0000u) | id : (je.w[at] & 0xFFFFu) | uint32_t(id) << 16;
 			}
+			waist_radius(b, body, donor, je);
 			v.push_back(je);
 			break;
 		}
@@ -2411,7 +2449,7 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 		}
 		for (int upper : { 1, 0 })
 			if (const int D = upper ? d.upper : d.lower; D >= 0)
-				for (const JointEntry &je : joint_entries(b, s, B, D, upper)) fprintf(stderr, "REPLACED %08x (%s)\n", je.rom, upper ? "upper" : "lower");
+				for (const JointEntry &je : joint_entries(b, s, B, D, upper)) fprintf(stderr, "REPLACED %08x (%s) routine %05x, the body's %05x\n", je.rom, upper ? "upper" : "lower", je.run, joint_routine(b, je.rom));
 	}
 	cm.plan = plan_for(b, s, B, d);
 	if (!cm.plan.ok) { cm.why = cm.plan.why; cm.code = cm.plan.code; return cm; }
@@ -2721,7 +2759,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			const uint32_t blk = heap, rec = blk + 32, parts = rec + 0x40, skel = parts + 19 * 4;
 			const uint32_t x38 = skel + 51 * 4, poses = x38 + 26 * 4, la = poses + 62 * 2, lb = la + 2 * uint32_t(cm.a.size() + 1);
 			const uint32_t ovr = (lb + 2 * uint32_t(cm.bl.size() + 1) + 3) & ~3u;
-			// (after the copies' list and its end: the joints' entries replaced, pairs of the ROM's entry and ours, 0 its
+			// (after the copies' list and its end: the joints' entries replaced, each the ROM's entry, ours and ours' routine, 0 its
 			// end, then ours: joint_entries)
 			std::vector<JointEntry> jes;
 			for (int upper : { 1, 0 }) {
@@ -2729,7 +2767,7 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 				if (D < 0) continue;
 				for (const JointEntry &je : joint_entries(board, s, B, D, upper)) jes.push_back(je);
 			}
-			const uint32_t jmap = ovr + 12 * uint32_t(all.size()) + 4, jents = jmap + 8 * uint32_t(jes.size()) + 4;
+			const uint32_t jmap = ovr + 12 * uint32_t(all.size()) + 4, jents = jmap + 12 * uint32_t(jes.size()) + 4;
 			const uint32_t end = jents + 48 * uint32_t(jes.size());
 			if (end > heap_end) continue;
 			put_be(blk, uint32_t(d.head >= 0 ? d.head : B));
@@ -2770,11 +2808,12 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			}
 			put_be(ovr + 12 * uint32_t(all.size()), 0xFFFF0000u);
 			for (size_t k = 0; k < jes.size(); k++) {
-				put_be(jmap + 8 * uint32_t(k), jes[k].rom);
-				put_be(jmap + 8 * uint32_t(k) + 4, jents + 48 * uint32_t(k));
+				put_be(jmap + 12 * uint32_t(k), jes[k].rom);
+				put_be(jmap + 12 * uint32_t(k) + 4, jents + 48 * uint32_t(k));
+				put_be(jmap + 12 * uint32_t(k) + 8, jes[k].run);
 				for (uint32_t i = 0; i < 12; i++) put_be(jents + 48 * uint32_t(k) + 4 * i, jes[k].w[i]);
 			}
-			put_be(jmap + 8 * uint32_t(jes.size()), 0);
+			put_be(jmap + 12 * uint32_t(jes.size()), 0);
 			heap = end;
 			put_be(HB_STAGE + uint32_t(side) * 128 + 4 * uint32_t(B), blk);
 		}
