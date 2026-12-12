@@ -11,8 +11,8 @@
 //   POST /v1/close  {code, key}
 //   POST /v1/turn   {game, version, content} -> {servers: [{host, port, username, credential}], ttl, country}   (TURN_PER_DAY a day, all told)
 //   POST /v1/random {game, version, content, name, cands, relay, avoid?} -> {ticket, waiting, players} or a match
-//        (avoid: room codes of random matches lately, their other player not matched with this one again for a
-//        minute from that match's making, RANDOM_APART_MS)
+//        (avoid: room codes of random matches lately, their other player not matched with this one again for
+//        half a minute from that match's making, RANDOM_APART_MS)
 //   POST /v1/random/wait  {ticket}  (waits up to 20 s) -> the same
 //   POST /v1/random/leave {ticket}
 //   POST /v1/random/count {game, version, content} -> {players}: the game's players online, as /v1/online counts them
@@ -2083,8 +2083,8 @@ export class Limits {
 const RANDOM_WAIT_MS = 20000, RANDOM_GONE_MS = 25000, RANDOM_KEPT_MS = 60000, RANDOM_PER_ADDRESS = 6, RANDOM_PLAYING_MS = 600000, RANDOM_MATCHES_PER_ADDRESS = 120;   // (high: a phone network's address is many players')
 // Two whose ping was over either's limit (their games name the match's room, `avoid`, for ten minutes): kept apart this
 // long from the match's making, not the ten minutes (13 Dec, a VF4 tester: with few searching, the same two waited
-// ten minutes for each other; a minute, and they're tried again)
-const RANDOM_APART_MS = 60000;
+// ten minutes for each other; half a minute, his asking, and they're tried again)
+const RANDOM_APART_MS = 30000;
 function reach_km(seconds) {
 	return seconds < 8 ? 1500 : seconds < 20 ? 4000 : seconds < 40 ? 9000 : Infinity;
 }
@@ -2167,7 +2167,7 @@ export class Queue {
 	// (one of those this one passed over, or was passed over by)
 	apart(w, o) {
 		const is = (x, y) => x.from === y.from && x.me.name === y.name;
-		const now = Date.now();   // (a minute from their match's making: RANDOM_APART_MS)
+		const now = Date.now();   // (half a minute from their match's making: RANDOM_APART_MS)
 		return w.avoid.some((p) => now < p.until && is(o, p)) || o.avoid.some((p) => now < p.until && is(w, p));
 	}
 	searching(me) {   // (those me could be matched with, if said: else all)
@@ -2179,12 +2179,16 @@ export class Queue {
 	// moment (a game gone without saying so has none open)
 	nearest(ticket, w) {
 		const now = Date.now();
-		let pick = null, best = Infinity;
+		let pick = null, best = Infinity, could = 0, only = null;
 		for (const [t, o] of this.waiting) {
 			if (t === ticket || o.result || o.waiters.length === 0 || this.apart(w, o) || terms(w.me, o.me) === null) continue;
+			could++, only = o;
 			const d = km(w.geo, o.geo), waited = Math.max(now - w.since, now - o.since) / 1000;
 			if (d <= reach_km(waited) && d < best) { pick = o; best = d; }
 		}
+		// (13 Dec, a VF4 tester: two far apart and nobody else searching waited 40 s at every search for someone nearer
+		// who wasn't there) The one other it could play, however far: at once. Two or more: the nearest in reach, as ever
+		if (!pick && could === 1) pick = only;
 		return pick;
 	}
 	async try_match(ticket, w) {
