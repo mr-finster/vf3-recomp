@@ -1797,6 +1797,19 @@ uint32_t joint_routine(const Model3 &b, uint32_t entry)
 	}
 	return 0;
 }
+// Whether a routine is one the program's joint tasks set (a loaded state's entries: the stub branches to it)
+bool is_joint_routine(const Model3 &b, uint32_t run)
+{
+	if (!run || (run & 3)) return false;
+	for (uint32_t a = 0x30000; a < 0x48000; a += 4) {
+		const uint32_t start = b.peek32(a);
+		if (start < 0x30000 || start >= 0x48000 || (start & 3)) continue;
+		const uint32_t hi = b.peek32(start), lo = b.peek32(start + 4);
+		if ((hi & 0xFFFF0000u) != 0x3FC00000u || (lo & 0xFFFF0000u) != 0x3BDE0000u) continue;
+		if ((hi << 16) + uint32_t(int32_t(int16_t(lo))) == run) return true;
+	}
+	return false;
+}
 constexpr uint32_t ENTRIES_FROM = 0xFFFF0100u;   // (Lau's from 0xFFFF4118; the others' from 0xFFFF6A44)
 // The waist's fit. Its routines keep the middle of the waist to a ball about the hips (the entry's radius), by the
 // fighter (a table by 0x71(r14), read at the routine's start): 1 (Sarah, Pai, Aoi) no point of it further out than the
@@ -3408,14 +3421,15 @@ bool state_sane(const Model3 &b)
 			if (!size || size > 0x40000 || (at & 3) || at < MODELS || at + 4 * size > MODELS_END) return false;
 		}
 		if (n >= 256 || !in_heap(ovr + 12 * n, 12)) return false;
-		// (and the joints' entries after it: the ROM's, and ours in the heap; ended within 64)
+		// (and the joints' entries after it, 12 bytes each: the ROM's, ours in the heap, and the routine the stub sets for
+		// it, one the program's own joint tasks set; ended within 64)
 		const uint32_t jm = ovr + 12 * n + 4;
 		uint32_t j = 0;
-		for (; j < 64 && in_heap(jm + 8 * j, 4) && r32(jm + 8 * j); j++) {
-			const uint32_t rom = r32(jm + 8 * j), ours = r32(jm + 8 * j + 4);
-			if (rom < ENTRIES_FROM || (rom & 3) || !in_heap(jm + 8 * j, 8) || (ours & 3) || !in_heap(ours, 48)) return false;
+		for (; j < 64 && in_heap(jm + 12 * j, 4) && r32(jm + 12 * j); j++) {
+			const uint32_t rom = r32(jm + 12 * j), ours = r32(jm + 12 * j + 4), run = r32(jm + 12 * j + 8);
+			if (rom < ENTRIES_FROM || (rom & 3) || !in_heap(jm + 12 * j, 12) || (ours & 3) || !in_heap(ours, 48) || !is_joint_routine(b, run)) return false;
 		}
-		if (j >= 64 || !in_heap(jm + 8 * j, 4)) return false;
+		if (j >= 64 || !in_heap(jm + 12 * j, 4)) return false;
 	}
 	return true;
 }
