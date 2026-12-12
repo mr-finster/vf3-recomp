@@ -2383,11 +2383,12 @@ Plan plan_for(const Model3 &b, const Sites &s, int body, const Donors &d, bool c
 // The frame a costume's skeleton gives its chest (the spine and the neck: bones 1 and 2), against which another's chest
 // or hips are too big or too small (the skeleton follows the upper body: its bones 0-9 the upper body's, 10-16 the lower
 // body's)
-float frame_of(const Model3 &b, const Sites &s, int c)
+// (square roots, correctly rounded on every machine, where hypot needn't be: what it decides goes in the game's RAM)
+double frame_of(const Model3 &b, const Sites &s, int c)
 {
 	const uint32_t sk = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)) + 4);
-	auto f = [&](uint32_t i) { const uint32_t v = b.peek32(sk + 4 * i); float x; memcpy(&x, &v, 4); return std::isfinite(x) ? x : 0.f; };
-	return std::hypot(f(3), f(4), f(5)) + std::hypot(f(6), f(7), f(8));
+	auto f = [&](uint32_t i) { const uint32_t v = b.peek32(sk + 4 * i); float x; memcpy(&x, &v, 4); return std::isfinite(x) ? double(x) : 0.0; };
+	return std::sqrt(f(3) * f(3) + f(4) * f(4) + f(5) * f(5)) + std::sqrt(f(6) * f(6) + f(7) * f(7) + f(8) * f(8));
 }
 
 // A model's words with every vertex at the origin: nothing drawn, the same size (the loads' places as they were)
@@ -2401,6 +2402,29 @@ void empty_model(std::vector<uint32_t> &w)
 		const int count = (h0 & 0x40) ? 4 : 3, fresh = count - SHARED[h0 & 0xF];
 		for (int v = 0; v < fresh; v++)
 			for (int k = 0; k < 3; k++) if (i + 7 + size_t(v) * 4 + size_t(k) < n) w[i + 7 + size_t(v) * 4 + size_t(k)] = 0;
+		i += 7 + size_t(fresh) * 4;
+	}
+}
+
+// A model's vertices made k times as far from its origin (its bone's): X, Y and Z the high 24 bits of their words (17.7),
+// the low byte (a normal's or a shade) kept
+void scale_model(std::vector<uint32_t> &w, float k)
+{
+	static const int SHARED[16] = { 0, 1, 1, 2, 1, 2, 2, 3, 1, 2, 2, 3, 2, 3, 3, 4 };
+	const size_t n = w.size();
+	for (size_t i = 0; i + 7 <= n;) {
+		const uint32_t h0 = __builtin_bswap32(w[i]), h6 = __builtin_bswap32(w[i + 6]);
+		if (h6 == 0) break;
+		const int count = (h0 & 0x40) ? 4 : 3, fresh = count - SHARED[h0 & 0xF];
+		for (int v = 0; v < fresh; v++)
+			for (int c = 0; c < 3; c++) {
+				const size_t at = i + 7 + size_t(v) * 4 + size_t(c);
+				if (at >= n) continue;
+				const uint32_t x = __builtin_bswap32(w[at]);
+				const int32_t p = int32_t(x) >> 8;
+				const int32_t q = std::clamp(int32_t(std::lround(p * k)), -(1 << 23), (1 << 23) - 1);
+				w[at] = __builtin_bswap32((uint32_t(q) << 8) | (x & 0xFF));
+			}
 		i += 7 + size_t(fresh) * 4;
 	}
 }
@@ -2708,6 +2732,7 @@ struct Composed
 	Why code = WHY_NONE;   // (and the fighter it names, a costume: -1 none)
 	int who = -1;
 	Plan plan;
+	float scale[2] = { 1, 1 };   // (the lower donor's parts and bones, the upper's: made the other's size)
 	std::vector<uint16_t> a, bl;
 	uint32_t parts[19], skeleton[51], x38[26];
 	uint16_t poses[62];
@@ -2721,22 +2746,18 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
 	static const char *allow_env = getenv("VF3_ALLOW");   // TESTONLY: rules left out (f frame, j joints-drawn, b belt, h hips piece, k knee)
 	auto allow = [&](char c) { return allow_env && strchr(allow_env, c); };
-	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body). Frames against Akira's:
+	// the sizes: the chest's frame against the hips' (the skeleton follows the upper body). Frames against Akira's:
 	// Taka-Arashi 1.42, Jeffry 1.08, Wolf 1.06, Sarah and Dural 0.88, Pai and Lion 0.86, Shun 0.83, Aoi 0.82. A third
-	// apart is too far (Taka-Arashi's parts on anyone but Jeffry: giant legs, a flat chest as wide as the ring's
-	// fence); Jeffry's against the smallest plays as it should (fights watched)
-	if ((d.upper >= 0 || d.lower >= 0) && !allow('f')) {
+	// apart is too far as they are (Taka-Arashi's parts on anyone but Jeffry: giant legs, a flat chest as wide as the
+	// ring's fence); Jeffry's against the smallest plays as it should (fights watched). Past that the donor's parts and
+	// bones are made the other's size (scale_model on the block's copies; the skeleton below): Taka-Arashi's legs on
+	// Akira at Akira's size
+	if (d.upper >= 0 || d.lower >= 0) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
-		const float r = frame_of(b, s, U) / std::max(0.01f, frame_of(b, s, L));
-		if (r > 1.32f) {
-			cm.why = d.upper >= 0 ? "too big for " + fighter_name(L) + "'s frame" : "too small for " + fighter_name(U) + "'s frame";
-			cm.code = d.upper >= 0 ? WHY_FRAME_BIG : WHY_FRAME_SMALL, cm.who = (d.upper >= 0 ? L : U) % 13;
-			return cm;
-		}
-		if (r < 1 / 1.32f) {
-			cm.why = d.upper >= 0 ? "too small for " + fighter_name(L) + "'s frame" : "too big for " + fighter_name(U) + "'s frame";
-			cm.code = d.upper >= 0 ? WHY_FRAME_SMALL : WHY_FRAME_BIG, cm.who = (d.upper >= 0 ? L : U) % 13;
-			return cm;
+		const double fu = frame_of(b, s, U), fl = std::max(0.01, frame_of(b, s, L)), r = fu / fl;
+		if ((r > 1.32 || r < 1 / 1.32) && !allow('f')) {
+			const double k = d.upper >= 0 ? fl / fu : r;   // (the scale a whole 4096th: the same on every machine)
+			cm.scale[d.upper >= 0 ? 1 : 0] = float(std::round(k * 4096) / 4096);
 		}
 	}
 	// (no rule for a body's chest and arms, or its legs, that its own code moves: Jeffry's and Wolf's chests, Lau's
@@ -2870,7 +2891,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 		const uint32_t drec = b.peek32(s.costume_table + 4 * uint32_t(D)), dparts = b.peek32(drec), dsk = b.peek32(drec + 4);
 		for (int slot : upper ? std::vector<int>(std::begin(UPPER_SLOTS), std::end(UPPER_SLOTS)) : std::vector<int>(std::begin(LOWER_SLOTS), std::end(LOWER_SLOTS)))
 			cm.parts[slot] = b.peek32(dparts + 4 * uint32_t(slot));
-		for (uint32_t k = upper ? 0 : 30; k < (upper ? 30u : 51u); k++) cm.skeleton[k] = b.peek32(dsk + 4 * k);
+		for (uint32_t k = upper ? 0 : 30; k < (upper ? 30u : 51u); k++) {
+			cm.skeleton[k] = b.peek32(dsk + 4 * k);
+			if (cm.scale[upper] != 1) { float x; memcpy(&x, &cm.skeleton[k], 4); x *= cm.scale[upper]; memcpy(&cm.skeleton[k], &x, 4); }
+		}
 		if (upper) for (uint32_t k = 2; k < 62; k++) cm.poses[k] = rom16(b, b.peek32(drec + 0x28) + 2 * k);
 		// list B: the body's parts out, the donor's in
 		std::vector<uint16_t> mine = part_models(b, s, B, upper), theirs = part_models(b, s, D, upper);
@@ -3060,11 +3084,12 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			// (and the joints the donors lend: under the body's ids, always)
 			std::vector<Copy> all;
 			bool fits = true;
-			auto copy = [&](uint16_t as, uint16_t id, int donor, bool always) {
+			auto copy = [&](uint16_t as, uint16_t id, int donor, bool always, float k = 1) {
 				std::vector<uint32_t> w;
 				if (!rom_model(board, id, w) || std::any_of(all.begin(), all.end(), [&](const Copy &c) { return c.id == as; })) return;
 				const std::vector<uint32_t> was = w;
 				retarget(w, cm.plan, B, donor);
+				if (k != 1) scale_model(w, k);
 				if (tinted) {
 					const auto it = std::find_if(pids.begin(), pids.end(), [&](const auto &p) { return p.first == id; });
 					if (it != pids.end()) tint_polys(w, it->second, B, pt);
@@ -3079,8 +3104,8 @@ void write_parts(Model3 &board, const Sites &s, int side, int buf, const Look (&
 			for (int upper : { 1, 0 }) {
 				const int D = upper ? d.upper : d.lower;
 				if (D < 0) continue;
-				for (uint16_t id : part_models(board, s, D, upper)) copy(id, id, D, false);
-				for (const auto &[bi, di] : joint_swaps(board, s, B, D, upper)) copy(bi, di, D, true);
+				for (uint16_t id : part_models(board, s, D, upper)) copy(id, id, D, false, cm.scale[upper]);
+				for (const auto &[bi, di] : joint_swaps(board, s, B, D, upper)) copy(bi, di, D, true, cm.scale[upper]);
 			}
 			// the body's own pieces on its head bone (its code draws them: list B's chains, list A's hood and queue pieces)
 			// under another head: emptied
