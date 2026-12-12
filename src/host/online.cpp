@@ -2980,8 +2980,23 @@ std::string Online::status() const
 void Online::room2_next_cell(game_menu::net_cells &c) const
 {
 	if (!r2 || !r2->have_state) return;
-	c.next = r2->next_name();
-	c.next_me = !c.next.empty() && r2->pos >= 1 && (r2->ready_you || r2->ready_place() == 1);
+	const RoomMember &m = *r2;
+	// (the match on screen ended and the lobby's seated the next one already (the table's match number ahead of the one
+	// this seat's session plays, or the one a watcher's shown): the next is the challenger now at the table, the one who
+	// isn't the new match's holder, not the line's first (the one after them). VF4's, from a tester)
+	const bool ahead = m.match_n >= 0 && (m.in_seat ? m.played_n >= 0 && m.match_n > m.played_n : m.shown_n >= 0 && m.match_n > m.shown_n);
+	if (ahead && m.has_a && m.has_b) {
+		std::string other;   // (the challenger's side)
+		if (m.match_side == "a" || m.match_side == "b") other = m.match_side == "a" ? "b" : "a";
+		else if (!m.match_holder.empty() && (m.a.name == m.match_holder) != (m.b.name == m.match_holder)) other = m.a.name == m.match_holder ? "b" : "a";
+		if (!other.empty()) {
+			c.next = other == "a" ? m.a.name : m.b.name;
+			c.next_me = !c.next.empty() && m.pos == 0 && m.side == other;
+			return;
+		}
+	}
+	c.next = m.next_name();
+	c.next_me = !c.next.empty() && m.pos >= 1 && (m.ready_you || m.ready_place() == 1);
 }
 
 bool Online::connection(game_menu::net_cells &c, bool detailed) const
