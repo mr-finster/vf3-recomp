@@ -13,6 +13,7 @@ const quiet = process.argv.includes('--quiet');   // (only the failures and the 
 const failed = [];
 files.push('snap.test.mjs');
 files.push('room2-count.test.mjs');   // (a Rooms 2 room's head count on the list: members and max, "2/6" on the online page)
+files.push('random-apart.test.mjs');   // (Random: two too far for a ping limit, apart a minute, not ten)
 files.push('vf4.test.mjs');   // (VF4 Recomp's five sets: each meets only its own, counted under its own key)   // (watching's snapshots: their own line, so the list above can grow apart)
 for (const f of files) {
 	const code = await new Promise((done) => {

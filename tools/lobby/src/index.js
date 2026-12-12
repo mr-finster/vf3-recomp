@@ -11,7 +11,8 @@
 //   POST /v1/close  {code, key}
 //   POST /v1/turn   {game, version, content} -> {servers: [{host, port, username, credential}], ttl, country}   (TURN_PER_DAY a day, all told)
 //   POST /v1/random {game, version, content, name, cands, relay, avoid?} -> {ticket, waiting, players} or a match
-//        (avoid: room codes of random matches lately, their other player not matched with this one again)
+//        (avoid: room codes of random matches lately, their other player not matched with this one again for a
+//        minute from that match's making, RANDOM_APART_MS)
 //   POST /v1/random/wait  {ticket}  (waits up to 20 s) -> the same
 //   POST /v1/random/leave {ticket}
 //   POST /v1/random/count {game, version, content} -> {players}: the game's players online, as /v1/online counts them
@@ -2080,6 +2081,10 @@ export class Limits {
 // joined into it, and from there it's a room's match like any other (its code kept for Play again). Kept in memory
 // only: those searching ask every 20 s, and one gone quiet 25 s is dropped.
 const RANDOM_WAIT_MS = 20000, RANDOM_GONE_MS = 25000, RANDOM_KEPT_MS = 60000, RANDOM_PER_ADDRESS = 6, RANDOM_PLAYING_MS = 600000, RANDOM_MATCHES_PER_ADDRESS = 120;   // (high: a phone network's address is many players')
+// Two whose ping was over either's limit (their games name the match's room, `avoid`, for ten minutes): kept apart this
+// long from the match's making, not the ten minutes (13 Dec, a VF4 tester: with few searching, the same two waited
+// ten minutes for each other; a minute, and they're tried again)
+const RANDOM_APART_MS = 60000;
 function reach_km(seconds) {
 	return seconds < 8 ? 1500 : seconds < 20 ? 4000 : seconds < 40 ? 9000 : Infinity;
 }
@@ -2162,7 +2167,8 @@ export class Queue {
 	// (one of those this one passed over, or was passed over by)
 	apart(w, o) {
 		const is = (x, y) => x.from === y.from && x.me.name === y.name;
-		return w.avoid.some((p) => is(o, p)) || o.avoid.some((p) => is(w, p));
+		const now = Date.now();   // (a minute from their match's making: RANDOM_APART_MS)
+		return w.avoid.some((p) => now < p.until && is(o, p)) || o.avoid.some((p) => now < p.until && is(w, p));
 	}
 	searching(me) {   // (those me could be matched with, if said: else all)
 		let n = 0;
@@ -2269,7 +2275,7 @@ export class Queue {
 			const avoid = [];
 			for (const c of Array.isArray(b.avoid) ? b.avoid : []) {
 				const p = this.pairs.get(c);
-				if (p) for (const x of p.players) if (x.from !== b.from || x.name !== b.me.name) avoid.push(x);
+				if (p && now - p.t < RANDOM_APART_MS) for (const x of p.players) if (x.from !== b.from || x.name !== b.me.name) avoid.push({ ...x, until: p.t + RANDOM_APART_MS });
 			}
 			const w = { me: b.me, geo: b.geo, region: typeof b.region === 'string' ? b.region.slice(0, 2) : '', from: b.from, sid: clean(b.sid, 16), aid: hex16(b.aid), avoid, since: now, seen: now, result: null, waiters: [], partner: null, room: null, left: false };
 			this.waiting.set(ticket, w);
