@@ -2767,12 +2767,27 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped. But for
 	// Jeffry's legs on another and another's legs on Jeffry or Pai: those play as they should (fights watched: Pai's
 	// legs on another came apart at the shins, the feet left on the floor; Aoi's had none). Not Jeffry's on Pai's second
-	// outfit, whose trousers are joints of their own: his shoes were left on the floor (a fight, once half size made room)
+	// outfit, whose trousers are joints of their own: his shoes were left on the floor (a fight, once half size made room).
+	// And legs with every joint the body has, and no other, the same size: all of them swapped, each built by the donor's
+	// own entry (joint_entries), so the donor's legs as on the donor (Shun's second outfit's on 14 bodies, whole: fights
+	// watched)
+	auto joints_match = [&](int D) {
+		for (int k = 0; k < 20; k++) {
+			if (upper_joint(k)) continue;
+			const uint32_t bw = joint_word(b, s, B, k), dw = joint_word(b, s, D, k);
+			const bool bh = bw != 0xFFFFFFFF && uint16_t(bw) != 0xFFFF, dh = dw != 0xFFFFFFFF && uint16_t(dw) != 0xFFFF;
+			// (one the body has and the donor hasn't would stay the body's: 16-19 its shins, mostly, drawn from places the
+			// donor's textures now hold: Pai's legs on Wolf, Kage, Lion came out with orange shins. Aoi's hakama has none)
+			if (bh != dh || (bh && model_size(b, uint16_t(bw)) != model_size(b, uint16_t(dw)))) return false;
+		}
+		return true;
+	};
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
 		if (D < 0 || allow('j')) continue;
+		const bool all_swapped = !upper && D % 13 != 6 && joints_match(D);   // (Pai's: orange shins on Lau's second outfit even so)
 		for (int c : { B, D }) {
-			if (!upper && ((c == D && D % 13 == 5 && B != 19) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
+			if (!upper && (all_swapped || (c == D && D % 13 == 5 && B != 19) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
 			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
@@ -2797,7 +2812,8 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 	}
 	// Taka-Arashi's belt and apron are drawn by his own code on his hips and chest: another's chest or legs under them
 	// came out in pieces (the owner: broken combos with the larger fighters)
-	if ((d.upper >= 0 || d.lower >= 0) && B % 13 == 12 && !allow('b')) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
+	// (another's top, made his size, goes under them as it should: fights watched, the scale's)
+	if (d.lower >= 0 && B % 13 == 12 && !allow('b')) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
 	// Shun's own piece at his hips (drawn by his code between his hips and legs) hangs out as a long stick under another's
 	// legs (Akira's, Wolf's, Taka-Arashi's: seen in matches)
 	if (d.lower >= 0 && B % 13 == 8 && !allow('h')) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
