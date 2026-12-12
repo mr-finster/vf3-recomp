@@ -2785,9 +2785,10 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
 		if (D < 0 || allow('j')) continue;
-		const bool all_swapped = !upper && D % 13 != 6 && joints_match(D);   // (Pai's: orange shins on Lau's second outfit even so)
+		// (not Pai's: orange shins on Lau's second outfit even so; nor Jeffry's, his own rule just below)
+		const bool all_swapped = !upper && D % 13 != 6 && D % 13 != 5 && joints_match(D);
 		for (int c : { B, D }) {
-			if (!upper && (all_swapped || (c == D && D % 13 == 5 && B != 19) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
+			if (!upper && (all_swapped || (c == D && D % 13 == 5 && B != 19 && B != 21) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
 			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
@@ -2816,7 +2817,9 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d, bool c
 	if (d.lower >= 0 && B % 13 == 12 && !allow('b')) { cm.why = fighter_name(B) + "'s belt and apron stay on: another's body won't go under them"; cm.code = WHY_BELT_APRON, cm.who = B % 13; return cm; }
 	// Shun's own piece at his hips (drawn by his code between his hips and legs) hangs out as a long stick under another's
 	// legs (Akira's, Wolf's, Taka-Arashi's: seen in matches)
-	if (d.lower >= 0 && B % 13 == 8 && !allow('h')) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
+	// (his second outfit has none: others' legs on it played as they should, fights watched; Jeffry's left his shoes on
+	// the floor, as on Pai's second outfit: the joints rule above)
+	if (d.lower >= 0 && B == 8 && !allow('h')) { cm.why = fighter_name(B) + "'s own piece at the hips won't follow another's legs"; cm.code = WHY_HIPS_PIECE, cm.who = B % 13; return cm; }
 	// a donor's legs with joints the body hasn't (Shun has no joints between the hips and knees but the four the knees'):
 	// those connectors had no entries of the body's to be built by, and one hung from the hips as a long stick (another's
 	// chest with joints Shun hasn't comes out whole: their connectors just aren't drawn)
