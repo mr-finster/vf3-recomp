@@ -2458,47 +2458,38 @@ Composed compose(const Model3 &b, const Sites &s, int B, const Donors &d)
 	if (B < 0 || B >= fighter_look::COSTUMES) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
 	for (int c : { d.head, d.upper, d.lower })
 		if (c >= fighter_look::COSTUMES || c == B) { cm.why = "not a costume"; cm.code = WHY_COSTUME; return cm; }
-	static const char *allow_env = getenv("VF3_ALLOW");   // TESTONLY: rules left out (f frame, o own code, j joints-drawn, b belt, h hips piece, k knee)
+	static const char *allow_env = getenv("VF3_ALLOW");   // TESTONLY: rules left out (f frame, j joints-drawn, b belt, h hips piece, k knee)
 	auto allow = [&](char c) { return allow_env && strchr(allow_env, c); };
-	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body)
+	// the size rule: the chest's frame against the hips' (the skeleton follows the upper body). Frames against Akira's:
+	// Taka-Arashi 1.42, Jeffry 1.08, Wolf 1.06, Sarah and Dural 0.88, Pai and Lion 0.86, Shun 0.83, Aoi 0.82. A third
+	// apart is too far (Taka-Arashi's parts on anyone but Jeffry: giant legs, a flat chest as wide as the ring's
+	// fence); Jeffry's against the smallest plays as it should (fights watched)
 	if ((d.upper >= 0 || d.lower >= 0) && !allow('f')) {
 		const int U = d.upper >= 0 ? d.upper : B, L = d.lower >= 0 ? d.lower : B;
 		const float r = frame_of(b, s, U) / std::max(0.01f, frame_of(b, s, L));
-		if (r > 1.25f) {
+		if (r > 1.32f) {
 			cm.why = d.upper >= 0 ? "too big for " + fighter_name(L) + "'s frame" : "too small for " + fighter_name(U) + "'s frame";
 			cm.code = d.upper >= 0 ? WHY_FRAME_BIG : WHY_FRAME_SMALL, cm.who = (d.upper >= 0 ? L : U) % 13;
 			return cm;
 		}
-		if (r < 0.8f) {
+		if (r < 1 / 1.32f) {
 			cm.why = d.upper >= 0 ? "too small for " + fighter_name(L) + "'s frame" : "too big for " + fighter_name(U) + "'s frame";
 			cm.code = d.upper >= 0 ? WHY_FRAME_SMALL : WHY_FRAME_BIG, cm.who = (d.upper >= 0 ? L : U) % 13;
 			return cm;
 		}
 	}
-	// a body's chest and arms, or its legs, that its own code moves (Jeffry's and Wolf's chests, Lau's shoes, Kage's
-	// second outfit's trousers: list A's, not the part list's) can't be taken off or put on another
-	for (int upper : { 1, 0 }) {
-		const int D = upper ? d.upper : d.lower;
-		if (D < 0 || allow('o')) continue;
-		for (int c : { B, D }) {
-			const std::vector<uint16_t> A = rom_list(b, s.list_a, c);
-			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
-			for (int slot : upper ? std::vector<int>(std::begin(UPPER_SLOTS), std::end(UPPER_SLOTS)) : std::vector<int>(std::begin(LOWER_SLOTS), std::end(LOWER_SLOTS))) {
-				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
-				if (w != 0xFFFFFFFF && std::find(A.begin(), A.end(), uint16_t(w)) != A.end()) {
-					cm.why = fighter_name(c) + (c >= 13 ? " 2P" : "") + (upper ? "'s chest and arms move by their own code" : "'s legs move by their own code");
-					cm.code = upper ? WHY_OWN_CODE_UPPER : WHY_OWN_CODE_LEGS, cm.who = c;
-					return cm;
-				}
-			}
-		}
-	}
+	// (no rule for a body's chest and arms, or its legs, that its own code moves: Jeffry's and Wolf's chests, Lau's
+	// shoes, Kage's second outfit's trousers, list A's. Every such mix, both outfits, played through a fight as it
+	// should: the own code moves its parts by their place in the body, whoever's they are)
 	// legs (or arms) drawn by the joints, or none (Pai's and Jeffry's shins, Shun's second outfit's: empty models, the
-	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped
+	// joints stretched down them; Aoi's hakama: no legs): another's joints don't bend so, so not swapped. But for
+	// Jeffry's legs on another and another's legs on Jeffry or Pai: those play as they should (fights watched: Pai's
+	// legs on another came apart at the shins, the feet left on the floor; Aoi's had none)
 	for (int upper : { 1, 0 }) {
 		const int D = upper ? d.upper : d.lower;
 		if (D < 0 || allow('j')) continue;
 		for (int c : { B, D }) {
+			if (!upper && ((c == D && D % 13 == 5) || (c == B && (B % 13 == 5 || B % 13 == 6)))) continue;
 			const uint32_t parts = b.peek32(b.peek32(s.costume_table + 4 * uint32_t(c)));
 			for (int slot : upper ? std::vector<int>{ 5, 6, 9, 10 } : std::vector<int>{ 13, 14, 16, 17 }) {
 				const uint32_t w = b.peek32(parts + 4 * uint32_t(slot));
