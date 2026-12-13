@@ -98,8 +98,13 @@ struct menu_listener : Rml::EventListener
 			const Rml::Element *t = ev.GetTargetElement();
 			// (a row with both, Customize's stage and profile: its arrows step it, the rest of it is its button (VF4
 			// Recomp's); a step with no value to see an end by, a screen's own, which wraps itself)
-			const bool arrow = t && t->IsClassSet("tri");
-			const int dir = t && t->IsClassSet("back") ? -1 : +1;   // (the "<": down)
+			// (the arrow clicked: the element itself, or the span its text is in (a click on a row's "<" lands on the text
+			// inside it, no class of its own: it stepped up, a tester's report via VF4))
+			const Rml::Element *a = t;
+			while (a && a != e && !a->IsClassSet("tri") && !a->IsClassSet("arrow")) a = a->GetParentNode();
+			const bool on_arrow = a && a != e;
+			const bool arrow = on_arrow && a->IsClassSet("tri");
+			const int dir = on_arrow && a->IsClassSet("back") ? -1 : +1;   // (the "<": down)
 			if (it.change && (arrow || !it.activate)) {
 				if (it.value) menu->click_change(dir);
 				else menu->change(dir);
