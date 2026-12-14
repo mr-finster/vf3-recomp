@@ -5152,6 +5152,7 @@ int main(int argc, char **argv)
 		prac.phase = practice_state::STARTING;
 		prac.dummy.kind = cfg.practice_dummy;
 		if (keep_recording) for (int i = 0; i < practice::N_SLOTS; i++) { prac.dummy.recs[i] = std::move(kept.recs[i]); prac.dummy.made[i] = kept.made[i]; prac.dummy.n_made = kept.n_made; }
+		if (prac.dummy.kind == practice::PLAYBACK && !prac.dummy.any()) prac.dummy.kind = cfg.practice_dummy = practice::GUARD;   // (Playback left from a Practice ended: nothing recorded now)
 		fprintf(stderr, "practice: on (dummy %d, fighter %s, stage %d)\n", cfg.practice_dummy, practice::FIGHTER_NAME[cfg.practice_fighter], cfg.practice_stage);
 	};
 	auto practice_stop = [&] {
@@ -5560,6 +5561,7 @@ int main(int argc, char **argv)
 		prac = practice_state(); practice_hide(); practice_stage_select(false);
 		prac_dural = false;
 		game.hud_practice = false;
+		game.hb_next = hitboxes::Frame(); game.hb[0] = game.hb[1] = hitboxes::Frame();   // (Practice's hitboxes: none left over a match's picture)
 	};
 	std::vector<uint8_t> late_midi;   // (a frame run again that has sounds its first run hadn't: they go with the next frame's)
 	online.adapter.midi_out = [&](const std::vector<uint8_t> &b) { late_midi.insert(late_midi.end(), b.begin(), b.end()); };
@@ -5574,6 +5576,9 @@ int main(int argc, char **argv)
 		game.hud_practice = false;
 		game.hb_next = hitboxes::Frame();
 		if (prac.phase == practice_state::OFF) { practice_stage_select(false); return; }
+		// (the arcade's test menu asked for in Practice (F2, the menu's Service menu) or up: Practice ends, the fight left to the
+		// game: Start there is the test menu's select, not Practice's Reset position, and no Start pressed for it on the way in)
+		if (c.test[0] || test_pending || test_frames > 0 || in_test) { practice_restarted(); fprintf(stderr, "practice: off (the test menu)\n"); return; }
 		if (!practice_allowed()) { prac = practice_state(); practice_hide(); practice_stage_select(false); return; }
 		if (!practice_offline() || match_on) { prac = practice_state(); practice_hide(); practice_stage_select(false); fprintf(stderr, "practice: off (online)\n"); return; }
 		practice_stage_select(true);
