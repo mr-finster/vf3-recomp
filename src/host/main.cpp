@@ -5139,7 +5139,7 @@ int main(int argc, char **argv)
 	};
 	auto practice_begin = [&](bool keep_recording) {
 		practice::DummyInput kept = prac.dummy;
-		if (prac.recording && !kept.recs[prac.rec_into].empty()) kept.made[prac.rec_into] = ++kept.n_made;   // (a recording cut off by it: made)
+		if ((prac.recording || prac.was_recording) && !kept.recs[prac.rec_into].empty()) kept.made[prac.rec_into] = ++kept.n_made;   // (a recording cut off by it: made)
 		prac_dural = cfg.practice_fighter == practice::DURAL;   // (her spot on the select for this restart only)
 		reset_game();   // (closes the menu)
 		prac = practice_state();
