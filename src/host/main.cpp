@@ -6185,7 +6185,7 @@ int main(int argc, char **argv)
 		if (std::exchange(match_job_taken, false)) { pass_kind = 3; new_frame = true; }
 		uint64_t pass_work_ns = 0;
 		if (prac.phase != practice_state::OFF) {   // (Practice: its overlay hidden while paused; the dummy's fighter or the stage changed: the select again once the menu's closed, the recording kept)
-			if (menu.is_open()) practice_hide();
+			if (menu.is_open()) { practice_hide(); prac.start_was = true; }   // (a Start still held as the menu closes isn't a new press: no Reset position)
 			else if (prac.redo) { if (practice_offline() && !match_on) practice_begin(true); else prac.redo = false; }
 		}
 		const bool menu_was_open = menu.is_open();
