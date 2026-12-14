@@ -5676,11 +5676,14 @@ int main(int argc, char **argv)
 					// the hit's rules (practice.h's Rule), shown only when they give the damage the game stored and the
 					// energy lost: a throw or a fall's damage isn't the routine's, no tag
 					practice::Rule::In in;
+					const practice::Rule::Names words = { menu_escape(tr::PR_RULE_COUNTER), menu_escape(tr::PR_RULE_SMALL_COUNTER), menu_escape(tr::PR_RULE_BODY), menu_escape(tr::PR_RULE_DODGE),
+						menu_escape(tr::PR_RULE_CROUCH), menu_escape(tr::PR_RULE_AIR), menu_escape(tr::PR_RULE_DOWN), menu_escape(tr::PR_RULE_POINT), menu_escape(tr::PR_RULE_COMBO),
+						menu_escape(tr::PR_RULE_REPEAT), menu_escape(tr::PR_RULE_MAX), menu_escape(tr::PR_RULE_HALF), menu_escape(tr::PR_RULE_DECIMAL) };
 					int stored = -1;
 					prac.dmg[p].tag.clear();
 					const char *rule = "not the hit routine's";
 					if (ram.hit_rule(p, prac.before[p], in, stored) && stored == prac.dmg[p].hit) {
-						practice::Rule r = practice::Rule::of(in);
+						practice::Rule r = practice::Rule::of(in, words);
 						// (a counter whose countered move changed within the frame of the hit, a new move begun on it: its
 						// damage as the frame began isn't what the routine read. The flag is the game's, so the bonus is
 						// the one that gives the stored damage, if any does)
@@ -5688,7 +5691,7 @@ int main(int argc, char **argv)
 							for (int v = 0; v < 256 && r.damage != stored; v++) {
 								practice::Rule::In alt = in;
 								alt.countered = v;
-								if (const practice::Rule t = practice::Rule::of(alt); t.damage == stored) { r = t; in = alt; rule = "ok (the countered move changed in the frame)"; }
+								if (const practice::Rule t = practice::Rule::of(alt, words); t.damage == stored) { r = t; in = alt; rule = "ok (the countered move changed in the frame)"; }
 							}
 						if (r.damage == stored) { prac.dmg[p].tag = r.tags; if (rule[0] != 'o') rule = "ok"; }
 						else rule = "MISMATCH";

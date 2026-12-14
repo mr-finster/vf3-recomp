@@ -250,28 +250,38 @@ struct Rule {
 		bool halving = false;    // the striker's halving timer running
 	};
 	int damage = 0;
-	std::string tags;   // (English for now: once the wording's settled, tr.h's texts in the 13 languages, filled here as PR_DMG's are)
-	static Rule of(const In &in)
+	std::string tags;
+	// The tags' words, the menu language's (tr::PR_RULE_...: "{n}" the points or the percent; escaped by the host)
+	struct Names { std::string counter, small_counter, body, dodge, crouch, air, down, point, combo, repeat, max, half, decimal; };   // (none: the sum only)
+	static Rule of(const In &in, const Names &w)
 	{
 		Rule r;
-		auto add = [&](const std::string &t) { r.tags += (r.tags.empty() ? "" : " \xc2\xb7 ") + t; };   // (a middle dot between two)
+		auto add = [&](const std::string &tmpl, const std::string &n) {
+			if (tmpl.empty()) return;   // (no words given: the sum only)
+			std::string t = tmpl;
+			if (const size_t at = t.find("{n}"); at != std::string::npos) t.replace(at, 3, n);
+			r.tags += (r.tags.empty() ? "" : " \xc2\xb7 ") + t;   // (a middle dot between two)
+		};
+		const std::string p25 = "25", p12 = "12" + w.decimal + "5", p50 = "50";
 		const int b = in.base;
 		int d = b, bonus = 0;
-		const char *counter = nullptr;
-		if (in.flags & COUNTER) { bonus = in.countered >> 1; counter = "Counter"; }
-		else if (in.flags & SMALL_COUNTER) { bonus = in.countered >> 3; counter = "Small counter"; }
-		const char *sit = nullptr;
-		if (in.flags & AIR) { d = b - (b >> 2); sit = "Air -25%"; }
-		else if (in.flags & DOWN_ATTACK) { d = b - (b >> 2); sit = "Down -25%"; }
-		else if (in.flags & TENDER) { d = b + (b >> 2); sit = "Tender +25%"; }
-		else if (in.flags & YOKE) { d = b + (b >> 2); sit = "Yoke +25%"; }
-		else if (in.flags & SYAGAMI) { d = b + (b >> 3); sit = "Crouching +12.5%"; }
-		else if (in.flags & POINT) { d = b >> 1; bonus >>= 1; sit = "Point -50%"; }
-		const char *combo = nullptr;
+		const std::string *counter = nullptr;
+		if (in.flags & COUNTER) { bonus = in.countered >> 1; counter = &w.counter; }
+		else if (in.flags & SMALL_COUNTER) { bonus = in.countered >> 3; counter = &w.small_counter; }
+		// (one of the six, in the routine's order. The game's names: air, down, tender = Body, yoke (よけ, the Escape
+		// button's dodge) = Dodge, syagami (しゃがみ) = Crouching, point)
+		const std::string *sit = nullptr, *sit_n = &p25;
+		if (in.flags & AIR) { d = b - (b >> 2); sit = &w.air; }
+		else if (in.flags & DOWN_ATTACK) { d = b - (b >> 2); sit = &w.down; }
+		else if (in.flags & TENDER) { d = b + (b >> 2); sit = &w.body; }
+		else if (in.flags & YOKE) { d = b + (b >> 2); sit = &w.dodge; }
+		else if (in.flags & SYAGAMI) { d = b + (b >> 3); sit = &w.crouch; sit_n = &p12; }
+		else if (in.flags & POINT) { d = b >> 1; bonus >>= 1; sit = &w.point; sit_n = &p50; }
+		const std::string *combo_n = nullptr;
 		bool repeat = false;
 		if (in.in_air) {
-			if (in.count > 4) { d -= d >> 2; combo = "Combo -25%"; }
-			else if (in.count > 3) { d -= d >> 3; combo = "Combo -12.5%"; }
+			if (in.count > 4) { d -= d >> 2; combo_n = &p25; }
+			else if (in.count > 3) { d -= d >> 3; combo_n = &p12; }
 			if (in.count > 1 && in.same_move) { d -= d >> 2; repeat = true; }
 		}
 		int sum = d + bonus;
@@ -279,12 +289,12 @@ struct Rule {
 		const bool capped = sum > most;
 		if (capped) sum = most;
 		const bool half = in.halving && in.count > 1;
-		if (counter) add(std::string(counter) + " +" + std::to_string(sum - d));   // (the points it added, after the cap)
-		if (sit) add(sit);
-		if (combo) add(combo);
-		if (repeat) add("Repeat -25%");
-		if (capped) add("Max 1.5x");
-		if (half) { sum >>= 1; add("Half -50%"); }
+		if (counter) add(*counter, std::to_string(sum - d));   // (the points it added, after the cap)
+		if (sit) add(*sit, *sit_n);
+		if (combo_n) add(w.combo, *combo_n);
+		if (repeat) add(w.repeat, p25);
+		if (capped) add(w.max, "1" + w.decimal + "5");
+		if (half) { sum >>= 1; add(w.half, p50); }
 		r.damage = sum;
 		return r;
 	}
