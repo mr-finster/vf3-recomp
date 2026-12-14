@@ -35,6 +35,12 @@ inline constexpr const char *DURAL_FLAG = "+dural3";
 // as made, never refused), so the other side knows whether to send its look and play both (Adapter's extras); a
 // watched looks match's terms carry it, so a game without looks says it's another version's
 inline constexpr const char *LOOKS_FLAG = "+looks1";
+// The one switch for Customize, the whole of it: false, and this build has none: no Customize row or preview, no
+// looks worn offline (looks.ini beside settings.ini never read or written, so a test build's looks stay in it), and
+// online just as v0.1.23-alpha, the last release without it: no "+looks1" on the version or among the flags taken, no
+// look sent in the hello, a looks match's terms another version's, the room's rule as that release's. true brings all
+// of it back as it was (nothing removed, only passed by).
+inline constexpr bool CUSTOMIZE_ON = false;
 // (a looks match's watch blob: the start blob, then this section: magic, each player's extra, a byte its length first)
 std::vector<uint8_t> watch_blob_looks(const std::vector<uint8_t> &blob, const std::string &p1, const std::string &p2);
 // And the flag v0.1.16-alpha has (Revision D's "+dural2", Team Battle's "+dural"): a match on it plays her as that

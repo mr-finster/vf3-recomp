@@ -728,7 +728,7 @@ void Online::room_session(bool host)
 	}
 	// (Customize's look: its form only to a game that knows looks, the lobby's word; the match plays both when both send one)
 	// (and none in a Rooms 2 room whose Random and custom fighters rule is Off, by the room's rule: the select's fighters as made)
-	identity.extra = peer_looks > 0 && !room_rule_off() ? started_with.look : std::string();
+	identity.extra = vf3net::CUSTOMIZE_ON && peer_looks > 0 && !room_rule_off() ? started_with.look : std::string();
 	adapter.own_extra = identity.extra;
 	adapter.their_extra.clear();
 	adapter.hosting = host;
@@ -749,7 +749,7 @@ bool Online::use_terms(const std::string &as, const std::string &them)
 	peer_looks = 0;
 	for (size_t at = them.find('+'); at != std::string::npos; at = them.find('+', at + 1))   // (Customize's: its looks' flag)
 		if (them.compare(at, strlen(vf3net::LOOKS_FLAG), vf3net::LOOKS_FLAG) == 0 && (at + strlen(vf3net::LOOKS_FLAG) == them.size() || them[at + strlen(vf3net::LOOKS_FLAG)] == '+'))
-			peer_looks = 1;
+			peer_looks = vf3net::CUSTOMIZE_ON ? 1 : 0;   // (Customize off: no game's looks known, none sent)
 	if (!them.empty()) {
 		their_dural = 0;
 		for (const std::string &flag : { std::string(vf3net::DURAL_FLAG), std::string(vf3net::legacy_dural_flag(tb)) })
@@ -3557,6 +3557,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		[r](int d) { r->max = room2_next_max(r->max, d); } });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [r, onoff] { return onoff(r->stage); }, [r](int) { r->stage = !r->stage; } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [r, onoff] { return onoff(r->change); }, [r](int) { r->change = !r->change; } });
+	if (vf3net::CUSTOMIZE_ON)   // (Customize off: the rule not offered, as v0.1.23-alpha)
 	p.items.push_back({ tr::ROOM2_RULE_CUSTOM, tr::ROOM2_RULE_CUSTOM_HELP, [r, onoff] { return onoff(r->custom); }, [r](int) { r->custom = !r->custom; } });
 	for (size_t i = 0; i < r->extra.size(); i++)   // (tests: made-up rules, a list longer than its column)
 		p.items.push_back({ "TEST RULE " + std::to_string(i + 1), "A made-up rule (menutest).", [r, i, onoff] { return onoff(r->extra[i]); }, [r, i](int) { r->extra[i] = !r->extra[i]; } });
@@ -3669,6 +3670,7 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		} });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [now, onoff] { return onoff(now().stage); }, [rules](int) { rules([](ruled &r) { r.stage = !r.stage; }); } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [now, onoff] { return onoff(now().change); }, [rules](int) { rules([](ruled &r) { r.change = !r.change; }); } });
+	if (vf3net::CUSTOMIZE_ON)
 	p.items.push_back({ tr::ROOM2_RULE_CUSTOM, tr::ROOM2_RULE_CUSTOM_HELP, [now, onoff] { return onoff(now().custom); }, [rules](int) { rules([](ruled &r) { r.custom = !r.custom; }); } });
 	p.items.push_back({ tr::ROOM2_CLOSE_ROOM, tr::ROOM2_CLOSE_HELP, {}, {}, [&o, &s, &menu, changed] {
 		o.room2_close();

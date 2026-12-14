@@ -2112,9 +2112,10 @@ int main(int argc, char **argv)
 	// their own profile, into the looks' table in RAM (game state)
 	const std::string looks_path = data + "/looks.ini";
 	static looks::Book book;
-	book.load(looks_path);
+	if (vf3net::CUSTOMIZE_ON) book.load(looks_path);   // (Customize off: never read, so no look's worn and the file's never written)
 	// (the look this player takes online: Player 1's looks' online fighter's, OnlineSettings::look)
 	auto online_look = [&] {
+		if (!vf3net::CUSTOMIZE_ON) return std::string();   // (no look taken online)
 		const int pr = std::clamp(book.player[0], 0, looks::PROFILES - 1);
 		const looks::Profile &p = book.profiles[size_t(pr)];
 		const int f = p.online_fighter();
@@ -2122,7 +2123,7 @@ int main(int argc, char **argv)
 		return f < 0 ? std::string("C") : looks::online_extra(f, looks::Book::on_outfit(p.worn(f), book.made_outfit(pr)));
 	};
 	auto write_looks = [&] {
-		if (!board.customize_on()) return;
+		if (!vf3net::CUSTOMIZE_ON || !board.customize_on()) return;
 		for (int pl = 0; pl < 2; pl++) {
 			const auto w = book.worn_by(pl);
 			fighter_look::Look a[fighter_look::FIGHTERS];
@@ -2145,7 +2146,7 @@ int main(int argc, char **argv)
 		if (!dural) board.set_dural(false);
 		game.dural_players = dural && board.dural_on() ? 3 : 0;
 		// Customize's patches (from the boot: the CROM it copies from), for the looks worn
-		const bool looks = book.any() && !nvram_away;
+		const bool looks = vf3net::CUSTOMIZE_ON && book.any() && !nvram_away;
 		if (looks != board.customize_on() && board.set_customize(looks) == 0 && looks) fprintf(stderr, "not the program known: no looks\n");
 		write_looks();
 		game.program_changed();
@@ -4157,7 +4158,7 @@ int main(int argc, char **argv)
 	};
 	auto switch_looks = [&] {
 		if (game.emu_thread.joinable()) game.job_wait();   // (not while a frame runs alongside)
-		const bool want = book.any() && !nvram_away;
+		const bool want = vf3net::CUSTOMIZE_ON && book.any() && !nvram_away;
 		if (want != board.customize_on()) {
 			board.set_customize(want, true);
 			game.program_changed();
@@ -4169,6 +4170,7 @@ int main(int argc, char **argv)
 	customise::Host cu{ menu, book };
 	cfg.online.look = online_look();
 	cu.changed = [&] {
+		if (!vf3net::CUSTOMIZE_ON) return;   // (nothing saved, nothing switched)
 		if (!book.save(looks_path)) menu.toast(tr::CU_SAVE_FAILED, 4);   // (every change kept at once, as VF4's)
 		cfg.online.look = online_look();
 		const bool want = book.any();
@@ -4234,6 +4236,7 @@ int main(int argc, char **argv)
 	const bool rec_menu = getenv("VF3_RECORD") && getenv("VF3_RECORD_MENU");
 	std::function<uint64_t()> rec_menu_ns;
 	auto start_preview = [&] {
+		if (!vf3net::CUSTOMIZE_ON) return;   // (Customize off: no second board, ever)
 		if (preview || getenv("VF3_TEST_NO_PREVIEW")) return;   // (tests: the screen without its picture)
 		preview = std::make_unique<customise_preview::Preview>();
 		pv3.have = false;
@@ -4253,7 +4256,7 @@ int main(int argc, char **argv)
 		return known[k] = m3::custom::parts_refusal_of(board, body, head, upper, lower);
 	};
 	// (looks.ini from a build that took parts this one refuses: those left out, saved so, and said)
-	if (const int out = customise::fit_book(cu)) {
+	if (const int out = vf3net::CUSTOMIZE_ON ? customise::fit_book(cu) : 0) {
 		fprintf(stderr, "Customize: %d saved parts don't fit their fighters, left out\n", out);
 		book.save(looks_path);
 		cfg.online.look = online_look();
@@ -4534,12 +4537,13 @@ int main(int argc, char **argv)
 		}
 	};
 	auto open_customise = [&] {
+		if (!vf3net::CUSTOMIZE_ON) return;   // (no way in)
 		if (online.phase() == Online::Phase::off) start_preview();   // (never in an online match: a second board beside it)
 		menu.push(customise::page(cu));
 	};
 	auto game_page = [&] {
 		menu_page p{ tr::P_GAME, "", {} };
-		for (int pl = 0; pl < 2; pl++)   // (whose saved looks each player wears)
+		for (int pl = 0; pl < (vf3net::CUSTOMIZE_ON ? 2 : 0); pl++)   // (whose saved looks each player wears)
 			p.items.push_back({ pl ? tr::G_LOOKS_P2 : tr::G_LOOKS_P1, tr::G_LOOKS_HELP,
 				[&, pl] { return book.profiles[size_t(book.player[size_t(pl)])].name; },
 				[&, pl](int d) {
@@ -5073,7 +5077,7 @@ int main(int argc, char **argv)
 		online.release = VF3_VERSION;
 		// (and Customize's looks' flag, "+looks1", last: a game with Customize says so whatever its looks; the pool's
 		// the same, so it meets every release as ever, and a look goes only to a game whose version has it)
-		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : "") + vf3net::LOOKS_FLAG,
+		online.identity = { board.profile->set, vf3net::online_version(VF3_VERSION) + (dural ? vf3net::DURAL_FLAG : "") + (one ? "+1v1" : "") + (stage ? "+stage" : "") + (vf3net::CUSTOMIZE_ON ? vf3net::LOOKS_FLAG : ""),
 		                    vf3net::content_hash(board), "" };   // (the online version, not the release's)
 		online.own_dural = online.adapter.dural = dural;
 		online.own_stage = online.adapter.stage_select_on = stage;
@@ -5081,7 +5085,8 @@ int main(int argc, char **argv)
 		// this one plays its way: Dural's "+dural3", and v0.1.16-alpha's "+dural2" / Team Battle's "+dural" with that version's patches)
 		online.tb = board.profile == &m3::VF3_TB;
 		online.pool = vf3net::pool_version(vf3net::online_version(VF3_VERSION));
-		online.accepts = { "stage", std::string(vf3net::LOOKS_FLAG).substr(1) };
+		online.accepts = { "stage" };
+		if (vf3net::CUSTOMIZE_ON) online.accepts.push_back(std::string(vf3net::LOOKS_FLAG).substr(1));
 		if (online.tb) online.accepts.push_back("1v1");
 		if (board.profile->dural) {   // (this one's flag first; then v0.1.16-alpha's, played with its patches: legacy_dural_flag)
 			online.accepts.push_back(std::string(vf3net::DURAL_FLAG).substr(1));
@@ -5257,7 +5262,7 @@ int main(int argc, char **argv)
 		if (cfg.practice_fighter == practice::DURAL && !cfg.dural) { prac_dural = true; reset_game(); }   // (her spot on the select)
 		prac.phase = practice_state::STARTING; prac.dummy.kind = cfg.practice_dummy;
 	}
-	auto online_row = [&] { return (board.profile->settings.at ? 6 : 5) + (practice_allowed() ? 1 : 0); };   // (the main page's Online row: Customize after Game, Arcade settings and Practice before it when there)
+	auto online_row = [&] { return (board.profile->settings.at ? 5 : 4) + (vf3net::CUSTOMIZE_ON ? 1 : 0) + (practice_allowed() ? 1 : 0); };   // (the main page's Online row: Customize after Game, Arcade settings and Practice before it when there)
 	// a newer release out, to be said: the check on, nothing online going on (never in or around a match)
 	auto update_out = [&] {
 		return update_check::AVAILABLE && cfg.update_check && update_check::newer(cfg.update_tag, VF3_VERSION) && update_check::page_ok(cfg.update_url, "vf3-recomp") &&
@@ -5279,8 +5284,10 @@ int main(int argc, char **argv)
 		p.items.push_back({ tr::P_GAME, tr::M_GAME_HELP, {}, {}, [&] { menu.push(game_page()); } });
 		// (Customize a row of its own after Game, VF4 Recomp's; its fighter booted unseen while the menu's open, offline,
 		// so it's ready, or nearly, when it's chosen)
-		if (online.phase() == Online::Phase::off) start_preview();
-		p.items.push_back({ tr::G_CUSTOMISE, tr::G_CUSTOMISE_HELP, {}, {}, [&] { open_customise(); } });
+		if (vf3net::CUSTOMIZE_ON) {
+			if (online.phase() == Online::Phase::off) start_preview();
+			p.items.push_back({ tr::G_CUSTOMISE, tr::G_CUSTOMISE_HELP, {}, {}, [&] { open_customise(); } });
+		}
 		if (board.profile->settings.at)   // (where the program keeps them known)
 			p.items.push_back({ tr::M_ARCADE, tr::M_ARCADE_HELP, {}, {},
 								[&] { if (arcade_before.empty()) arcade_before = arcade_bytes(); menu.push(arcade_page()); } });
@@ -6359,6 +6366,7 @@ int main(int argc, char **argv)
 				const std::string &w = it->what;
 				if (w == "open") { if (menu.is_open()) menu.close(); menu.open(main_page()); menu.select_row(online_row()); menu.push(online_page()); }
 				else if (w == "close") { if (menu.is_open()) menu.close(); }
+				else if (w == "customize" && !vf3net::CUSTOMIZE_ON) {}   // (Customize off: nothing)
 				else if (w == "customize") {   // (Game > Customize opened over the game)
 					if (menu.is_open()) menu.close();
 					menu.open(main_page());
@@ -6366,8 +6374,8 @@ int main(int argc, char **argv)
 				} else if (w.rfind("cu:", 0) == 0) {   // (cu:FIGHTER:CATEGORY: the screen on that fighter and category)
 					int f = 0, c = 0;
 					sscanf(w.c_str() + 3, "%d:%d", &f, &c);
-					customise::test_show(f, c);
-					if (menu.is_open()) { menu.pop(); open_customise(); }
+					if (vf3net::CUSTOMIZE_ON) customise::test_show(f, c);
+					if (vf3net::CUSTOMIZE_ON && menu.is_open()) { menu.pop(); open_customise(); }
 				}
 				else if (w == "leave") online.room2_leave(false);   // (Leave room, Leave line, Join the line, the creator's Close room)
 				else if (w == "leaveline" || w == "joinline") online.room2_line(w == "joinline");
@@ -6778,7 +6786,7 @@ int main(int argc, char **argv)
 				mix(c.punch, script_ctl.punch, live.punch); mix(c.kick, script_ctl.kick, live.kick);
 				mix(c.guard, script_ctl.guard, live.guard); mix(c.escape, script_ctl.escape, live.escape);
 				practice_frame(c);   // (Practice: its way in, the fight's upkeep, the dummy's inputs)
-				if (looks_pending && at_title()) switch_looks();   // (Customize's looks: on or off at the title)
+				if (vf3net::CUSTOMIZE_ON && looks_pending && at_title()) switch_looks();   // (Customize's looks: on or off at the title)
 				stage_pick.trigger = cfg.dural_stage;
 				int left = -1;
 				for (int p = 0; p < 2; p++) {   // (Cheats > Dural's stage: the picker's inputs; offline, the byte set: picked at once)

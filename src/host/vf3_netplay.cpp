@@ -119,7 +119,7 @@ bool terms_of(const std::string &terms, const std::string &own, const std::strin
 	out = {};
 	// (the pool's: the host's settings, Dural on the select when the lobby marks it, either player having her on)
 	// (a watched looks match's terms: its own with Customize's flag after them)
-	if (terms.size() > strlen(LOOKS_FLAG) && terms.compare(terms.size() - strlen(LOOKS_FLAG), std::string::npos, LOOKS_FLAG) == 0) {
+	if (CUSTOMIZE_ON && terms.size() > strlen(LOOKS_FLAG) && terms.compare(terms.size() - strlen(LOOKS_FLAG), std::string::npos, LOOKS_FLAG) == 0) {
 		if (!terms_of(terms.substr(0, terms.size() - strlen(LOOKS_FLAG)), own, pool, tb, out)) return false;
 		out.looks = true;
 		return true;
@@ -136,7 +136,7 @@ bool terms_of(const std::string &terms, const std::string &own, const std::strin
 		else if (f == legacy_dural_flag(tb) && !out.dural) out.dural = out.dural_legacy = true;
 		else if (f == "+stage" && !out.stage) out.stage = true;
 		else if (tb && f == "+1v1" && out.team_one < 0) out.team_one = 1;   // (Team Battle's 1 vs 1: the host's blob sets it)
-		else if (f == LOOKS_FLAG && !out.looks) out.looks = true;   // (Customize's looks: the extras say whose)
+		else if (CUSTOMIZE_ON && f == LOOKS_FLAG && !out.looks) out.looks = true;   // (Customize's looks: the extras say whose)
 		else return false;
 		at = next == std::string::npos ? terms.size() : next;
 	}
@@ -331,7 +331,7 @@ bool Adapter::begin(const std::vector<uint8_t> &in)
 	looks::Look ll[2];
 	// (a looks match only when a look is worn on either side: else a release's match, its watchers' terms and blob a
 	// release's too, so a release can watch two Customize games playing as made)
-	looks_match = looks::read_online_extra(extras[0], lf[0], ll[0]) && looks::read_online_extra(extras[1], lf[1], ll[1]) && (lf[0] >= 0 || lf[1] >= 0);
+	looks_match = CUSTOMIZE_ON && looks::read_online_extra(extras[0], lf[0], ll[0]) && looks::read_online_extra(extras[1], lf[1], ll[1]) && (lf[0] >= 0 || lf[1] >= 0);
 	board.set_customize(false);
 	if (looks_match) {
 		if (board.set_customize(true) == 0) return false;
