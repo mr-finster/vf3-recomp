@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "Quale delle 3 registrazioni crea Registra manichino e riproduce
 T(PR_SLOT_LEN, "{n} ({s} s)")
 T(PR_SLOT_EMPTY, "{n} (vuota)")
 T(PR_RESET, "Ripristina posizione")
-T(PR_RESET_HELP, "Entrambi i lottatori tornano all'inizio dell'incontro, al centro. Nell'incontro, Gettone fa lo stesso.")
+T(PR_RESET_HELP, "Entrambi i lottatori tornano all'inizio dell'incontro, al centro. Nell'incontro, Start fa lo stesso.")
 T(PR_COUNTER_HIT, "Colpo in contro")
 T(PR_COUNTER_HIT_HELP, "Il primo colpo di una combo è in contro a piena forza, 1,5 volte il suo danno.")
 T(PR_HITBOXES, "Hitbox")

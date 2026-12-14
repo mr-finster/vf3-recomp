@@ -5116,7 +5116,7 @@ int main(int argc, char **argv)
 		bool was_recording = false;
 		bool recording = false;       // (Record dummy: player 1's controls on the dummy, into dummy.recs[rec_into])
 		int rec_into = 0;
-		bool coin_was = false;        // (Coin in the fight: Reset position)
+		bool start_was = false;       // (Start in the fight: Reset position)
 		bool reset = false;           // (Reset position asked: done as the frame's upkeep ends)
 		bool redo = false;            // (the dummy's fighter or the stage changed in a fight: the select again once the menu's closed)
 		bool face_right = false; int face_new = 0;   // (the dummy's facing, its record's bit once it's held 2 frames: a throw flips it back and forth for one)
@@ -5139,6 +5139,7 @@ int main(int argc, char **argv)
 	};
 	auto practice_begin = [&](bool keep_recording) {
 		practice::DummyInput kept = prac.dummy;
+		if (prac.recording && !kept.recs[prac.rec_into].empty()) kept.made[prac.rec_into] = ++kept.n_made;   // (a recording cut off by it: made)
 		prac_dural = cfg.practice_fighter == practice::DURAL;   // (her spot on the select for this restart only)
 		reset_game();   // (closes the menu)
 		prac = practice_state();
@@ -5718,11 +5719,12 @@ int main(int argc, char **argv)
 			prac.out_at = prac.frame;
 			fprintf(stderr, "practice: the round over (screen %d)\n", screen);
 		}
-		// Reset position (its row, or Coin in the fight, either player's: no coin goes in) the same, at once
-		const bool coin = c.coin[0] || c.coin[1];
-		c.coin[0] = c.coin[1] = false;
-		if (coin && !prac.coin_was) prac.reset = true;
-		prac.coin_was = coin;
+		// Reset position (its row, or Start in the fight, either player's: the game has no use for it there, and it's on
+		// every pad and keyboard, the PC way's too, where Coin isn't) the same, at once
+		const bool start = c.start[0] || c.start[1];
+		c.start[0] = c.start[1] = false;
+		if (start && !prac.start_was) prac.reset = true;
+		prac.start_was = start;
 		if (prac.reset && prac.start_state.empty()) prac.reset = false;   // (not yet: the fight's start not kept)
 		if ((prac.out_at && prac.frame - prac.out_at >= 60) || prac.reset) {
 			game.tile_worker.finish();

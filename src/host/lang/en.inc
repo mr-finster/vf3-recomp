@@ -885,7 +885,7 @@ T(PR_SLOT_HELP, "Which of 3 recordings Record dummy makes and Playback plays. Ra
 T(PR_SLOT_LEN, "{n} ({s} s)")
 T(PR_SLOT_EMPTY, "{n} (empty)")
 T(PR_RESET, "Reset position")
-T(PR_RESET_HELP, "Both fighters back where the fight began, in the middle. In the fight, Coin does the same.")
+T(PR_RESET_HELP, "Both fighters back where the fight began, in the middle. In the fight, Start does the same.")
 T(PR_COUNTER_HIT, "Counter hit")
 T(PR_COUNTER_HIT_HELP, "A combo's first hit counters at full strength, 1.5 times its damage.")
 T(PR_HITBOXES, "Hitboxes")

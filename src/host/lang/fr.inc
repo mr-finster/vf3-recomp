@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "Lequel des 3 enregistrements Enregistrer le mannequin crée et 
 T(PR_SLOT_LEN, "{n} ({s} s)")
 T(PR_SLOT_EMPTY, "{n} (vide)")
 T(PR_RESET, "Replacer les combattants")
-T(PR_RESET_HELP, "Les deux combattants reviennent au début du combat, au centre. En combat, Pièce fait de même.")
+T(PR_RESET_HELP, "Les deux combattants reviennent au début du combat, au centre. En combat, Start fait de même.")
 T(PR_COUNTER_HIT, "Contre-coup")
 T(PR_COUNTER_HIT_HELP, "Le premier coup d'un combo contre à pleine puissance, 1,5 fois ses dégâts.")
 T(PR_HITBOXES, "Hitbox")

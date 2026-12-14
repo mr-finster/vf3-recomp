@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "3つの記録のうち、ダミーを記録で作り、再生�
 T(PR_SLOT_LEN, "{n}（{s}秒）")
 T(PR_SLOT_EMPTY, "{n}（空）")
 T(PR_RESET, "位置リセット")
-T(PR_RESET_HELP, "両者を対戦開始時の中央の位置に戻す。対戦中はコインでも同じ。")
+T(PR_RESET_HELP, "両者を対戦開始時の中央の位置に戻す。対戦中はスタートでも同じ。")
 T(PR_COUNTER_HIT, "カウンターヒット")
 T(PR_COUNTER_HIT_HELP, "コンボの初段が最大のカウンターヒットになり、ダメージ1.5倍。")
 T(PR_HITBOXES, "当たり判定")

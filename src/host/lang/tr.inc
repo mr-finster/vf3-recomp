@@ -880,7 +880,7 @@ T(PR_SLOT_HELP, "Mankeni kaydet'in yaptığı ve Oynatma'nın çaldığı, 3 kay
 T(PR_SLOT_LEN, "{n} ({s} sn)")
 T(PR_SLOT_EMPTY, "{n} (boş)")
 T(PR_RESET, "Konumu sıfırla")
-T(PR_RESET_HELP, "İki dövüşçü de dövüşün başladığı yere, ortaya döner. Dövüşte Jeton da aynısını yapar.")
+T(PR_RESET_HELP, "İki dövüşçü de dövüşün başladığı yere, ortaya döner. Dövüşte Start da aynısını yapar.")
 T(PR_COUNTER_HIT, "Kontra vuruş")
 T(PR_COUNTER_HIT_HELP, "Kombonun ilk vuruşu tam güçle kontra olur, hasarın 1,5 katı.")
 T(PR_HITBOXES, "Vuruş kutuları")

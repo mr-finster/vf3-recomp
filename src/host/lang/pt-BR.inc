@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "Qual das 3 gravações Gravar boneco faz e Reprodução toca. A
 T(PR_SLOT_LEN, "{n} ({s} s)")
 T(PR_SLOT_EMPTY, "{n} (vazia)")
 T(PR_RESET, "Reiniciar posição")
-T(PR_RESET_HELP, "Os dois lutadores voltam ao início da luta, no centro. Na luta, Ficha faz o mesmo.")
+T(PR_RESET_HELP, "Os dois lutadores voltam ao início da luta, no centro. Na luta, Start faz o mesmo.")
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "O primeiro golpe de um combo é de contra com força total, 1,5 vez o dano.")
 T(PR_HITBOXES, "Hitboxes")

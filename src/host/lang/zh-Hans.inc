@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "3段录像中，录制木桩录哪一段、回放放哪一段�
 T(PR_SLOT_LEN, "{n}（{s} 秒）")
 T(PR_SLOT_EMPTY, "{n}（空）")
 T(PR_RESET, "重置位置")
-T(PR_RESET_HELP, "双方回到对战开始时的位置，场地中央。对战中投币也一样。")
+T(PR_RESET_HELP, "双方回到对战开始时的位置，场地中央。对战中按开始也一样。")
 T(PR_COUNTER_HIT, "反击命中")
 T(PR_COUNTER_HIT_HELP, "连段的第一击算最大反击命中，伤害1.5倍。")
 T(PR_HITBOXES, "判定框")

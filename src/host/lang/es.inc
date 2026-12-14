@@ -879,7 +879,7 @@ T(PR_SLOT_HELP, "Cuál de las 3 grabaciones hace Grabar muñeco y cuál reproduc
 T(PR_SLOT_LEN, "{n} ({s} s)")
 T(PR_SLOT_EMPTY, "{n} (vacía)")
 T(PR_RESET, "Reiniciar posición")
-T(PR_RESET_HELP, "Ambos luchadores vuelven al inicio del combate, en el centro. En el combate, Moneda hace lo mismo.")
+T(PR_RESET_HELP, "Ambos luchadores vuelven al inicio del combate, en el centro. En el combate, Start hace lo mismo.")
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "El primer golpe de un combo es de contra a plena fuerza, 1,5 veces su daño.")
 T(PR_HITBOXES, "Hitboxes")
