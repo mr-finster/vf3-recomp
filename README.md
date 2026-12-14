@@ -61,6 +61,7 @@ the hardware; none of its code is in this one.
 | macOS, Windows, Linux / Steam Deck | macOS (Apple silicon) and the Steam Deck: the downloads working, a steady 60 pictures a second on the Deck; Windows tested under Wine; Intel Macs not yet tried (the Mac build is universal) |
 | Online play | Experimental: rollback netplay with room codes, no setup (see [Online play](#online-play-experimental)) |
 | Virtua Fighter 3 Team Battle (`vf3tb`) | Working, online too (see [Team Battle](#team-battle)) |
+| Practice mode (menu > Practice): a dummy to train on, recordings, input display, damage, hitboxes | Working (new), offline only: see [Practice](#practice) |
 
 Please report anything that looks or plays differently from the arcade in
 [Issues](https://github.com/mr-finster/vf3-recomp/issues), with the `log.txt` from the game's data folder.
@@ -70,6 +71,31 @@ Known issues: Shun's stage water is the game's own low-resolution
 
 Known differences from the reference's pictures: textures far away are softer (the Real3D's own mipmap level choice,
 as Supermodel's New3D documents it, where the reference build used OpenGL's).
+
+## Practice
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/practice.jpg" alt="Practice in Virtua Fighter 3 Recomp: the input display on the left, and a hit's damage with the rule behind it" width="800">
+</p>
+
+**Practice**, on the menu's main page, is a fight against a dummy in Revision D or Team Battle, with no clock or
+rounds, its energy filled again as soon as a combo is over. The dummy can stand, crouch, guard (low, or high and
+low), guard then counter with a move you choose, or play back what you record on it (**Record dummy**, up to 10
+seconds, 3 recordings kept, one of them or a random one each time round).
+
+Its tools: the **input display** (yours and the dummy's, with how many frames each was held), each hit's **damage**
+with the rule behind it from the game's own damage routine (Counter, Body +25%, Dodge +25%, Crouching +12.5% and
+the rest), a combo's hits and total, **Counter hit**, **Hitboxes** (the game's own collision spheres over the
+fight), the dummy's fighter and the stage. Start in a Practice fight puts both fighters back where the fight began.
+Practice is offline only.
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/hitboxes.jpg" alt="Practice with Hitboxes on: the game's collision spheres drawn over both fighters" width="800">
+</p>
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/practice-menu.jpg" alt="Practice's menu: the dummy, recordings, Counter hit, Hitboxes, the dummy's fighter, the stage and the displays" width="800">
+</p>
 
 ## Play
 
