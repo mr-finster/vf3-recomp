@@ -5121,6 +5121,7 @@ int main(int argc, char **argv)
 		uint64_t out_at = 0;          // (the frame the round ended, a ring out; 0 none)
 		bool was_recording = false;
 		bool recording = false;       // (Record dummy: player 1's controls on the dummy, into dummy.recs[rec_into])
+		bool rec_wait = false;        // (Record dummy from the menu: nothing recorded, the dummy still, until the controls are let go once: the button that chose the row isn't the recording's first move)
 		int rec_into = 0;
 		bool start_was = false;       // (Start in the fight: Reset position)
 		bool reset = false;           // (Reset position asked: done as the frame's upkeep ends)
@@ -5224,7 +5225,7 @@ int main(int argc, char **argv)
 				if (prac.recording) { prac.recording = false; menu.close(); return; }   // (stopped: practice_frame puts it on Playback)
 				prac.dummy.slot = cfg.practice_slot;
 				prac.rec_into = prac.dummy.record_slot();
-				prac.dummy.recs[prac.rec_into].clear(); prac.dummy.made[prac.rec_into] = 0; prac.recording = true;
+				prac.dummy.recs[prac.rec_into].clear(); prac.dummy.made[prac.rec_into] = 0; prac.recording = true; prac.rec_wait = true;
 				menu.close();
 				menu.toast(tr::fill(tr::PR_RECORDING, { { "n", std::to_string(prac.rec_into + 1) } }), 3);
 			} });
@@ -5741,8 +5742,9 @@ int main(int argc, char **argv)
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)
 				auto &rec = prac.dummy.recs[prac.rec_into];
-				rec.push_back(prac.face_right ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
-				set_bits(1, mine); set_bits(0, 0);
+				if (prac.rec_wait && !mine) prac.rec_wait = false;
+				if (!prac.rec_wait) rec.push_back(prac.face_right ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
+				set_bits(1, prac.rec_wait ? 0 : mine); set_bits(0, 0);
 				if (rec.size() >= RECORD_MAX) prac.recording = false;
 			} else {
 				prac.dummy.counter = cfg.practice_counter;
