@@ -183,6 +183,7 @@ struct Damage {
 	int last = -1;              // (the energy last frame; -1 not known yet)
 	int hit = 0, hits = 0, total = 0, all = 0, best = 0;
 	uint64_t at = 0;            // (the frame of the last hit)
+	std::string tag;            // (the last hit's rules, Rule::tags: "" none or not known)
 	bool any = false;
 	bool over = true;           // (the combo over: the fighter free, down or rising at some frame since the last hit)
 	// a frame's energy: a fall is a hit. phase: the fighter's (View::phase; -1 not known)
@@ -216,7 +217,76 @@ struct Damage {
 		auto row = [&](int n, const std::string &label) { out += "<div class=\"dr\"><span class=\"dv\">" + std::to_string(n) + "</span><span class=\"dl\">" + label + "</span></div>"; };
 		row(total, l_damage);
 		if (hits > 1) row(hits, l_combo);
+		// (the last hit's rules, smaller and dimmer under the rows; in a combo that hit's own damage before them)
+		if (!tag.empty()) out += "<div class=\"dt\">" + (hits > 1 ? "<span class=\"dh\">" + std::to_string(hit) + "</span>" : std::string()) + tag + "</div>";
 		return out;
+	}
+};
+
+// The rules the game's damage routine applied to a hit (Revision D 0x13DA4-0x140C0, Team Battle 0x16028-0x162F8: the
+// same sums), from what the routine itself read and wrote: the striker's result flags it set (which counter, which
+// of its six situations: the game's own names in its debug print, "air", "down", "tender", "yoke", "syagami",
+// "point"), and its other inputs (the move's damage, the count of the combo's hits, the struck fighter in the air,
+// the countered move's damage, the striker's last hit's move, its halving timer). The routine:
+//   the bonus  a counter (flag 0x4): half the struck fighter's own move's damage; a small one (0x100): an eighth
+//   one of    air (0x80000) and down (0x100000): the damage less a quarter; tender (0x20: only the head, chest or
+//             waist touched) and yoke (0x20000): plus a quarter; syagami (0x40000: a mid on a croucher): plus an
+//             eighth; point (0x40: a counter on the striking hand or foot; Revision D only): half, the bonus too
+//   a combo   the struck fighter in the air (its state's 0x08000000): the 4th hit less an eighth, the 5th on less a
+//             quarter; from the 2nd, the same move as the striker's last hit: less a quarter again
+//   the sum   the damage and the bonus, at most 1.5 times the move's; halved from the 2nd hit while the timer runs
+// All in whole numbers, each division rounded down. `damage` is that sum: the host shows the tags only when it is the
+// damage the game stored (a check of this mirror on every hit)
+struct Rule {
+	// (the flags the routine sets, the same in both programs)
+	static constexpr uint32_t COUNTER = 0x4, SMALL_COUNTER = 0x100, TENDER = 0x20, POINT = 0x40, YOKE = 0x20000, SYAGAMI = 0x40000, AIR = 0x80000, DOWN_ATTACK = 0x100000;
+	struct In {
+		int base = 0;            // the striker's move's damage
+		uint32_t flags = 0;      // the striker's result flags, after the hit
+		int count = 0;           // the combo's hits, this one counted
+		bool in_air = false;     // the struck fighter's state's 0x08000000 as the hit landed
+		int countered = 0;       // the struck fighter's own move's damage as the hit landed
+		bool same_move = false;  // the striker's move is its last hit's
+		bool halving = false;    // the striker's halving timer running
+	};
+	int damage = 0;
+	std::string tags;   // (English for now: once the wording's settled, tr.h's texts in the 13 languages, filled here as PR_DMG's are)
+	static Rule of(const In &in)
+	{
+		Rule r;
+		auto add = [&](const std::string &t) { r.tags += (r.tags.empty() ? "" : " \xc2\xb7 ") + t; };   // (a middle dot between two)
+		const int b = in.base;
+		int d = b, bonus = 0;
+		const char *counter = nullptr;
+		if (in.flags & COUNTER) { bonus = in.countered >> 1; counter = "Counter"; }
+		else if (in.flags & SMALL_COUNTER) { bonus = in.countered >> 3; counter = "Small counter"; }
+		const char *sit = nullptr;
+		if (in.flags & AIR) { d = b - (b >> 2); sit = "Air -25%"; }
+		else if (in.flags & DOWN_ATTACK) { d = b - (b >> 2); sit = "Down -25%"; }
+		else if (in.flags & TENDER) { d = b + (b >> 2); sit = "Tender +25%"; }
+		else if (in.flags & YOKE) { d = b + (b >> 2); sit = "Yoke +25%"; }
+		else if (in.flags & SYAGAMI) { d = b + (b >> 3); sit = "Crouching +12.5%"; }
+		else if (in.flags & POINT) { d = b >> 1; bonus >>= 1; sit = "Point -50%"; }
+		const char *combo = nullptr;
+		bool repeat = false;
+		if (in.in_air) {
+			if (in.count > 4) { d -= d >> 2; combo = "Combo -25%"; }
+			else if (in.count > 3) { d -= d >> 3; combo = "Combo -12.5%"; }
+			if (in.count > 1 && in.same_move) { d -= d >> 2; repeat = true; }
+		}
+		int sum = d + bonus;
+		const int most = b + (b >> 1);
+		const bool capped = sum > most;
+		if (capped) sum = most;
+		const bool half = in.halving && in.count > 1;
+		if (counter) add(std::string(counter) + " +" + std::to_string(sum - d));   // (the points it added, after the cap)
+		if (sit) add(sit);
+		if (combo) add(combo);
+		if (repeat) add("Repeat -25%");
+		if (capped) add("Max 1.5x");
+		if (half) { sum >>= 1; add("Half -50%"); }
+		r.damage = sum;
+		return r;
 	}
 };
 
@@ -329,6 +399,37 @@ struct Ram {
 	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + a.phase) : -1; }
 	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + a.impact) : 0; }
 	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r + a.facing) & 0x40); }
+	// What the damage routine reads of a hit on fighter p, sampled by the host: `before` as the frame of the hit began
+	// (what the routine then read: the struck fighter's state and move, the striker's last hit's move and timer), the
+	// rest after it (what the routine wrote: the flags, the count, the damage)
+	struct HitBefore { bool ok = false, in_air = false, halving = false; int countered = 0, last_move = 0; };
+	HitBefore hit_before(int p) const
+	{
+		HitBefore h;
+		const uint32_t v = record(p), k = record(p ^ 1);
+		if (!v || !k) return h;
+		h.ok = true;
+		h.in_air = u8(v + a.state) & 0x08;
+		h.countered = u8(v + a.move_damage);
+		h.last_move = uint16_t(s16(k + a.last_move));
+		h.halving = uint16_t(s16(k + a.half_timer)) != 0;
+		return h;
+	}
+	// the hit on fighter p this frame gave: the routine's inputs for Rule, and the damage it stored (false: no records)
+	bool hit_rule(int p, const HitBefore &before, Rule::In &in, int &stored) const
+	{
+		const uint32_t v = record(p), k = record(p ^ 1);
+		if (!v || !k || !before.ok) return false;
+		in.base = u8(k + a.move_damage);
+		in.flags = u32(k + a.hit_flags);
+		in.count = u8(v + a.hit_count);
+		in.in_air = before.in_air;
+		in.countered = before.countered;
+		in.same_move = uint16_t(s16(k + a.last_move)) == before.last_move;   // (the routine leaves the hit's move there: the same as before, a repeat)
+		in.halving = before.halving;
+		stored = uint16_t(s16(v + a.hit_damage));
+		return true;
+	}
 	bool striking(int p) const { const uint32_t r = record(p); return r && (u8(r + a.move_flags + 1) & 0x80); }   // (its move's flags: a strike)
 	// player p's place at the character select (row 0-1, column 0-6), false when not at it
 	bool select_cursor(int p, int &row, int &col) const

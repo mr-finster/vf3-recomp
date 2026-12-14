@@ -33,6 +33,9 @@
 		#prac .dr { height: 22dp; line-height: 22dp; margin-bottom: 1dp; padding: 0 5dp; background-color: #00000066; white-space: nowrap; }
 		#prac .dv { display: inline-block; min-width: 30dp; color: #ffd23f; }
 		#prac .dl { }
+		/* the last hit's rules: smaller and dimmer than the number (in a combo that hit's own damage first) */
+		#prac .dt { height: 17dp; line-height: 17dp; padding: 0 5dp; background-color: #00000066; font-size: 12dp; font-weight: 600; color: #ffffffa6; white-space: nowrap; }
+		#prac .dh { display: inline-block; min-width: 30dp; color: #ffd23fb3; }
 		/* the stage screen's reminder of the hidden picks (Cheats > Dural's stage): small, in the top left corner of the
 		   stage's big picture (under the screen's header, over neither the stage cards nor the arcade's own text) */
 		#shint { position: absolute; left: 1.8%; top: 19.2%; font-size: 13dp; font-weight: 600; color: #ffffffdd; }

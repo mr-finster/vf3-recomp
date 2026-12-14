@@ -5105,6 +5105,7 @@ int main(int argc, char **argv)
 		enum { OFF, STARTING, SELECT, FIGHT } phase = OFF;
 		practice::DummyInput dummy;
 		practice::Damage dmg[2];      // (dmg[p]: the hits on fighter p)
+		practice::Ram::HitBefore before[2];   // (before[p]: what the damage routine reads of a hit on fighter p, as the frame began)
 		practice::InputLog log[2];
 		practice::CounterHit counter_hit;
 		uint64_t frame = 0, phase_at = 0;
@@ -5671,8 +5672,24 @@ int main(int argc, char **argv)
 				const int was = prac.dmg[p].hits;
 				const uint64_t at = prac.dmg[p].at;
 				prac.dmg[p].frame(e, prac.frame, ram.phase(p));
-				if (prac.dmg[p].at != at || prac.dmg[p].hits != was)
-					fprintf(stderr, "practice: a hit on player %d: %d (%d of %d left; %s; frame %llu, its phase %d)\n", p + 1, prac.dmg[p].hit, e, prac.full[p], prac.dmg[p].text().c_str(), (unsigned long long)prac.frame, ram.phase(p));
+				if (prac.dmg[p].at != at || prac.dmg[p].hits != was) {
+					// the hit's rules (practice.h's Rule), shown only when they give the damage the game stored and the
+					// energy lost: a throw or a fall's damage isn't the routine's, no tag
+					practice::Rule::In in;
+					int stored = -1;
+					prac.dmg[p].tag.clear();
+					const char *rule = "not the hit routine's";
+					if (ram.hit_rule(p, prac.before[p], in, stored) && stored == prac.dmg[p].hit) {
+						const practice::Rule r = practice::Rule::of(in);
+						if (r.damage == stored) { prac.dmg[p].tag = r.tags; rule = "ok"; }
+						else rule = "MISMATCH";
+						if (r.damage != stored || getenv("VF3_TEST_PRACTICE_LOG"))
+							fprintf(stderr, "practice: rule %s: stored %d, mirrored %d [%s] (base %d flags %08x count %d air %d countered %d same %d halving %d)\n", rule, stored, r.damage, r.tags.c_str(),
+							        in.base, in.flags, in.count, int(in.in_air), in.countered, int(in.same_move), int(in.halving));
+					}
+					fprintf(stderr, "practice: a hit on player %d: %d (%d of %d left; %s; frame %llu, its phase %d; rule %s%s%s)\n", p + 1, prac.dmg[p].hit, e, prac.full[p], prac.dmg[p].text().c_str(), (unsigned long long)prac.frame, ram.phase(p),
+					        rule, prac.dmg[p].tag.empty() ? "" : ": ", prac.dmg[p].tag.c_str());
+				}
 			}
 			if (static int was_ph = -1; getenv("VF3_TEST_PRACTICE_LOG") && ram.phase(1) != was_ph) { was_ph = ram.phase(1); fprintf(stderr, "practice: frame %llu the dummy's phase %d\n", (unsigned long long)prac.frame, was_ph); }
 			if (static int was_f = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.facing_right(0) << 1 | ram.facing_right(1)) != was_f) {   // (tests: each change of sides)
@@ -5695,6 +5712,7 @@ int main(int argc, char **argv)
 				if (e == prac.full[p]) ram.settle_bar(p, e);
 			}
 			prac.counter_hit.frame(ram, cfg.practice_counter_hit);
+			for (int p = 0; p < 2; p++) prac.before[p] = ram.hit_before(p);   // (as the next frame begins, Counter hit's poke in: what the damage routine reads)
 			// the dummy: player 2's own controls left out
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)

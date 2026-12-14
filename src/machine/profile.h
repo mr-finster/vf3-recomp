@@ -56,6 +56,10 @@ struct PracticeRam
 	// (halfword), the state word, the phase byte, the move's flags (a word), the move's damage (a byte), the energy
 	// bar's (a halfword: the HUD's, eased toward the energy)
 	uint32_t facing, impact, energy, state, phase, move_flags, move_damage, bar;
+	// the hit's damage routine's (practice.h's Rule): the struck fighter's count of the combo's hits (a byte) and the
+	// damage it stored (a halfword); the striker's result flags (a word), its move (a halfword), the move of its last
+	// hit (a halfword) and the timer that halves a combo's later hits (a halfword)
+	uint32_t hit_count, hit_damage, hit_flags, move, last_move, half_timer;
 	uint8_t stage_id[13];  // the stage screen's 13 stages in its order, as the stage's numbers
 };
 

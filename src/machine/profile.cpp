@@ -101,13 +101,16 @@ const RomFile TB_ROMS[] = {
 const PracticeRam REV_D_PRACTICE = {
 	0x102010, 0x102108, 0x106014, 0x10607C, 0x108044, 0x10009F,
 	0x00, 0x44, 0x56, 0x58, 0x72, 0x1684, 0x16A2, 0x1C88,
+	0x1C9D, 0x1ECC, 0x10C4, 0x4C, 0x1858, 0x1D26,   // (the damage routine, 0x13D20-0x140C0)
 	{ 14, 9, 12, 4, 1, 5, 2, 7, 11, 8, 6, 15, 13 },   // (the stage screen's table, 0x70418)
 };
 // Team Battle's: Revision D's, each checked in a Team Battle practice (the select's screens and cursor, the joins, the
 // stage set, the clock held, the energies, a guard's impact and the phase (Counter), the facing (Playback), a counter
 // hit's damage 20 with it off, 27 on (the same hit); its counter hit code 0x16158-0x16258 Revision D's 0x13EC0-0x13FC0
 // with the same record offsets); its stage screen's table 0x76CF0 is Revision D's 13 bytes (dural_stage.h)
-const PracticeRam TB_PRACTICE = REV_D_PRACTICE;
+// The damage routine's (0x15FB8-0x162F8, Revision D's 0x13D20-0x140C0): the same but where it stores the damage
+// (+0x1EB0) and its halving timer (+0x1D0A)
+const PracticeRam TB_PRACTICE = [] { PracticeRam p = REV_D_PRACTICE; p.hit_damage = 0x1EB0; p.half_timer = 0x1D0A; return p; }();
 
 const Profile VF3_REV_D = {
 	"vf3", "Virtua Fighter 3 (Revision D)", "Virtua Fighter 3", nullptr, true, REV_D_ROMS, sizeof REV_D_ROMS / sizeof REV_D_ROMS[0],
