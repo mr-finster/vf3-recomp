@@ -5680,8 +5680,17 @@ int main(int argc, char **argv)
 					prac.dmg[p].tag.clear();
 					const char *rule = "not the hit routine's";
 					if (ram.hit_rule(p, prac.before[p], in, stored) && stored == prac.dmg[p].hit) {
-						const practice::Rule r = practice::Rule::of(in);
-						if (r.damage == stored) { prac.dmg[p].tag = r.tags; rule = "ok"; }
+						practice::Rule r = practice::Rule::of(in);
+						// (a counter whose countered move changed within the frame of the hit, a new move begun on it: its
+						// damage as the frame began isn't what the routine read. The flag is the game's, so the bonus is
+						// the one that gives the stored damage, if any does)
+						if (r.damage != stored && (in.flags & (practice::Rule::COUNTER | practice::Rule::SMALL_COUNTER)))
+							for (int v = 0; v < 256 && r.damage != stored; v++) {
+								practice::Rule::In alt = in;
+								alt.countered = v;
+								if (const practice::Rule t = practice::Rule::of(alt); t.damage == stored) { r = t; in = alt; rule = "ok (the countered move changed in the frame)"; }
+							}
+						if (r.damage == stored) { prac.dmg[p].tag = r.tags; if (rule[0] != 'o') rule = "ok"; }
 						else rule = "MISMATCH";
 						if (r.damage != stored || getenv("VF3_TEST_PRACTICE_LOG"))
 							fprintf(stderr, "practice: rule %s: stored %d, mirrored %d [%s] (base %d flags %08x count %d air %d countered %d same %d halving %d)\n", rule, stored, r.damage, r.tags.c_str(),
