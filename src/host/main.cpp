@@ -5637,7 +5637,7 @@ int main(int argc, char **argv)
 		if (prac.was_recording && !prac.recording) {   // (a recording over, stopped or 10 s: played back)
 			prac.dummy.kind = cfg.practice_dummy = PLAYBACK; prac.dummy.restart();
 			if (!prac.dummy.recs[prac.rec_into].empty()) prac.dummy.made[prac.rec_into] = ++prac.dummy.n_made;
-			fprintf(stderr, "practice: recorded %zu frames into recording %d, played back\n", prac.dummy.recs[prac.rec_into].size(), prac.rec_into + 1);
+			fprintf(stderr, "practice: recorded %zu frames into recording %d, played back (frame %llu)\n", prac.dummy.recs[prac.rec_into].size(), prac.rec_into + 1, (unsigned long long)prac.frame);
 		}
 		prac.was_recording = prac.recording;
 		static const std::vector<long> test_record = [] {   // (tests: Record dummy that many frames into the fight, for 3 s; "f,f,...": again at each)
@@ -5647,7 +5647,7 @@ int main(int argc, char **argv)
 		}();
 		prac.dummy.slot = cfg.practice_slot;
 		if (std::find(test_record.begin(), test_record.end(), long(prac.frame - prac.phase_at)) != test_record.end()) {
-			prac.rec_into = prac.dummy.record_slot(); prac.dummy.recs[prac.rec_into].clear(); prac.recording = true;
+			prac.rec_into = prac.dummy.record_slot(); prac.dummy.recs[prac.rec_into].clear(); prac.recording = true; prac.rec_wait = getenv("VF3_TEST_RECORD_WAIT") != nullptr;   // (tests: as the menu's row)
 			fprintf(stderr, "practice: recording into %d\n", prac.rec_into + 1);
 		}
 		if (!test_record.empty() && prac.recording && prac.dummy.recs[prac.rec_into].size() >= 172) prac.recording = false;
@@ -5742,7 +5742,7 @@ int main(int argc, char **argv)
 			const uint8_t mine = bits_of(0);
 			if (prac.recording) {   // (Record dummy: player 1's controls the dummy's, player 1 held still; 10 s at most)
 				auto &rec = prac.dummy.recs[prac.rec_into];
-				if (prac.rec_wait && !mine) prac.rec_wait = false;
+				if (prac.rec_wait && !mine) { prac.rec_wait = false; fprintf(stderr, "practice: recording from here (the controls let go, frame %llu)\n", (unsigned long long)prac.frame); }
 				if (!prac.rec_wait) rec.push_back(prac.face_right ? practice::mirror(mine) : mine);   // (kept as if facing left: played back the way it then faces)
 				set_bits(1, prac.rec_wait ? 0 : mine); set_bits(0, 0);
 				if (rec.size() >= RECORD_MAX) prac.recording = false;
