@@ -5234,9 +5234,6 @@ int main(int argc, char **argv)
 		p.items.push_back({ tr::PR_COUNTER_HIT, tr::PR_COUNTER_HIT_HELP,
 			[&] { return on_off(cfg.practice_counter_hit); },
 			[&](int) { cfg.practice_counter_hit = !cfg.practice_counter_hit; cfg_dirty = true; } });
-		p.items.push_back({ tr::PR_HITBOXES, tr::PR_HITBOXES_HELP,
-			[&] { return on_off(cfg.practice_hitboxes); },
-			[&](int) { cfg.practice_hitboxes = !cfg.practice_hitboxes; cfg_dirty = true; } });
 		p.items.push_back({ tr::PR_FIGHTER, tr::PR_FIGHTER_HELP,
 			[&] { return std::string(practice::FIGHTER_NAME[cfg.practice_fighter]); },
 			[&](int d) { cfg.practice_fighter = wrap(cfg.practice_fighter + d, practice::N_FIGHTERS); cfg_dirty = true; if (prac.phase != practice_state::OFF) prac.redo = true; } });
@@ -5249,6 +5246,9 @@ int main(int argc, char **argv)
 		p.items.push_back({ tr::PR_DAMAGE, tr::PR_DAMAGE_HELP,
 			[&] { return on_off(cfg.practice_damage); },
 			[&](int) { cfg.practice_damage = !cfg.practice_damage; cfg_dirty = true; } });
+		p.items.push_back({ tr::PR_HITBOXES, tr::PR_HITBOXES_HELP,
+			[&] { return on_off(cfg.practice_hitboxes); },
+			[&](int) { cfg.practice_hitboxes = !cfg.practice_hitboxes; cfg_dirty = true; } });
 		if (prac.phase != practice_state::OFF)
 			p.items.push_back({ tr::PR_STOP, tr::PR_STOP_HELP, {}, {}, [&] { practice_stop(); } });
 		p.items.push_back(back_item());

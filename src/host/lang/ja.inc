@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "両者を対戦開始時の中央の位置に戻す。対戦�
 T(PR_COUNTER_HIT, "カウンターヒット")
 T(PR_COUNTER_HIT_HELP, "コンボの初段が最大のカウンターヒットになり、ダメージ1.5倍。")
 T(PR_HITBOXES, "当たり判定")
-T(PR_HITBOXES_HELP, "ゲーム自身の当たり判定の球を表示：赤は当たる間の攻撃、青は自分の体、緑はダミーの体。")
+T(PR_HITBOXES_HELP, "キャラクターの当たり判定の球を表示：1Pは緑、2Pは青、攻撃は当たる間だけ赤。")
 T(PR_FIGHTER, "ダミーのキャラクター")
 T(PR_FIGHTER_HELP, "セレクトでダミーに選ばれる。自分のキャラは自分で選ぶ。")
 T(PR_STAGE, "ステージ")

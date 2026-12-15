@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Ambos luchadores vuelven al inicio del combate, en el centro. 
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "El primer golpe de un combo es de contra a plena fuerza, 1,5 veces su daño.")
 T(PR_HITBOXES, "Hitboxes")
-T(PR_HITBOXES_HELP, "Las esferas de colisión del propio juego sobre el combate: en rojo el ataque mientras puede golpear, en azul tu cuerpo, en verde el del muñeco.")
+T(PR_HITBOXES_HELP, "Las esferas de colisión de los luchadores sobre el combate: jugador 1 en verde, jugador 2 en azul, un ataque en rojo mientras puede golpear.")
 T(PR_FIGHTER, "Luchador del muñeco")
 T(PR_FIGHTER_HELP, "Se elige para el muñeco en la selección. Tú eliges el tuyo.")
 T(PR_STAGE, "Escenario")

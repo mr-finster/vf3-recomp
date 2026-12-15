@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "두 캐릭터를 대전 시작 위치, 가운데로 되돌림.
 T(PR_COUNTER_HIT, "카운터 히트")
 T(PR_COUNTER_HIT_HELP, "콤보의 첫 타격이 최대 카운터 히트가 되어 대미지 1.5배.")
 T(PR_HITBOXES, "히트박스")
-T(PR_HITBOXES_HELP, "게임 자체의 충돌 구체를 표시: 빨강은 맞힐 수 있는 동안의 공격, 파랑은 내 몸, 초록은 더미의 몸.")
+T(PR_HITBOXES_HELP, "캐릭터의 충돌 구를 표시: 1P 초록, 2P 파랑, 공격은 맞을 수 있는 동안 빨강.")
 T(PR_FIGHTER, "더미 캐릭터")
 T(PR_FIGHTER_HELP, "선택 화면에서 더미에게 골라짐. 내 캐릭터는 직접 고름.")
 T(PR_STAGE, "스테이지")

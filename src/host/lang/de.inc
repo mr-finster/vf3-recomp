@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Beide Kämpfer zurück an den Start des Kampfes, in der Mitte.
 T(PR_COUNTER_HIT, "Counter-Treffer")
 T(PR_COUNTER_HIT_HELP, "Der erste Treffer einer Kombo kontert mit voller Stärke, 1,5-facher Schaden.")
 T(PR_HITBOXES, "Hitboxen")
-T(PR_HITBOXES_HELP, "Die Kollisionskugeln des Spiels über dem Kampf: rot der Angriff, solange er treffen kann, blau dein Körper, grün der des Dummys.")
+T(PR_HITBOXES_HELP, "Die Kollisionskugeln der Kämpfer über dem Kampf: Spieler 1 grün, Spieler 2 blau, ein Angriff rot, solange er treffen kann.")
 T(PR_FIGHTER, "Kämpfer des Dummys")
 T(PR_FIGHTER_HELP, "Wird bei der Auswahl für den Dummy gewählt. Deinen wählst du selbst.")
 T(PR_STAGE, "Stage")

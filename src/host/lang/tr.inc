@@ -884,7 +884,7 @@ T(PR_RESET_HELP, "İki dövüşçü de dövüşün başladığı yere, ortaya d�
 T(PR_COUNTER_HIT, "Kontra vuruş")
 T(PR_COUNTER_HIT_HELP, "Kombonun ilk vuruşu tam güçle kontra olur, hasarın 1,5 katı.")
 T(PR_HITBOXES, "Vuruş kutuları")
-T(PR_HITBOXES_HELP, "Oyunun kendi çarpışma küreleri dövüşün üstünde: kırmızı vurabildiği sürece saldırı, mavi senin vücudun, yeşil mankeninki.")
+T(PR_HITBOXES_HELP, "Dövüşçülerin çarpışma küreleri dövüşün üstünde: 1. oyuncu yeşil, 2. oyuncu mavi, bir saldırı vurabildiği sürece kırmızı.")
 T(PR_FIGHTER, "Mankenin dövüşçüsü")
 T(PR_FIGHTER_HELP, "Seçimde manken için seçilir. Kendininkini sen seçersin.")
 T(PR_STAGE, "Sahne")

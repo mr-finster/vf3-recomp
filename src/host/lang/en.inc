@@ -889,7 +889,7 @@ T(PR_RESET_HELP, "Both fighters back where the fight began, in the middle. In th
 T(PR_COUNTER_HIT, "Counter hit")
 T(PR_COUNTER_HIT_HELP, "A combo's first hit counters at full strength, 1.5 times its damage.")
 T(PR_HITBOXES, "Hitboxes")
-T(PR_HITBOXES_HELP, "The game's own collision spheres over the fight: red the attack while it can hit, blue your body, green the dummy's.")
+T(PR_HITBOXES_HELP, "The fighters' collision spheres over the fight: player 1 green, player 2 blue, an attack red while it can hit.")
 T(PR_FIGHTER, "Dummy's fighter")
 T(PR_FIGHTER_HELP, "Picked for the dummy at the select. You pick your own.")
 T(PR_STAGE, "Stage")

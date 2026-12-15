@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Obaj zawodnicy wracają tam, gdzie zaczęła się walka, na ś
 T(PR_COUNTER_HIT, "Trafienie z kontry")
 T(PR_COUNTER_HIT_HELP, "Pierwsze trafienie kombosa to pełna kontra, 1,5 raza obrażeń.")
 T(PR_HITBOXES, "Hitboxy")
-T(PR_HITBOXES_HELP, "Własne sfery kolizji gry nad walką: czerwone to atak, póki może trafić, niebieskie twoje ciało, zielone ciało manekina.")
+T(PR_HITBOXES_HELP, "Sfery kolizji postaci nad walką: gracz 1 na zielono, gracz 2 na niebiesko, atak na czerwono, dopóki może trafić.")
 T(PR_FIGHTER, "Postać manekina")
 T(PR_FIGHTER_HELP, "Wybierana dla manekina przy wyborze. Swoją wybierasz sam.")
 T(PR_STAGE, "Arena")

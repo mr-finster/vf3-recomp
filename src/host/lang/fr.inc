@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Les deux combattants reviennent au début du combat, au centre
 T(PR_COUNTER_HIT, "Contre-coup")
 T(PR_COUNTER_HIT_HELP, "Le premier coup d'un combo contre à pleine puissance, 1,5 fois ses dégâts.")
 T(PR_HITBOXES, "Hitbox")
-T(PR_HITBOXES_HELP, "Les sphères de collision du jeu sur le combat : en rouge l'attaque tant qu'elle peut toucher, en bleu votre corps, en vert celui du mannequin.")
+T(PR_HITBOXES_HELP, "Les sphères de collision des combattants sur le combat : joueur 1 en vert, joueur 2 en bleu, une attaque en rouge tant qu'elle peut toucher.")
 T(PR_FIGHTER, "Combattant du mannequin")
 T(PR_FIGHTER_HELP, "Choisi pour le mannequin à la sélection. Vous choisissez le vôtre.")
 T(PR_STAGE, "Arène")

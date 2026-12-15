@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Entrambi i lottatori tornano all'inizio dell'incontro, al cent
 T(PR_COUNTER_HIT, "Colpo in contro")
 T(PR_COUNTER_HIT_HELP, "Il primo colpo di una combo è in contro a piena forza, 1,5 volte il suo danno.")
 T(PR_HITBOXES, "Hitbox")
-T(PR_HITBOXES_HELP, "Le sfere di collisione del gioco sul combattimento: rosso l'attacco finché può colpire, blu il tuo corpo, verde quello del manichino.")
+T(PR_HITBOXES_HELP, "Le sfere di collisione dei lottatori sul combattimento: giocatore 1 verde, giocatore 2 blu, un attacco rosso finché può colpire.")
 T(PR_FIGHTER, "Lottatore del manichino")
 T(PR_FIGHTER_HELP, "Scelto per il manichino alla selezione. Il tuo lo scegli tu.")
 T(PR_STAGE, "Arena")

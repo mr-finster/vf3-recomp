@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "Os dois lutadores voltam ao início da luta, no centro. Na lut
 T(PR_COUNTER_HIT, "Golpe de contra")
 T(PR_COUNTER_HIT_HELP, "O primeiro golpe de um combo é de contra com força total, 1,5 vez o dano.")
 T(PR_HITBOXES, "Hitboxes")
-T(PR_HITBOXES_HELP, "As esferas de colisão do próprio jogo sobre a luta: em vermelho o ataque enquanto pode acertar, em azul o seu corpo, em verde o do boneco.")
+T(PR_HITBOXES_HELP, "As esferas de colisão dos lutadores sobre a luta: jogador 1 em verde, jogador 2 em azul, um ataque em vermelho enquanto pode acertar.")
 T(PR_FIGHTER, "Lutador do boneco")
 T(PR_FIGHTER_HELP, "Escolhido para o boneco na seleção. Você escolhe o seu.")
 T(PR_STAGE, "Cenário")

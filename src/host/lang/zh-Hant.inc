@@ -883,7 +883,7 @@ T(PR_RESET_HELP, "雙方回到對戰開始時的位置，場地中央。對戰�
 T(PR_COUNTER_HIT, "反擊命中")
 T(PR_COUNTER_HIT_HELP, "連段的第一擊算最大反擊命中，傷害1.5倍。")
 T(PR_HITBOXES, "判定框")
-T(PR_HITBOXES_HELP, "在對戰上顯示遊戲自身的碰撞球：紅色為可命中時的攻擊，藍色為你的身體，綠色為木樁的身體。")
+T(PR_HITBOXES_HELP, "在對戰畫面上顯示角色的碰撞球：1P綠色，2P藍色，攻擊在可命中期間為紅色。")
 T(PR_FIGHTER, "木樁的角色")
 T(PR_FIGHTER_HELP, "在選人時為木樁選擇。你的角色由你自己選。")
 T(PR_STAGE, "場地")
