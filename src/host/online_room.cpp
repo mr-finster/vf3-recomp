@@ -1138,7 +1138,12 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 	const auto why = session->end_reason();
 	const bool was_playing = ph == Phase::playing;
 	// (the other's game quit for the winner's re-pick (room2_repick): this one too, the same seat started again)
-	if (was_playing && why == vfnet::Session::End::opponent_quit && session->opponent_quit_reason() == QUIT_REPICK) {
+	// (or the link lost while a re-pick was being told, by either side: the quit's datagrams lost with it. The restart all
+	// the same, never a disconnect and a void rematch)
+	const bool repick_lost = (r2_repick_want || r2_repick_seen) && m.has_rules && m.rule_change && !m.next_ready() &&
+	                         (why == vfnet::Session::End::disconnected || why == vfnet::Session::End::timeout);
+	if (was_playing && repick_lost) log("Rooms 2: the link lost while the winner's re-pick was being told: taken as the restart");
+	if (was_playing && ((why == vfnet::Session::End::opponent_quit && session->opponent_quit_reason() == QUIT_REPICK) || repick_lost)) {
 		log("Rooms 2: the other's game started the same two again for the winner's re-pick (match " + std::to_string(m.n) + "): a fresh session");
 		stop_activity(true);
 		m.played_token.clear();
@@ -1334,8 +1339,27 @@ bool Online::room2_repick_due()
 	const RoomMember &m = *r2;
 	if (!m.in_seat || ph != Phase::playing || !session || session->state() != vfnet::Session::State::running) return false;
 	if (!m.has_rules || !m.rule_change || !r2_peer_repick) return false;
+	if (m.next_ready() || m.phase != "PLAYING" || m.reported_n < 0 || m.n != m.reported_n + 1) {
+		r2_repick_want = false;   // (the line moving on, or no play-on after all: nothing to tell)
+		return false;
+	}
+	if (r2_repick_seen) return true;   // (the other's game began it: told by its inputs)
+	if (r2_repick_want)   // (this one did: the other's inputs 20 frames on are in, so it has this side's without the bit; or 3 s)
+		return session->inputs(local_player() ^ 1).size() > r2_repick_frame + 20 || now - r2_repick_at > 3000;
+	if (!room2_rematch_seen()) return false;
+	r2_repick_want = true;
+	r2_repick_at = now;
+	r2_repick_frame = session->inputs(local_player()).size();
+	log("Rooms 2: the loser's Start for a rematch, Winner may change character On: the other's game told through this one's inputs (frame " + std::to_string(r2_repick_frame) + ")");
+	return false;
+}
+
+// (the rematch on its way, as this game's own frames have it: room2_repick_due's)
+bool Online::room2_rematch_seen()
+{
+	const RoomMember &m = *r2;
+	(void)m;
 	if (decided_in != 1 && decided_in != 2) return false;   // (a won match: no draw)
-	if (m.next_ready() || m.phase != "PLAYING" || m.reported_n < 0 || m.n != m.reported_n + 1) return false;
 	return rematch_coming() && score.players_now() != 3;
 }
 

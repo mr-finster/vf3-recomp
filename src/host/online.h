@@ -549,11 +549,21 @@ private:
 	static constexpr uint8_t QUIT_REPICK = 3;
 	bool r2_peer_repick = false;   // (the other's inputs have had REPICK_BIT: its game knows the re-pick)
 	size_t r2_repick_scan = 0;     // (the other's inputs looked through so far)
+	// (the restart told through the match's own inputs too, not by the session's quit alone: 3 datagrams at once, and
+	// lost on a bad link the other side played on to "connection lost", the rematch void (VF4's, 15 Dec). The side that
+	// began it stops sending REPICK_BIT (r2_repick_want) and runs on till an input of the other's 20 frames later is
+	// in, or 3 s; the other, the bit gone from 3 inputs running after it was there (r2_repick_seen), starts again as
+	// well; and a link lost while either holds is the restart, not a disconnect)
+	bool r2_repick_want = false, r2_repick_seen = false;
+	int r2_repick_gone = 0;        // (the other's inputs in a row without the bit, once it was there)
+	size_t r2_repick_frame = 0;    // (this side's first frame without it)
+	double r2_repick_at = 0;       // (and when, ms)
 	// (each re-pick's session on its own token: the seat's, turned by how many times the same seat's been started again so,
 	// both sides alike. On the seat's own token the other's quit of the session before, still on its way, ended the new one)
 	uint32_t r2_repick_gen = 0;
 	std::string r2_repick_seat;    // (the seat's token r2_repick_gen counts for)
 	bool room2_repick_due();
+	bool room2_rematch_seen();
 	void room2_repick();    // (a decided match's out player back in, or their Start pressed since: a rematch on its way)
 	void room2_next_cell(game_menu::net_cells &c) const;   // (the footer's: who plays next in the room)
 	void stop_activity(bool said = false, uint8_t quit_reason = 0);   // (stop as it was: whatever's on, a room's membership kept)

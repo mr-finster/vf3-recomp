@@ -2368,6 +2368,10 @@ void Online::begin_match(const std::string &who)
 	decided_in = 3;
 	r2_peer_repick = false;
 	r2_repick_scan = 0;
+	r2_repick_want = r2_repick_seen = false;
+	r2_repick_gone = 0;
+	r2_repick_frame = 0;
+	r2_repick_at = 0;
 	held_before = 0;
 	select_off_from = UINT32_MAX;
 	select_was = -1;
@@ -2845,12 +2849,21 @@ bool Online::step(uint16_t input)
 		}
 	}
 	if (session) snapper.before_step(*session);   // (a snapshot's copy the step could save over: stopped first, tried again)
-	if (room2_in_seat() && ph == Phase::playing && session) input = uint16_t(input | REPICK_BIT);   // (this game knows the winner's re-pick: room2_repick)
+	// (this game knows the winner's re-pick: room2_repick; the bit left out once this side has begun one, its telling)
+	if (room2_in_seat() && ph == Phase::playing && session && !r2_repick_want) input = uint16_t(input | REPICK_BIT);
 	if (!(ph == Phase::playing && session && session->step(input))) return false;
-	if (room2_in_seat() && !r2_peer_repick) {
+	if (room2_in_seat()) {
 		const std::vector<uint16_t> &theirs = session->inputs(local_player() ^ 1);
-		for (; r2_repick_scan < theirs.size(); r2_repick_scan++)
-			if (theirs[r2_repick_scan] & REPICK_BIT) { r2_peer_repick = true; log_line("Rooms 2: the other's game knows the winner's re-pick"); break; }
+		for (; r2_repick_scan < theirs.size(); r2_repick_scan++) {
+			const bool bit = (theirs[r2_repick_scan] & REPICK_BIT) != 0;
+			if (!r2_peer_repick) {
+				if (bit) { r2_peer_repick = true; log_line("Rooms 2: the other's game knows the winner's re-pick"); }
+				continue;
+			}
+			r2_repick_gone = bit ? 0 : r2_repick_gone + 1;
+			if (r2_repick_gone == 3) log_line("Rooms 2: the other's game has begun the winner's re-pick (told by its inputs, frame " + std::to_string(r2_repick_scan) + ")");
+			r2_repick_seen = r2_repick_gone >= 3;
+		}
 	}
 	score.frame(board);   // (the score between the two, from the game's RAM: vf3net::Score)
 	if (feed.on()) {   // (the frames confirmed since, to go to the lobby with the score: nothing waits for it)
