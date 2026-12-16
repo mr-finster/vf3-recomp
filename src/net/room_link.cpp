@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 
@@ -206,6 +207,17 @@ struct RoomLink::Impl
 	double turn_next = 0, refresh_at = 0, perm_at = 0;
 	bool perm_dirty = false;
 	double lifetime_s = 600;
+	// Kept alive: a REFRESH every KEEP_MS, not only at half the allocation's life. With no match on nothing else goes
+	// to the relay, and a router's UDP mapping to it can lapse in a few minutes (a room's player in line 11 minutes,
+	// 14 Dec: every way through the relay silent at the next seat, twice, the relay still "ready"). And known dead:
+	// three REFRESHes unanswered and nothing at all from the relay for DEAD_MS is the relay gone (the room's link is
+	// then gathered again as one with no relay is). Data through it counts as an answer: never mid-match by a lost
+	// reply or two
+	static constexpr double KEEP_MS = 20000, DEAD_MS = 75000;
+	double relay_alive_at = 0;
+	int refresh_unanswered = 0, refresh_oks = 0;
+	bool relay_lost = false;   // (a relay there was, known dead)
+	double deaf_at = 0;   // (a test's: from then on nothing from the relay is heard, as after a lapsed mapping)
 	std::map<std::string, uint16_t> pending;   // a request's transaction id: its kind (to ask again on a stale nonce)
 	std::map<std::string, std::string> perm_of;   // a permission request's transaction id: the address it's for
 
@@ -368,6 +380,8 @@ struct RoomLink::Impl
 		if (it == pending.end()) return;   // (not a reply to anything asked: a stranger's, or one too late)
 		const uint16_t asked = it->second;
 		pending.erase(it);
+		relay_alive_at = now_ms();   // (any answer to something asked: the relay hears this socket and is heard)
+		refresh_unanswered = 0;
 		const int code = r.error_code();
 		std::string perm_for;
 		if (auto p = perm_of.find(tid_key(r.tid)); p != perm_of.end()) { perm_for = p->second; perm_of.erase(p); }
@@ -393,10 +407,12 @@ struct RoomLink::Impl
 			if (const auto *v = r.get(stun::A_LIFETIME); v && v->size() == 4)
 				lifetime_s = std::max(60.0, double(uint32_t((*v)[0]) << 24 | uint32_t((*v)[1]) << 16 | uint32_t((*v)[2]) << 8 | (*v)[3]));
 			turn = relay.empty() ? FAILED : READY;
-			refresh_at = now_ms() + lifetime_s * 500;
+			refresh_at = now_ms() + std::min(lifetime_s * 500, KEEP_MS);
 			perm_dirty = have_peer;
+			if (static int tested = 0; turn == READY && tested++ == 0)   // (the process's first link only: the one gathered after hears)
+				if (const char *e = getenv("VF_TEST_RELAY_DEAF_S")) deaf_at = now_ms() + atof(e) * 1000;
 		} else if (r.type == stun::ALLOCATE_ERR) { turn = FAILED; note("the relay refused this side: " + std::to_string(code)); }
-		else if (r.type == stun::REFRESH_OK) refresh_at = now_ms() + lifetime_s * 500;
+		else if (r.type == stun::REFRESH_OK) refresh_oks++, refresh_at = now_ms() + std::min(lifetime_s * 500, KEEP_MS);
 		else if (r.type == stun::REFRESH_ERR) {   // (the allocation gone: a sleep, the relay restarted; nothing more through it)
 			note("the relay refused to keep it: " + std::to_string(code));
 			relay.clear();
@@ -486,7 +502,21 @@ struct RoomLink::Impl
 			else { turn = FAILED; note("the relay didn't answer"); }
 		}
 		if (turn == READY) {
-			if (t >= refresh_at) { refresh(uint32_t(lifetime_s)); refresh_at = t + 20000; }   // (asked again in 20 s if no answer)
+			if (t >= refresh_at) {
+				if (refresh_unanswered >= 3 && t - relay_alive_at > DEAD_MS) {
+					const Said w{ "the relay stopped answering", "", "" };
+					if (std::find(said.begin(), said.end(), w) == said.end()) said.push_back(w);   // (said whatever else has been)
+					relay.clear();
+					turn = FAILED;
+					relay_lost = true;
+				} else {
+					refresh(uint32_t(lifetime_s));
+					refresh_unanswered++;
+					refresh_at = t + KEEP_MS;
+				}
+			}
+		}
+		if (turn == READY) {
 			if (have_peer && (perm_dirty || t - perm_at > 240000)) { permit(); perm_dirty = false; perm_at = t; }
 		}
 		if (t - started > 4000) {   // (gathering's time is up: what's found is what there is)
@@ -687,6 +717,7 @@ std::string RoomLink::lan_hint() const
 }
 
 std::string RoomLink::relay_address() const { return m->turn == Impl::READY ? m->relay : ""; }
+bool RoomLink::relay_lost() const { return m->relay_lost; }
 std::string RoomLink::public_address() const { return m->pub; }
 
 void RoomLink::set_peer(const std::vector<std::string> &cands, const std::string &relay, bool host)
@@ -778,7 +809,10 @@ bool RoomLink::recv(std::vector<uint8_t> &out)
 				continue;
 			}
 			if (who != m->turn_server) continue;
+			if (m->deaf_at > 0 && now_ms() >= m->deaf_at) continue;
 			if (r.type != stun::DATA_IND) { m->turn_reply(r); continue; }
+			m->relay_alive_at = now_ms();
+			m->refresh_unanswered = 0;
 			// a datagram through the relay: from whom, and what
 			stun::Address peer;
 			const std::vector<uint8_t> *d = r.get(stun::A_DATA);
@@ -870,6 +904,11 @@ bool RoomLink::via_relay() const { return m->is_locked && (m->way.relay || (!m->
 std::string RoomLink::report(const std::function<std::string(const std::string &)> &mask) const
 {
 	std::string out = "relay " + std::string(m->turn == Impl::READY ? "ready" : m->turn == Impl::FAILED ? "failed" : m->turn == Impl::ASKING ? "still asking" : "none");
+	if (m->turn == Impl::READY) {   // (how alive: a relay "ready" and silent was all a log could say)
+		char b[96];
+		snprintf(b, sizeof b, " (kept %d time(s), heard %.0f s ago)", m->refresh_oks, (now_ms() - m->relay_alive_at) / 1000);
+		out += b;
+	}
 	if (m->upgraded_after >= 0) {
 		char b[64];
 		snprintf(b, sizeof b, " after %.1f s", m->upgraded_after / 1000);

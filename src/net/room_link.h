@@ -38,6 +38,7 @@ public:
 	static std::string lan_hint_of(const std::string &lan, const std::string &pub);   // "10.0.0.5:4000" with "1.2.3.4:5" ("" if not a LAN's)
 	static std::string lan_of_hint(const std::string &hint, const std::string &pub);  // back ("" if not one, or another network's)
 	std::string relay_address() const;              // the relay's ("" if none)
+	bool relay_lost() const;                        // a relay there was, gone silent since (the keep-alive unanswered)
 	std::string public_address() const;             // as STUN saw it ("" if not)
 
 	// The other player's addresses (theirs on their network, public, relay); a host after the lobby says who joined,

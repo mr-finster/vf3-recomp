@@ -437,6 +437,9 @@ void Online::room2_state(const Value &st)
 	if (had_state && new_last && was_pos == 0 && m.pos != 0 && m.last_result == "void" && m.last_why == "connect" && !m.lobby_ready && !m.test) {
 		log("Rooms 2: the lobby set this player AWAY (its session didn't start in time)" + std::string(m.last_twice ? "; the second time in a row with " + online_menu::clean_name(peer_name) + ": the two kept apart a while" : ""));
 		notices.push_back({ Notice::tip, m.last_twice ? tr::line(tr::ROOM2_PAIR_BARRED, { { "name", online_menu::clean_name(peer_name) } }) : tr::line(tr::ROOM2_SET_AWAY) });
+		// (a seat that never connected: this side's addresses or relay perhaps no good any more, so gathered again between
+		// seats, as after a session that didn't get going)
+		m.gathered_at = std::min(m.gathered_at, now - room2_regather_ms);
 	}
 	// (6h) the one who stays, the same two's second void (connect) in a row: told the next in line plays them (the lobby keeps
 	// the other off this table a while), never seated against them again at once
@@ -819,7 +822,9 @@ void Online::room2_regather()
 	                                               : !(m.has_a && m.has_b) || m.seat.token == m.failed_token);
 	const bool may = between || (no_relay && quiet && (next_up || at_table));
 	if (!r2_fresh) {
-		const double every = no_relay ? std::min(room2_regather_ms, ROOM2_NO_RELAY_MS) * double(1 << std::min(m.no_relay_tries, 3)) : room2_regather_ms;
+		// (a relay this link had and lost, not one that never answered: gathered again at once, the minute between tries still kept)
+		const bool lost = no_relay && now_link->relay_lost();
+		const double every = lost ? 0 : no_relay ? std::min(room2_regather_ms, ROOM2_NO_RELAY_MS) * double(1 << std::min(m.no_relay_tries, 3)) : room2_regather_ms;
 		if (!may || now - m.gathered_at < every || now < m.regather_at || r2_gather) return;
 		m.regather_at = now + 60000;   // (once a minute at most, whatever comes of it)
 		auto l = std::make_unique<vfnet::RoomLink>();
