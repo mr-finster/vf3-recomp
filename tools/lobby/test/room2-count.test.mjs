@@ -82,8 +82,8 @@ const stats = () => env.STATS.objs.get('all');
 const row = async (m) => { await told(m.code); return stats().rooms().find((x) => x.v === 2 && x.room2 && x.room2.code === m.code); };
 const hc = (x) => (x ? x.members + '/' + x.max : 'none');
 
-// a room for 6: its count rises with each who enters, a watcher still counted (enter counts it for the max), down as
-// one leaves; at 6 the 7th refused full, the row 6/6
+// a room for 6: its count rises with each who enters, a watcher not counted (the max is of players), down as
+// one leaves; at 6 the next is in as a watcher, the row 6/6
 {
 	const A = await create('AAA', { listed: true, room: 'SIX', rules: { max: 6 } });
 	check('a room for 6, its creator alone: 1/6', hc(await row(A)), '1/6');
@@ -92,14 +92,15 @@ const hc = (x) => (x ? x.members + '/' + x.max : 'none');
 	const Cm = await enter(A.code, 'CCC'), D = await enter(A.code, 'DDD');
 	check('four: 4/6 (two in the line)', [hc(await row(A)), (await row(A)).line], ['4/6', 2]);
 	await act(Cm, 'leave_line');
-	check('one out of the line, watching in the room: still 4/6, the line 1', [rec(A.code).members[Cm.mid].watcher, hc(await row(A)), (await row(A)).line], [true, '4/6', 1]);
+	check('one out of the line, watching in the room: 3/6 (a watcher isn\'t a player), the line 1', [rec(A.code).members[Cm.mid].watcher, hc(await row(A)), (await row(A)).line], [true, '3/6', 1]);
 	await act(D, 'leave');
-	check('one left the room: 3/6', hc(await row(A)), '3/6');
+	check('one left the room: 2/6', hc(await row(A)), '2/6');
 	const E = await enter(A.code, 'EEE'), F = await enter(A.code, 'FFF'), G = await enter(A.code, 'GGG');
-	check('three more: 6/6', [E.status, F.status, G.status, hc(await row(A))], [200, 200, 200, '6/6']);
+	check('three more: 5/6', [E.status, F.status, G.status, hc(await row(A))], [200, 200, 200, '5/6']);
+	check('one more: 6/6', [(await enter(A.code, 'III')).status, hc(await row(A))], [200, '6/6']);
 	const H = await enter(A.code, 'HHH');
-	check('the 7th refused full, the row 6/6 still', [H.status, H.body && H.body.error, hc(await row(A))], [409, 'full', '6/6']);
-	check('the row\'s count is everyone the room holds (as enter counts them)', (await row(A)).members, Object.keys(rec(A.code).members).length);
+	check('the 7th player in as a watcher, the row 6/6 still', [H.status, H.state && H.state.you.watcher, hc(await row(A))], [200, true, '6/6']);
+	check('the row\'s count is the room\'s players (as its max counts them), not its watchers', [(await row(A)).members, Object.keys(rec(A.code).members).length], [6, 8]);
 	// (the creator's settings: a new max told)
 	await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { max: 8 } }, A.ip);
 	check('settings: max 8, the row 6/8', hc(await row(A)), '6/8');

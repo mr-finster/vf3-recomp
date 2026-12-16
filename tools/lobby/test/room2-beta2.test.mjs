@@ -91,7 +91,15 @@ const { name_ok } = await import(new URL('../' + process.argv[2], import.meta.ur
 	check('rules at create', A.state.room.rules, { side: false, dural: false, custom: false, max: 3, stage: true, random: false, change: false, ranking: 2, time: 45 });
 	const B = await enter(A.code, 'B'), C = await enter(A.code, 'C'), D = await enter(A.code, 'D');
 	check('max 3: two more entered', [B.status, C.status], [200, 200]);
-	check('max 3: the 4th refused full', [D.status, D.body && D.body.error], [409, 'full']);
+	// (16 Dec: a room at its players' max takes one more as a watcher, not refused; the line's theirs once a place is free)
+	check('max 3: the 4th in as a watcher', [D.status, D.state && D.state.you.pos, D.state && D.state.you.watcher, rec(A.code).line.includes(D.mid)], [200, -1, true, false]);
+	const dj = await act(D, 'join_line');
+	check('max 3: a watcher\'s join_line refused full, still watching', [dj.body && dj.body.error, rec(A.code).members[D.mid].watcher], ['full', true]);
+	await act(C, 'leave_line');
+	const dj2 = await act(D, 'join_line');
+	check('a player out of the line: the watcher takes the place', [dj2.body && dj2.body.error || null, rec(A.code).members[D.mid].watcher, rec(A.code).line.includes(D.mid)], [null, false, true]);
+	check('and the one who left it can\'t join back (full)', ((await act(C, 'join_line')).body || {}).error, 'full');
+	await act(D, 'leave');
 	check('a member sees the rules', B.state.room.rules.max, 3);
 	const s = await call('POST', '/v2/room/settings', { code: A.code, owner_key: A.owner_key, rules: { max: 0, stage: false, bogus: 1 } }, A.ip);
 	check('settings: rules changed, the rest kept', s.body.room.rules, { side: false, dural: false, custom: false, max: 0, stage: false, random: false, change: false, ranking: 2, time: 45 });

@@ -105,7 +105,7 @@
 //        (rules, the creator's, at create too (beta2's builds): {side, dural, custom, max, stage}: the winner may change side when a
 //        newcomer's seated (false: the arcade's, the one who stays keeps theirs; true: the newcomer is always player 2, side b), Dural on
 //        the select (false: a pool match's terms without her, whoever has her on), random or custom fighters (the games'), players in
-//        the room at most (0 none: enter answers full 409 past it), the challenger's stage select (the games': the host's match).
+//        the room at most (0 none: past it one who enters is in as a watcher, and join_line answers full), the challenger's stage select (the games': the host's match).
 //        A room made without rules (an older build's) has none: each game plays its own settings, as before)
 // state: {code, seq, room: {name, listed, locked, ready_ms, owner, rules?}, table: {a, b, phase, streak, holder, n, last, match: {n, streak,
 // holder (a name)}: the match on and the streak it's played for (what's shown over it)}, watchers: n, line: [{name,
@@ -1179,6 +1179,17 @@ function r2_enter(r, m, now) {
 	r.active = now;
 	r2_advance(r, now);
 }
+// The room's players: at the table or in the line, not its watchers. Its max (the creator's rule, 0 none) is of these: a
+// room at it still takes whoever enters, as a watcher (16 Dec: a room of 4 at its limit answered "full" to one who only
+// wanted to watch), and its watchers join the line once a place is free
+const r2_players = (r) => Object.values(r.members).filter((x) => !x.watcher).length;
+const r2_at_max = (r) => !!(r.rules && r.rules.max > 0 && r2_players(r) >= r.rules.max);
+function r2_enter_watching(r, m, now) {
+	m.watcher = true;
+	r.members[m.mid] = m;
+	r.empty_since = 0;
+	r2_advance(r, now);
+}
 // (a seated member off the table, its seat empty: a match on forfeited. A match the lobby has seen decided by both games:
 // both reports agreeing (READY: the result already applied, nothing forfeited by leaving), or the leaver's own report
 // conceding it (DECIDED, the other side's not in yet): counted as that win, the streak raised (a loser who quits just after
@@ -1225,6 +1236,7 @@ function r2_leave_line(r, mid, now) {
 function r2_join_line(r, mid, now) {
 	const m = r.members[mid];
 	if (!m || !m.watcher) return 'not_now';
+	if (r2_at_max(r)) return 'full';   // (the room's players at its max: still watching; a game drops the ask, as any refused)
 	m.watcher = false;
 	r.line.push(mid);
 	r.active = now;
@@ -1752,7 +1764,7 @@ Object.assign(Room.prototype, {
 		const ev = { op: 'room2', code: r.code, game: r.game, version: r.version, playing: !!(t.a && t.b && R2_MATCH.has(t.phase)), listed: r.listed, locked: r.locked, room: r.name, region: r.region,
 			aid: r.aid, wid: switch_on(this.env, 'SWITCH_WATCH') ? r.wid : '', table: [seat(t.a || first), seat(t.b)], streak: t.streak, line: r.line.length - (first ? 1 : 0),
 			ready: r.line.filter((x) => r.members[x] && !r.members[x].away).length, phase: t.phase,
-			members: Object.keys(r.members).length, max: (r.rules && r.rules.max) || 0,   // (in the room, as enter counts them for its max: the table, the line, the watchers; max 0: none)
+			members: r2_players(r), max: (r.rules && r.rules.max) || 0,   // (its players, as its max counts them: the table and the line, not the watchers; max 0: none)
 			sids: order.map((m) => m.sid), countries: order.map((m) => m.who.country) };
 		const said = JSON.stringify(ev);
 		if (said === this.told2_said && since < R2.TELL_MS) return;   // (what it last told, as it is: nothing new to tell (READY / AWAY toggled back))
@@ -1949,12 +1961,13 @@ Object.assign(Room.prototype, {
 				return json({ code: r.code, mid: was.mid, mkey: was.mkey, wid: watch_on ? r.wid : '', back: true, state: r2_view(this.r, was.mid, Date.now(), watch_on) });
 			}
 			const members = Object.values(r.members);
-			if (members.length >= R2.MEMBERS_MAX || (r.rules && r.rules.max > 0 && members.length >= r.rules.max) || members.filter((x) => x.pid && x.pid === clean(b.pid, 16)).length >= (+this.env.ROOMS2_PER_ADDRESS || R2.PER_ADDRESS)) {
+			if (members.length >= R2.MEMBERS_MAX || members.filter((x) => x.pid && x.pid === clean(b.pid, 16)).length >= (+this.env.ROOMS2_PER_ADDRESS || R2.PER_ADDRESS)) {
 				if (swept) await this.v2_commit(true);
 				return json({ error: 'full' }, 409);
 			}
 			const m = this.v2_new_member(r, b, now);
-			r2_enter(r, m, now);
+			if (r2_at_max(r)) r2_enter_watching(r, m, now);   // (its players at their max: in to watch, not refused)
+			else r2_enter(r, m, now);
 			await this.v2_commit(true);
 			if (!this.r) return json({ error: 'no_room' }, 404);   // (closed while its seat's Watch was armed)
 			if (!r.members[m.mid]) {   // (seated at once against one it can't play (another build than the room's creator's): let go, r2_take)
