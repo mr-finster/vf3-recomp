@@ -520,6 +520,8 @@ void Online::room2_refused(const std::string &op, const std::string &e)
 		if (e == "busy") { m.outbox[i].at = std::max(m.outbox[i].at, now + OP_AGAIN_MS); i++; }
 		else m.outbox.erase(m.outbox.begin() + long(i));
 	}
+	// Join line with every player's place taken (a watcher in a room at its limit): say why nothing happened
+	if (op == "join_line" && e == "full") notices.push_back({ Notice::tip, tr::line(tr::ROOM2_LINE_FULL) });
 }
 
 // The ops not seen taken yet: each one done with once the state shows it (or the lobby said no to it), else sent again
