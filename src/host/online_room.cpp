@@ -179,6 +179,11 @@ bool Online::room2_begin(const OnlineSettings &s, const std::string &code_in, bo
 	}
 	r2->step = 0;
 	code = code_in;
+	// (the fighter a win kept is that room's table's: not taken along to another. Left here, a new room's first match had
+	// its maker's fighter picked for them, the one they'd won with in the room before (VF4's, 17 Dec))
+	sel_now = sel_last = sel_keep = {};
+	sel_keep_side = -1;
+	sel_won_last = sel_playing = sel_recording = false;
 	r2_join.reset();
 	r2_asks.clear();
 	r2_owner.clear();
