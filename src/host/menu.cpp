@@ -82,6 +82,10 @@ struct menu_listener : Rml::EventListener
 	void ProcessEvent(Rml::Event &ev) override
 	{
 		Rml::Element *e = ev.GetTargetElement();
+		// (the pointer come into a row and a row inside it at once (a room's WATCH in its row): each told, the outer one
+		// last; the one under the pointer is the innermost, as a click's)
+		if (ev.GetId() == Rml::EventId::Mouseover && e && e->GetContext())
+			if (Rml::Element *h = e->GetContext()->GetHoverElement()) e = h;
 		while (e && !e->IsClassSet("row")) e = e->GetParentNode();
 		if (!e || e->IsClassSet("info") || menu->capturing()) return;   // (typing into a row: the pointer doesn't move off it)
 		// (a row comes under a still pointer when the rows are made again, a status line's change: that's no choice;

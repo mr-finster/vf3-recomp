@@ -1238,6 +1238,29 @@ int main(int argc, char **argv)
 				o.set_rooms(rows);
 				gm.replace(online_menu::page(o, s, gm, changed), -1);
 				check(gm.selected() == 8 + n + both + 1, ("WATCH chosen, then the list again: still WATCH (" + std::to_string(gm.selected()) + ")").c_str());
+				// (the pointer: over a row's WATCH, that WATCH (what a click runs: the nearest row up from it); over its JOIN, the
+				// row's JOIN)
+				shot("", w, h);
+				const std::vector<game_menu::box> pills = gm.boxes("two");
+				game_menu::box rb{};
+				int over_watch = -1, over_join = -1;
+				if (gm.row_box(8 + both, rb))
+					for (const game_menu::box &b : pills)
+						if (b.y0 >= rb.y0 && b.y1 <= rb.y1) (over_watch < 0 ? over_watch : over_join) = int(&b - pills.data());
+				check(over_watch >= 0 && over_join >= 0, "a playing room's row: its WATCH and JOIN drawn");
+				if (over_watch >= 0 && over_join >= 0) {
+					const game_menu::box &bw = pills[size_t(over_watch)], &bj = pills[size_t(over_join)];
+					check(bw.x1 <= bj.x0, "WATCH left of JOIN, not over it");
+					mouse((bw.x0 + bw.x1) / 2, (bw.y0 + bw.y1) / 2);
+					shot("", w, h);
+					check(gm.selected() == 8 + n + both, ("the pointer over WATCH: WATCH (" + std::to_string(gm.selected()) + ")").c_str());
+					mouse((bj.x0 + bj.x1) / 2, (bj.y0 + bj.y1) / 2);
+					shot("", w, h);
+					check(gm.selected() == 8 + both, ("the pointer over JOIN: the row's JOIN (" + std::to_string(gm.selected()) + ")").c_str());
+					mouse((rb.x0 + rb.x1) / 3, (rb.y0 + rb.y1) / 2);
+					shot("", w, h);
+					check(gm.selected() == 8 + both, "the pointer over the row's name: JOIN");
+				}
 				gm.select_row(8);
 			}
 		}
