@@ -1190,6 +1190,57 @@ int main(int argc, char **argv)
 			key(SDL_SCANCODE_RETURN);
 			check(top() == tr::P_ONLINE.c_str() && o.phase() == Online::Phase::off, "and Back goes back");
 		}
+		{   // WATCH beside JOIN on a playing room's row (17 Dec, VF4's): Left / Right between them (keys, d-pad, the stick),
+			// Up / Down always to the next room's JOIN; an open room's row JOIN only; a press kept as the list comes again
+			const std::vector<Online::RoomRow> shown = o.rooms_list(s);
+			int n = 0;   // (the page's rows: an older version's room not among them)
+			for (const Online::RoomRow &r : shown) n += !r.older;
+			// (as the page shows them: the open rooms first, then the matches by their watchers: the most watched a Quick match
+			// (to watch only), the two after it rooms playing)
+			int opens = 0;
+			for (const Online::RoomRow &r : shown) opens += !r.playing && !r.older;
+			const int open = opens > 0 ? 0 : -1, both = opens + 2 < n ? opens + 1 : -1;
+			auto stick = [&](int v) { SDL_Event e{}; e.type = SDL_EVENT_GAMEPAD_AXIS_MOTION; e.gaxis.axis = SDL_GAMEPAD_AXIS_LEFTX; e.gaxis.value = Sint16(v); menu->handle_event(e); };
+			check(open >= 0 && both >= 0, "the list has an open room and a playing one to join or watch");
+			if (open >= 0 && both >= 0) {
+				gm.select_row(8 + open);
+				key(SDL_SCANCODE_LEFT);
+				check(gm.selected() == 8 + open, ("an open room's row: Left stays on JOIN (" + std::to_string(gm.selected()) + ")").c_str());
+				gm.select_row(8 + both);
+				shot("browser_both_join.png", w, h);
+				check(gm.class_text("foot").find("\xE2\x86\x90") != std::string::npos, ("a playing room, JOIN chosen: the hints name the way to WATCH (" + gm.class_text("foot") + ")").c_str());
+				key(SDL_SCANCODE_LEFT);
+				check(gm.selected() == 8 + n + both, ("Left: the row's WATCH (" + std::to_string(gm.selected()) + ", wanted " + std::to_string(8 + n + both) + ")").c_str());
+				shot("browser_both_watch.png", w, h);
+				check(gm.class_text("foot").find("\xE2\x86\x92") != std::string::npos, "WATCH chosen: the hints name the way to JOIN");
+				key(SDL_SCANCODE_LEFT);
+				check(gm.selected() == 8 + n + both, "Left again: stays on WATCH");
+				key(SDL_SCANCODE_RIGHT);
+				check(gm.selected() == 8 + both, "Right: back to JOIN");
+				pad(SDL_GAMEPAD_BUTTON_DPAD_LEFT);
+				check(gm.selected() == 8 + n + both, "the d-pad's Left: WATCH");
+				pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+				check(gm.selected() == 8 + both + 1, ("Down from a WATCH: the next room's JOIN (" + std::to_string(gm.selected()) + ")").c_str());
+				pad(SDL_GAMEPAD_BUTTON_DPAD_UP);
+				check(gm.selected() == 8 + both, "Up: the room's JOIN again");
+				stick(-32000);
+				check(gm.selected() == 8 + n + both, ("the stick's Left: WATCH, as the d-pad's (" + std::to_string(gm.selected()) + ")").c_str());
+				stick(0);
+				stick(32000);
+				check(gm.selected() == 8 + both, "the stick's Right: JOIN");
+				stick(0);
+				// (a press, then the list come again before the next picture: the press kept)
+				pad(SDL_GAMEPAD_BUTTON_DPAD_DOWN);
+				o.set_rooms(rows);
+				gm.replace(online_menu::page(o, s, gm, changed), -1);
+				check(gm.selected() == 8 + both + 1, ("Down, then the list again before a picture: the press kept (" + std::to_string(gm.selected()) + ", wanted " + std::to_string(8 + both + 1) + ")").c_str());
+				key(SDL_SCANCODE_LEFT);
+				o.set_rooms(rows);
+				gm.replace(online_menu::page(o, s, gm, changed), -1);
+				check(gm.selected() == 8 + n + both + 1, ("WATCH chosen, then the list again: still WATCH (" + std::to_string(gm.selected()) + ")").c_str());
+				gm.select_row(8);
+			}
+		}
 		// the filter: open rooms; then playing, with none
 		gm.select_row(6);   // (Open)
 		key(SDL_SCANCODE_RETURN);

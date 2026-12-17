@@ -1208,12 +1208,29 @@ bool game_menu::handle_event(const SDL_Event &e)
 	case SDL_EVENT_GAMEPAD_AXIS_MOTION: {
 		// the left stick moves like the d-pad, once per push
 		const int dir = e.gaxis.value < -16000 ? -1 : e.gaxis.value > 16000 ? 1 : 0;
+		// (a page with its own way round its rows (the rooms, WATCH beside JOIN) gets the push as the d-pad's press: it knew
+		// only the d-pad's, and the stick went by where the rows are drawn instead, Right to the WATCH on the left)
+		auto own = [&](int button) {
+			if (m_stack.empty() || !on_screen() || !m_stack.back().on_event) return false;
+			SDL_Event d{};
+			d.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+			d.gbutton.timestamp = e.gaxis.timestamp;
+			d.gbutton.which = e.gaxis.which;
+			d.gbutton.button = Uint8(button);
+			d.gbutton.down = true;
+			auto f = m_stack.back().on_event;   // (a copy: it may push, pop or close)
+			if (!f(d)) return false;
+			if (m_open) refresh();
+			return true;
+		};
 		if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTY) {
-			if (dir && dir != m_stick_y) move(dir);
+			const bool push = dir && dir != m_stick_y;
 			m_stick_y = dir;
+			if (push && !own(dir < 0 ? SDL_GAMEPAD_BUTTON_DPAD_UP : SDL_GAMEPAD_BUTTON_DPAD_DOWN)) move(dir);
 		} else if (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFTX) {
-			if (dir && dir != m_stick_x) change(dir);
+			const bool push = dir && dir != m_stick_x;
 			m_stick_x = dir;
+			if (push && !own(dir < 0 ? SDL_GAMEPAD_BUTTON_DPAD_LEFT : SDL_GAMEPAD_BUTTON_DPAD_RIGHT)) change(dir);
 		}
 		return true;
 	}

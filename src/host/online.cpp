@@ -3149,7 +3149,7 @@ std::string foot(bool pad, std::initializer_list<Hint> hints)
 	std::string r = "<div class=\"foot\">";
 	for (const Hint &h : hints) {
 		const char *k = pad ? h.pad : h.key;
-		if (k && *k) r += "<div class=\"hint\"><div class=\"key\">" + E(k) + "</div><div>" + E(h.what.str()) + "</div></div>";   // (text alone in a flex row isn't drawn: in its own div)
+		if (k && *k) r += std::string("<div class=\"hint\"><div class=\"key") + (std::strncmp(k, "\xE2\x86", 2) == 0 ? " arrow" : "") + "\">" + E(k) + "</div><div>" + E(h.what.str()) + "</div></div>";   // (text alone in a flex row isn't drawn: in its own div)
 	}
 	return r + "</div>";
 }
@@ -3820,6 +3820,7 @@ struct Browser
 {
 	int first = 0, offset = 0;     // (the window's first row; the selected row's place in it)
 	std::string sel_key;           // (the room selected: kept as the list comes again)
+	bool sel_watch = false;        // (its WATCH, beside its JOIN)
 	int sel_item = B_QUICK;        // (or the item, not a room)
 	std::set<std::string> known;   // (the rooms seen: new ones counted)
 	int fresh = 0, version = -1;
@@ -3845,6 +3846,9 @@ std::vector<Online::RoomRow> shown_rooms(Online &o, const OnlineSettings &s)
 	return v;
 }
 
+// (a room with a match on that can be joined and watched alike: both on its row, 17 Dec, the owner's pick of three drawn. A
+// tester watched from the web page, finding only JOIN in the game: WATCH was on the room's own page, behind Tab)
+bool joins_and_watches(const Online &o, const Online::RoomRow &r) { return r.playing && o.lobby_watches() && !r.quick && !r.code.empty() && (!r.v2 || !r.watch.empty()); }
 std::string room_title(const Online::RoomRow &r) { return r.quick ? tr::QUICK_MATCH_TAG : r.room.empty() ? tr::fill(tr::HOSTS_ROOM, { { "name", r.name[0] } }) : r.room; }
 std::string fit(const std::string &s, size_t n) { return s.size() <= n ? s : s.substr(0, n - 1) + "\xE2\x80\xA6"; }   // (a name cut to its column, with ...)
 
@@ -3984,9 +3988,12 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 	p.items.push_back({ tr::FILTER_OPEN, "", {}, {}, filter(1) });
 	p.items.push_back({ tr::FILTER_PLAYING, "", {}, {}, filter(2) });
 	for (const Online::RoomRow &r : rows)
-		p.items.push_back({ room_title(r), "", {}, {}, [&o, &s, &menu, r, problem, changed] { room_act(o, s, menu, changed, r, problem, r.v2); } });   // (a Rooms 2 room: entered, its line and its match watched, not watched from outside)
-	p.start = sel_row >= 0 ? B_ROW0 + sel_row : std::min(b.sel_item, B_ROW0 - 1);
+		p.items.push_back({ room_title(r), "", {}, {}, [&o, &s, &menu, r, problem, changed] { room_act(o, s, menu, changed, r, problem, r.v2 || joins_and_watches(o, r)); } });   // (a Rooms 2 room: entered, its line and its match watched, not watched from outside)
 	const int n = int(rows.size());
+	// (each row's WATCH, an item of its own after all the rows': row i's is n further on)
+	for (const Online::RoomRow &r : rows)
+		p.items.push_back({ room_title(r), "", {}, {}, [&o, &s, &menu, r, problem, changed] { room_act(o, s, menu, changed, r, problem, !joins_and_watches(o, r) && r.v2); } });
+	p.start = sel_row >= 0 ? B_ROW0 + sel_row + (b.sel_watch && joins_and_watches(o, rows[size_t(sel_row)]) ? n : 0) : std::min(b.sel_item, B_ROW0 - 1);
 	auto to_row = [&menu, n](int row) {   // (a room selected, the window following it)
 		if (n == 0) return;
 		row = std::clamp(row, 0, n - 1);
@@ -3996,7 +4003,9 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 		menu.select_row(B_ROW0 + row);
 	};
 	p.on_event = [&o, &s, &menu, changed, rows, n, to_row, change_name](const SDL_Event &e) {
-		const int sel = menu.selected(), row = sel - B_ROW0;
+		const int sel = menu.selected();
+		const bool on_watch = sel >= B_ROW0 + n;
+		const int row = sel - B_ROW0 - (on_watch ? n : 0);
 		const bool key = e.type == SDL_EVENT_KEY_DOWN, padb = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
 		const SDL_Scancode sc = key ? e.key.scancode : SDL_SCANCODE_UNKNOWN;
 		const int button = padb ? e.gbutton.button : -1;
@@ -4020,6 +4029,10 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 			menu.select_row(std::clamp(sel + (right ? 1 : -1), lo, hi));
 			return true;
 		}
+		if ((left || right) && row >= 0 && row < n) {   // (between a room's WATCH and its JOIN)
+			if (joins_and_watches(o, rows[size_t(row)])) menu.select_row(B_ROW0 + row + (left ? n : 0));
+			return true;
+		}
 		if (row >= 0 && row < n && (up || down)) {
 			if (up && row == 0) { browser().first = 0; menu.select_row(B_ALL + s.rooms_show); return true; }   // (out of the list: to the filter)
 			to_row(row + (up ? -1 : 1));
@@ -4029,15 +4042,27 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 		if (up && sel >= B_ALL && sel < B_ROW0) { menu.select_row(B_QUICK); return true; }
 		return false;
 	};
-	p.screen = [&o, &s, rows, n, problem](int sel, bool pad) {
+	// (what's selected, kept for the page made again as the list comes: as it's selected too, not only as the page is drawn. A
+	// list come between the two put the selection back where it was, a press of Down gone)
+	auto keep = [rows, n](int sel) {
 		Browser &b = browser();
-		const int row = sel - B_ROW0;
+		const bool on_watch = sel >= B_ROW0 + n;
+		const int row = sel - B_ROW0 - (on_watch ? n : 0);
 		if (row >= 0 && row < n) {
+			b.sel_watch = on_watch;
 			if (row < b.first) b.first = row;
 			if (row >= b.first + B_ROWS) b.first = row - B_ROWS + 1;
 			b.sel_key = room_key(rows[size_t(row)]);
 			b.offset = row - b.first;
 		} else { b.sel_key.clear(); b.sel_item = sel; }
+	};
+	p.on_select = keep;
+	p.by_select = true;   // (drawn again as the pointer moves between a row's WATCH and its JOIN: the row lit, and which of them)
+	p.screen = [&o, &s, rows, n, problem, keep](int sel, bool pad) {
+		Browser &b = browser();
+		const bool on_watch = sel >= B_ROW0 + n;
+		const int row = sel - B_ROW0 - (on_watch ? n : 0);
+		keep(sel);
 		if (b.first == 0) b.fresh = 0;
 		const int players = o.players_online(s);
 		std::string r = "<div class=\"scr\"><div class=\"bhead\"><div class=\"btitle\">" + E(tr::ONLINE) + "</div><div class=\"bgame\">" + E(o.identity.game == "vf3tb" ? tr::GAME_VF3TB : tr::GAME_VF3) + "</div>"
@@ -4069,13 +4094,16 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 		}
 		for (int i = b.first; i < n && i < b.first + B_ROWS; i++) {
 			const Online::RoomRow &w = rows[size_t(i)];
-			r += "<div " + menu_row(B_ROW0 + i, sel, "brow") + "><div class=\"c1\">" + (w.quick ? "<span class=\"qm\">" + E(tr::QUICK_MATCH_TAG) + "</span>" : E(fit(room_title(w), 16))) + "</div><div class=\"c2\">" +
+			const bool here = i == row, both = joins_and_watches(o, w);
+			r += "<div class=\"row brow" + std::string(here ? " selected" : "") + "\" id=\"r" + std::to_string(B_ROW0 + i) + "\"><div class=\"c1\">" + (w.quick ? "<span class=\"qm\">" + E(tr::QUICK_MATCH_TAG) + "</span>" : E(fit(room_title(w), 16))) + "</div><div class=\"c2\">" +
 			     (w.quick ? std::string("<span class=\"nohost\">\xE2\x80\x94</span>") : flag(w.country[0], "flag s") + E(w.name[0])) + "</div><div class=\"c3\">";
 			if (w.playing)   // (both players, each with their flag, and the score between)
 				r += "<span class=\"mark\">\xE2\x97\x8F</span><span class=\"pn\">" + flag(w.country[0], "flag s") + E(w.name[0]) + "</span><span class=\"sc\">" + std::to_string(w.wins[0]) + "\xE2\x80\x93" + std::to_string(w.wins[1]) +
 				     "</span><span class=\"pn\">" + flag(w.country[1], "flag s") + E(w.name[1]) + "</span>";
 			else r += "<span class=\"mark open\">\xE2\x97\x8B</span><span class=\"wt\">" + E(tr::ROW_OPEN) + "</span>";
-			r += "</div><div class=\"c5\">" + (w.watchers ? std::to_string(w.watchers) : std::string()) + "</div><div class=\"c7\">" + E(w.playing && o.lobby_watches() && !w.v2 ? tr::ROW_WATCH : tr::ROW_JOIN) + "</div></div>";
+			r += "</div><div class=\"c5\">" + (w.watchers ? std::to_string(w.watchers) : std::string()) + "</div><div class=\"c7\">";
+			if (both) r += "<div class=\"row two" + std::string(here && on_watch ? " act" : "") + "\" id=\"r" + std::to_string(B_ROW0 + n + i) + "\">" + E(tr::ROW_WATCH) + "</div>";
+			r += "<div class=\"two" + std::string(here && !on_watch ? " act" : "") + "\">" + E(!both && w.playing && o.lobby_watches() && !w.v2 ? tr::ROW_WATCH : tr::ROW_JOIN) + "</div></div></div>";
 		}
 		r += "</div>";
 		if (n > B_ROWS) {   // (where the window is: a bar and its thumb)
@@ -4085,7 +4113,14 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 		if (o.lobby_watches()) r += "<div class=\"bnote\">" + E(tr::BROWSER_NOTE) + "</div>";   // (not said where watching's off)
 		if (!problem->empty()) r += "<div class=\"bproblem\">" + E(*problem) + "</div>";
 		const bool on_row = row >= 0 && row < n;
-		const tr::text act = on_row ? (rows[size_t(row)].playing && o.lobby_watches() && !rows[size_t(row)].v2 ? tr::HINT_WATCH : tr::HINT_JOIN) : tr::HINT_SELECT;
+		const bool both = on_row && joins_and_watches(o, rows[size_t(row)]);
+		const tr::text act = !on_row ? tr::HINT_SELECT : both ? (on_watch ? tr::HINT_WATCH : tr::HINT_JOIN) : rows[size_t(row)].playing && o.lobby_watches() && !rows[size_t(row)].v2 ? tr::HINT_WATCH : tr::HINT_JOIN;
+		if (both) {   // (the other one, and the way to it)
+			const tr::text other = on_watch ? tr::HINT_JOIN : tr::HINT_WATCH;
+			const char *const way = on_watch ? "\xE2\x86\x92" : "\xE2\x86\x90";
+			if (pad) return r + foot(true, { { "A", "", act }, { way, "", other }, { "Y", "", tr::HINT_ROOM }, { "LB/RB", "", tr::HINT_PAGE }, { "B", "", tr::HINT_BACK } }) + "</div>";
+			return r + foot(false, { { "", "Enter", act }, { "", way, other }, { "", "Tab", tr::HINT_ROOM }, { "", "PgUp/PgDn", tr::HINT_PAGE }, { "", "Esc", tr::HINT_BACK } }) + "</div>";
+		}
 		if (pad) return r + foot(true, { { "A", "", act }, { "Y", "", on_row ? tr::HINT_ROOM : tr::HINT_NAME }, { "LB/RB", "", tr::HINT_PAGE }, { "B", "", tr::HINT_BACK } }) + "</div>";
 		return r + foot(false, { { "", "Enter", act }, { "", "Tab", on_row ? tr::HINT_ROOM : tr::HINT_NAME }, { "", "PgUp/PgDn", tr::HINT_PAGE }, { "", "Esc", tr::HINT_BACK } }) + "</div>";
 	};

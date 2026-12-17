@@ -288,8 +288,8 @@ div { display: block; }
 .brow { height: 36dp; font-size: 20dp; color: #d8ddf5; border-bottom: 1dp #1d2654; }
 .brow.selected { border-radius: 8dp; border: 2dp #ffffff; }
 /* (each column its own width and well clear of the next; the count right-aligned in its own) */
-.c1 { width: 240dp; padding-right: 24dp; } .c2 { width: 200dp; padding-right: 24dp; } .c3 { flex: 1; padding-right: 24dp; }
-.c5 { width: 110dp; text-align: right; padding-right: 40dp; } .c7 { width: 84dp; text-align: right; font-weight: 700; font-style: italic; }
+.c1 { width: 200dp; padding-right: 20dp; } .c2 { width: 170dp; padding-right: 20dp; } .c3 { flex: 1; padding-right: 24dp; }
+.c5 { width: 90dp; text-align: right; padding-right: 24dp; } .c7 { width: 190dp; text-align: right; font-weight: 700; font-style: italic; }
 .c1, .c2, .c5, .c7 { box-sizing: content-box; flex: none; }
 .brow .c3 .pn { display: inline-block; width: 150dp; white-space: nowrap; overflow: hidden; vertical-align: top; }
 .brow .c3 .pn .flag.s { margin-right: 7dp; }
@@ -413,3 +413,8 @@ div { display: block; }
 .r2help.good { color: #8fe08a; }
 .r2note span { display: block; padding: 6dp 14dp; border-radius: 8dp; font-size: 20dp; line-height: 25dp; font-weight: 700; font-style: italic; color: #0b1430; decorator: horizontal-gradient(#ffd23f #ff8f1f); }
 .r2note.notice span { decorator: none; background-color: #141b3d; border: 2dp #2a3466; font-style: normal; font-weight: 600; color: #d8ddf5; }   /* (a notice's words: Starting the match, catching up) */
+/* (a room's WATCH and JOIN at its row's right end; the one Enter takes, on the row selected, filled) */
+.brow .two { display: inline-block; font-size: 17dp; line-height: 22dp; padding: 1dp 10dp; margin: 0 0 0 6dp; border-radius: 5dp; border: 1dp #3a4682; color: #d8ddf5; }
+.foot .key.arrow { font-family: "JetBrains Mono"; }
+.brow.selected .two { border-color: #0b1026; color: #0b1026; }
+.brow.selected .two.act { background-color: #0b1026; color: #f2d14b; }
