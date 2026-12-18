@@ -547,11 +547,16 @@ bool R3dGpu::render(const video::Scene &scene, const video::Raster &prep, const 
 			SDL_GPUTextureSamplerBinding sb = { od, sampler };
 			int last_vp = -1;
 			SDL_GPUGraphicsPipeline *bound = nullptr;
+			// (the pipeline and viewport a range is drawn with: the rest of its draw's state is in its vertices)
+			auto pipeline_of = [&](const Range &rg) {
+				const bool layered_mesh = prep.draws[rg.draw].mesh->layered;
+				return quad_rendering && rg.quads ? (layered_mesh ? layered_q : plain_q) : (layered_mesh ? layered : plain);
+			};
 			for (size_t r = batch_first[b]; r < batch_end[b]; r++) {
 				const Range &rg = ranges[r];
 				const Raster::Draw &d = prep.draws[rg.draw];
 				const bool q = quad_rendering && rg.quads;
-				SDL_GPUGraphicsPipeline *p = q ? (d.mesh->layered ? layered_q : plain_q) : (d.mesh->layered ? layered : plain);
+				SDL_GPUGraphicsPipeline *p = pipeline_of(rg);
 				if (p != bound) {
 					SDL_BindGPUGraphicsPipeline(rp, p);
 					SDL_BindGPUFragmentSamplers(rp, 0, &sb, 1);
@@ -568,7 +573,16 @@ bool R3dGpu::render(const video::Scene &scene, const video::Raster &prep, const 
 					SDL_SetGPUScissor(rp, &sc);
 					last_vp = vi;
 				}
-				SDL_DrawGPUPrimitives(rp, uint32_t(rg.count), 1, uint32_t(rg.first), 0);
+				// the ranges after it drawn with the same state (pipeline and viewport) and next in the vertices, in the same
+				// draw: their triangles in the same order, so the same picture, in fewer draws (one a mesh before)
+				size_t count = rg.count;
+				while (r + 1 < batch_end[b]) {
+					const Range &nx = ranges[r + 1];
+					if (nx.first != rg.first + count || prep.draws[nx.draw].vp != d.vp || pipeline_of(nx) != p) break;
+					count += nx.count;
+					r++;
+				}
+				SDL_DrawGPUPrimitives(rp, uint32_t(count), 1, uint32_t(rg.first), 0);
 			}
 		};
 		for (int pri = 0; pri < 4; pri++) {
