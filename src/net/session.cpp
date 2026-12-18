@@ -586,7 +586,7 @@ void Session::check_hashes(bool work)
 						}
 						return h;
 					});
-				} catch (const std::system_error &) { hash_async = false; }   // (no thread to be had: a part a step, as before)
+				} catch (...) { hash_async = false; }   // (no thread to be had, or no memory for one: a part a step, as before)
 			}
 		}
 		if (hash_job.valid() && hash_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
