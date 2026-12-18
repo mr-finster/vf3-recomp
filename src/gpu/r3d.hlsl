@@ -484,10 +484,16 @@ BIND(0, 3) cbuffer Colour : register(b0, space3)
 {
 	float4 m0, m1, m2;   // the matrix's rows (xyz); m0.w the monitor's gamma, 0 for sRGB's curve
 };
-struct ColourIn
+struct ColourIn   // (as SDL's GPU renderer's vertex shader gives them: on Direct3D 12 by name, so its names; Vulkan and
+                  // Metal by place, as before)
 {
+#ifdef __spirv__
 	float4 colour : COLOR0;
 	float2 uv : TEXCOORD0;
+#else
+	float4 colour : TEXCOORD0;
+	float2 uv : TEXCOORD1;
+#endif
 };
 float3 from_srgb(float3 c) { return select(c <= 0.04045, c / 12.92, pow((c + 0.055) / 1.055, 2.4)); }
 float3 to_srgb(float3 c) { return select(c <= 0.0031308, c * 12.92, 1.055 * pow(c, 1.0 / 2.4) - 0.055); }

@@ -173,6 +173,12 @@ datafolder-test: $(BIN)/datafoldertest
 	$(BIN)/datafoldertest
 .PHONY: datafolder-test
 
+# shadertest: the CRT colours shader's DXIL inputs named as SDL's GPU renderer's vertex shader gives them (Direct3D 12)
+$(BIN)/shadertest: $(call objs,tools/shadertest.cpp)
+	@mkdir -p $(dir $@)
+	$(CXX) $(CXXFLAGS) $^ -o $@ $(LDLIBS)
+$(OBJ)/tools/shadertest.o: CXXFLAGS += $(SDL_CFLAGS)
+
 # updatetest: the update check's versions compared and GitHub's answers read (src/host/update_check.h); no network
 $(BIN)/updatetest: $(call objs,tools/updatetest.cpp)
 	@mkdir -p $(dir $@)
@@ -188,7 +194,8 @@ clean:
 # The tests, always from this tree's sources: langtest (the strings' tables and fonts), menutest (every page drawn and
 # checked, English; tools/langcheck.py for every language) and updatetest (the update check's versions and answers).
 # The default make builds none, and a menutest built before a change passes for a tree it isn't: run them through here
-test: $(BIN)/langtest $(BIN)/menutest $(BIN)/updatetest $(BIN)/lookstest $(BIN)/lanhinttest
+test: $(BIN)/shadertest $(BIN)/langtest $(BIN)/menutest $(BIN)/updatetest $(BIN)/lookstest $(BIN)/lanhinttest
+	$(BIN)/shadertest
 	$(BIN)/langtest
 	$(BIN)/updatetest
 	$(BIN)/lookstest
