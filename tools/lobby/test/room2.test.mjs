@@ -788,6 +788,11 @@ function start_bytes(match) {
 	const many = [];
 	for (let i = 0; i < 27; i++) many.push(await enter(A.code, 'Q' + i, {}, false));
 	check('limits: 34 members at most (the table\'s 2 and a line of 32), the 35th full', [Object.keys(rec(A.code).members).length, many.slice(-3).map((m) => m.status)], [34, [200, 409, 409]]);
+	// (an IPv6 home line: one /48, many /64s; counted as one address, as a Watch's watchers are)
+	const S6 = await create('A');
+	const six = [];
+	for (let i = 0; i < 9; i++) six.push(await enter(S6.code, 'V' + i, {}, false, `2001:db8:77:${i + 1}::5`));
+	check('limits: 8 members from one IPv6 /48 (each from its own /64), the 9th refused full', six.map((m) => m.status), [200, 200, 200, 200, 200, 200, 200, 200, 409]);
 	const R = await create('A');
 	const named = await enter(R.code, 'SHITHEAD');
 	check('limits: a blocked name shown as PLAYER', [named.state.table.b.name, rec(R.code).members[named.mid].who.name], ['PLAYER', 'PLAYER']);

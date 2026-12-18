@@ -983,7 +983,8 @@ export class Room {
 // the members' sockets, storage, the alarm, the Watch, the online count.
 const R2 = {
 	MEMBERS_MAX: 34,          // (the table's two and a line of QUEUE_MAX)
-	PER_ADDRESS: 8,           // (members of one room from one address, an IPv6 one by its /64: a LAN party's, not a script's line)
+	PER_ADDRESS: 8,           // (members of one room from one address, an IPv6 one by its /48 (a home line's many /64s one
+	                          // address, as a Watch's watchers): a LAN party's, not a script's line)
 	CONNECT_MS: 25000,        // (a new pair's both "started" within this from the holder's "connecting" (its arcade ending over), hotfix 4)
 	ENDING_MS: 60000,         // (and the holder's ending before it, 55 s at most (6d: 25 s of the game's frames, a slow machine's longer): a holder that never says connecting, an older game's)
 	DECIDE_MS: 25000,         // (the other result within this of the first: a game says its own again 3 s, 9 and 21 s after the first time
@@ -1567,7 +1568,7 @@ async function room2_route(env, req, url, op) {
 		const me = who(b, req);
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
 		if (r2_build_old(env, b, me.game)) return r2_update();   // (an older build: no room made, told to update)
-		const ask = { me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), aid: await player_id(req, '#room', 3),
+		const ask = { me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member', 3), aid: await player_id(req, '#room', 3),
 			listed: b.listed === true, locked: b.listed === true && b.locked === true, room: room_name(b.room), ready_ms: r2_ready_ms(+b.ready_ms, R2.READY_MS), region: region_of(req), build: r2_build(b.build), ...(r2_rules(b.rules) ? { rules: r2_rules(b.rules) } : {}) };
 		// (Rooms 2 rooms made from one address a day (an IPv6 one by its /48), CREATES_PER_DAY (ROOMS2_CREATES_PER_DAY): each
 		// one is the online count's to keep, so one address can't make them without end; the count not reached: not held up)
@@ -1596,7 +1597,7 @@ async function room2_route(env, req, url, op) {
 		if (!GAMES.test(me.game) || !me.version) return json({ error: 'bad' }, 400);
 		// (mid and mkey: the game's membership from before, a crash or a restart: taken back with its place if it's still a member)
 		const back = typeof b.mid === 'string' && typeof b.mkey === 'string' ? { mid: clean(b.mid, 16), mkey: clean(b.mkey, 64) } : {};
-		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member'), ...back, old: r2_build_old(env, b, me.game) }) });
+		return room(env, code).fetch('https://room/v2/enter', { method: 'POST', body: JSON.stringify({ me, caps: r2_caps(b.caps), sid: await player_id(req, me.name), pid: await player_id(req, '#member', 3), ...back, old: r2_build_old(env, b, me.game) }) });
 	}
 	const b = await body_of(req), code = normal_code(b && b.code);
 	if (!b) return json({ error: 'bad' }, 400);
@@ -3344,6 +3345,10 @@ export class Watch {
 		if (op === '/arm') {
 			const b = await req.json();
 			if (b.fresh === true && this.arm && now - (this.arm.used || 0) <= WATCH_IDLE_MS) return json({ error: 'taken' }, 409);   // (another's)
+			// (a Quick match's own watch code, armed and in use: never armed again by a room's. Its code is in the rooms list for
+			// anyone, and a /v1/host asking for it (want) opens a room under it, no room being there: its arming would close
+			// the match's feed and its watchers would lose it to whoever asked)
+			if (b.quick !== true && this.arm && this.arm.quick && now - (this.arm.used || 0) <= WATCH_IDLE_MS) return json({ error: 'taken' }, 409);
 			// (an arming older than the one it has (its number lower: sent before it, come late): refused, the newer key kept)
 			const an = Number.isSafeInteger(b.an) && b.an > 0 ? b.an : 0;
 			if (an && this.arm && this.arm.an && an < this.arm.an) return json({ error: 'stale' }, 409);

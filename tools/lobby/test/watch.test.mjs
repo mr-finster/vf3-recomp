@@ -316,6 +316,15 @@ check('peek: no such room', (await call('POST', '/v1/peek', { code: 'ZZZ222' }))
 		d = await online();
 		const q = (d.rooms || []).find((x) => x.watch === hs.wid);
 		check(game + ': its Quick match listed under its game, to watch only', q && [q.game, !!q.random, 'code' in q, q.p1.name, q.p2.country], [game, true, false, 'P1' + game.toUpperCase(), 'KR']);
+		// a stranger asking for its watch code as a room's (/v1/host want): the room may open, but the Quick match's Watch
+		// isn't armed again for it: no key for the stranger, the match's own host still sending, and still listed as a Quick match
+		const thief = await call('POST', '/v1/host', { ...g('THIEF' + game.toUpperCase(), { watchable: true, listed: true }), want: hs.wid }, '198.51.100.' + (200 + ipn), 'US');
+		check(game + ': a room asking for a Quick match\'s watch code: not given its Watch', [thief.body.wid === hs.wid, !!thief.body.wkey && thief.body.wid === hs.wid], [false, false]);
+		const still = await call('POST', `/v1/watch/push?w=${hs.wid}&k=${hs.wkey}`, push_bytes(0x99n + BigInt(ipn), 0, [1, 2], [], [0, 0, 0, 0, 0]));
+		check(game + ': the Quick match\'s host still sends to it', still.status, 200);
+		await settle();
+		const q2 = ((await online()).rooms || []).find((x) => x.watch === hs.wid);
+		check(game + ': still listed as the Quick match', q2 && [!!q2.random, q2.p1.name], [true, 'P1' + game.toUpperCase()]);
 	}
 }
 
