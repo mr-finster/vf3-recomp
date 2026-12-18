@@ -17,6 +17,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <set>
 #include <algorithm>
 #include <map>
@@ -202,6 +203,17 @@ struct Gen
 	struct Stub { sljit_jump *from; int kind; uint32_t pc, next; };
 	enum { STUB_END, STUB_TRIG, STUB_DYN_TRIG };
 	std::vector<Stub> stubs;
+	// the memory accesses' and the FP fast paths' slow ways, emitted after all the instructions (each entered by
+	// its jumps with the registers as they were there: S2 the effective address, S3 a store's value)
+	std::vector<std::function<void()>> cold;
+	void defer(std::vector<sljit_jump *> from, std::function<void()> body)
+	{
+		cold.push_back([this, from, body]() {
+			sljit_label *l = sljit_emit_label(C);
+			for (sljit_jump *j : from) sljit_set_label(j, l);
+			body();
+		});
+	}
 
 	const sljit_sw o_r = offsetof(State, r), o_cr = offsetof(State, cr), o_xer = offsetof(State, xer),
 		o_lr = offsetof(State, lr), o_ctr = offsetof(State, ctr), o_pc = offsetof(State, pc), o_npc = offsetof(State, npc),
@@ -403,9 +415,10 @@ struct Gen
 	enum Size { B, H, HA, W };
 	void load(uint32_t pc, Size sz, int rd, int ra_update)
 	{
-		load_with(pc, sz, ra_update, nullptr, [&]() { str(rd, SLJIT_R0); });
+		load_with(pc, sz, ra_update, nullptr, [this, rd]() { str(rd, SLJIT_R0); });
 	}
-	// The loaded value in R0: post() changes it (byte reversal), put() writes it where it goes
+	// The loaded value in R0: post() changes it (byte reversal), put() writes it where it goes (put is kept for the
+	// slow way, emitted later: it captures by value)
 	template <class Put>
 	void load_with(uint32_t pc, Size sz, int ra_update, void (*post)(Gen &), Put put)
 	{
@@ -420,17 +433,18 @@ struct Gen
 		if (post) post(*this);
 		put();
 		if (ra_update >= 0) str(ra_update, SLJIT_S2);
-		tail(pc, pc + 4, false);
-		sljit_set_label(slow, sljit_emit_label(C));
-		pcs(pc, pc + 4);
-		sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&cpu));
-		sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
-		call(SLJIT_ARGS2(32, P, 32), sz == B ? (void *)h_r8 : sz == W ? (void *)h_r32 : (void *)h_r16);
-		if (sz == HA) sljit_emit_op1(C, SLJIT_MOV32_S16, SLJIT_R0, 0, SLJIT_R0, 0);
-		if (post) post(*this);
-		put();
-		if (ra_update >= 0) str(ra_update, SLJIT_S2);
-		tail_dynamic(pc);
+		tail(pc, pc + 4, true);
+		defer({ slow }, [this, pc, sz, ra_update, post, put]() {
+			pcs(pc, pc + 4);
+			sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&cpu));
+			sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
+			call(SLJIT_ARGS2(32, P, 32), sz == B ? (void *)h_r8 : sz == W ? (void *)h_r32 : (void *)h_r16);
+			if (sz == HA) sljit_emit_op1(C, SLJIT_MOV32_S16, SLJIT_R0, 0, SLJIT_R0, 0);
+			if (post) post(*this);
+			put();
+			if (ra_update >= 0) str(ra_update, SLJIT_S2);
+			tail_dynamic(pc);
+		});
 	}
 	// The value in R0 (kept in S3 across calls)
 	void store(uint32_t pc, Size sz, int ra_update)
@@ -453,21 +467,23 @@ struct Gen
 		sljit_emit_op1(C, SLJIT_MOV_U8, SLJIT_R2, 0, SLJIT_MEM2(SLJIT_R2, SLJIT_R1), 0);
 		sljit_jump *hit = sljit_emit_cmp(C, SLJIT_NOT_EQUAL, SLJIT_R2, 0, SLJIT_IMM, 0);
 		sljit_set_label(above, sljit_emit_label(C));
-		tail(pc, pc + 4, false);
-		sljit_set_label(hit, sljit_emit_label(C));
-		pcs(pc, pc + 4);
-		sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&rec));
-		sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
-		call(SLJIT_ARGS2V(P, 32), (void *)h_codew);
-		tail_dynamic(pc);
-		sljit_set_label(slow, sljit_emit_label(C));
-		pcs(pc, pc + 4);
-		sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&cpu));
-		sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
-		sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R2, 0, SLJIT_S3, 0);
-		call(SLJIT_ARGS3V(P, 32, 32), sz == B ? (void *)h_w8 : sz == W ? (void *)h_w32 : (void *)h_w16);
-		if (ra_update >= 0) str(ra_update, SLJIT_S2);
-		tail_dynamic(pc);
+		tail(pc, pc + 4, true);
+		defer({ hit }, [this, pc]() {
+			pcs(pc, pc + 4);
+			sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&rec));
+			sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
+			call(SLJIT_ARGS2V(P, 32), (void *)h_codew);
+			tail_dynamic(pc);
+		});
+		defer({ slow }, [this, pc, sz, ra_update]() {
+			pcs(pc, pc + 4);
+			sljit_emit_op1(C, SLJIT_MOV, SLJIT_R0, 0, SLJIT_IMM, sljit_sw(&cpu));
+			sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R1, 0, SLJIT_S2, 0);
+			sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R2, 0, SLJIT_S3, 0);
+			call(SLJIT_ARGS3V(P, 32, 32), sz == B ? (void *)h_w8 : sz == W ? (void *)h_w32 : (void *)h_w16);
+			if (ra_update >= 0) str(ra_update, SLJIT_S2);
+			tail_dynamic(pc);
+		});
 	}
 	void ea_d(int ra, uint32_t op, bool update)   // S2 = (ra|0) + d
 	{
@@ -514,11 +530,8 @@ struct Gen
 		sljit_emit_op1(C, SLJIT_MOV_U32, SLJIT_R0, 0, SLJIT_MEM2(SLJIT_S1, SLJIT_R1), 0);
 		st(f_lo(rd), SLJIT_R0);
 		if (ra_update >= 0) str(ra_update, SLJIT_S2);
-		tail(pc, pc + 4, false);
-		sljit_label *l = sljit_emit_label(C);
-		sljit_set_label(slow, l);
-		sljit_set_label(slow2, l);
-		helper_full(pc, op);
+		tail(pc, pc + 4, true);
+		defer({ slow, slow2 }, [this, pc, op]() { helper_full(pc, op); });
 	}
 	void store_double(uint32_t pc, uint32_t op, int rs, int ra_update)
 	{
@@ -534,12 +547,8 @@ struct Gen
 		ld(SLJIT_R0, f_lo(rs));
 		sljit_emit_op1(C, SLJIT_MOV32, SLJIT_MEM2(SLJIT_S1, SLJIT_R1), 0, SLJIT_R0, 0);
 		if (ra_update >= 0) str(ra_update, SLJIT_S2);
-		tail(pc, pc + 4, false);
-		sljit_label *l = sljit_emit_label(C);
-		sljit_set_label(slow, l);
-		sljit_set_label(slow2, l);
-		sljit_set_label(slow3, l);
-		helper_full(pc, op);
+		tail(pc, pc + 4, true);
+		defer({ slow, slow2, slow3 }, [this, pc, op]() { helper_full(pc, op); });
 	}
 	// fmr, fneg, fabs, fnabs (Rc = 0): bits only
 	void fmove(uint32_t op, int t, int b, uint32_t x)
@@ -583,10 +592,8 @@ struct Gen
 		}
 		sljit_emit_fop1(C, SLJIT_MOV_F64, SLJIT_MEM1(SLJIT_S0), f_lo(t), SLJIT_FR0, 0);
 		fprf(t);
-		tail(pc, pc + 4, false);
-		sljit_label *l = sljit_emit_label(C);
-		for (auto *j : slow) sljit_set_label(j, l);
-		pure_helper_to(pc, op);
+		tail(pc, pc + 4, true);
+		defer(slow, [this, pc, op]() { pure_helper_to(pc, op); });
 	}
 	// FPSCR[FPRF] from FPR t (not a NaN): +-infinity, normal, denormal, zero
 	void fprf(int t)
@@ -646,9 +653,8 @@ struct Gen
 		sljit_emit_op2(C, SLJIT_SHL32, SLJIT_R0, 0, SLJIT_R0, 0, SLJIT_IMM, 12);
 		sljit_emit_op2(C, SLJIT_OR32, SLJIT_R1, 0, SLJIT_R1, 0, SLJIT_R0, 0);
 		st(o_fpscr, SLJIT_R1);
-		tail(pc, pc + 4, false);
-		sljit_set_label(nan, sljit_emit_label(C));
-		pure_helper_to(pc, op);
+		tail(pc, pc + 4, true);
+		defer({ nan }, [this, pc, op]() { pure_helper_to(pc, op); });
 	}
 	void pure_helper_to(uint32_t pc, uint32_t op)   // the handler, then on (not falling through)
 	{
@@ -840,7 +846,7 @@ struct Gen
 		case 34: case 35: ea_d(ra, op, p == 35); return load(pc, B, rd, p == 35 ? int(ra) : -1);   // lbz, lbzu
 		case 40: case 41: ea_d(ra, op, p == 41); return load(pc, H, rd, p == 41 ? int(ra) : -1);   // lhz, lhzu
 		case 42: case 43: ea_d(ra, op, p == 43); return load(pc, HA, rd, p == 43 ? int(ra) : -1);  // lha, lhau
-		case 48: case 49: ea_d(ra, op, p == 49); return load_with(pc, W, p == 49 ? int(ra) : -1, nullptr, [&]() { put_single(int(rd)); });  // lfs, lfsu
+		case 48: case 49: ea_d(ra, op, p == 49); return load_with(pc, W, p == 49 ? int(ra) : -1, nullptr, [this, rd]() { put_single(int(rd)); });  // lfs, lfsu
 		case 50: case 51: ea_d(ra, op, p == 51); return load_double(pc, op, rd, p == 51 ? int(ra) : -1);  // lfd, lfdu
 		case 52: case 53: ea_d(ra, op, p == 53); get_single(rd); return store(pc, W, p == 53 ? int(ra) : -1);  // stfs, stfsu
 		case 54: case 55: ea_d(ra, op, p == 55); return store_double(pc, op, rd, p == 55 ? int(ra) : -1);  // stfd, stfdu
@@ -976,11 +982,11 @@ struct Gen
 		case 151: case 183: ea_x(ra, rb, x == 183); ldr(SLJIT_R0, rd); store(pc, W, x == 183 ? int(ra) : -1); return true;  // stwx, stwux
 		case 215: case 247: ea_x(ra, rb, x == 247); ldr(SLJIT_R0, rd); store(pc, B, x == 247 ? int(ra) : -1); return true;  // stbx, stbux
 		case 407: case 439: ea_x(ra, rb, x == 439); ldr(SLJIT_R0, rd); store(pc, H, x == 439 ? int(ra) : -1); return true;  // sthx, sthux
-		case 534: ea_x(ra, rb, false); load_with(pc, W, -1, [](Gen &g) { sljit_emit_op1(g.C, SLJIT_REV32, SLJIT_R0, 0, SLJIT_R0, 0); }, [&]() { str(rd, SLJIT_R0); }); return true;  // lwbrx
-		case 790: ea_x(ra, rb, false); load_with(pc, H, -1, [](Gen &g) { sljit_emit_op1(g.C, SLJIT_REV32_U16, SLJIT_R0, 0, SLJIT_R0, 0); }, [&]() { str(rd, SLJIT_R0); }); return true;  // lhbrx
+		case 534: ea_x(ra, rb, false); load_with(pc, W, -1, [](Gen &g) { sljit_emit_op1(g.C, SLJIT_REV32, SLJIT_R0, 0, SLJIT_R0, 0); }, [this, rd]() { str(rd, SLJIT_R0); }); return true;  // lwbrx
+		case 790: ea_x(ra, rb, false); load_with(pc, H, -1, [](Gen &g) { sljit_emit_op1(g.C, SLJIT_REV32_U16, SLJIT_R0, 0, SLJIT_R0, 0); }, [this, rd]() { str(rd, SLJIT_R0); }); return true;  // lhbrx
 		case 662: ea_x(ra, rb, false); ldr(SLJIT_R0, rd); sljit_emit_op1(C, SLJIT_REV32, SLJIT_R0, 0, SLJIT_R0, 0); store(pc, W, -1); return true;  // stwbrx
 		case 918: ea_x(ra, rb, false); ldr(SLJIT_R0, rd); sljit_emit_op1(C, SLJIT_REV32_U16, SLJIT_R0, 0, SLJIT_R0, 0); store(pc, H, -1); return true;  // sthbrx
-		case 535: case 567: ea_x(ra, rb, x == 567); load_with(pc, W, x == 567 ? int(ra) : -1, nullptr, [&]() { put_single(int(rd)); }); return true;  // lfsx, lfsux
+		case 535: case 567: ea_x(ra, rb, x == 567); load_with(pc, W, x == 567 ? int(ra) : -1, nullptr, [this, rd]() { put_single(int(rd)); }); return true;  // lfsx, lfsux
 		case 663: case 695: ea_x(ra, rb, x == 695); get_single(rd); store(pc, W, x == 695 ? int(ra) : -1); return true;  // stfsx, stfsux
 		case 599: case 631: ea_x(ra, rb, x == 631); load_double(pc, op, rd, x == 631 ? int(ra) : -1); return true;  // lfdx, lfdux
 		case 727: case 759: ea_x(ra, rb, x == 759); store_double(pc, op, rd, x == 759 ? int(ra) : -1); return true;  // stfdx, stfdux
@@ -1020,6 +1026,10 @@ struct Gen
 				sljit_emit_op1(C, SLJIT_MOV_U8, SLJIT_MEM0(), sljit_sw(&h->second->ran), SLJIT_IMM, 1);
 			insn(a, image[a >> 2]);
 		}
+		// the slow ways (before the stubs, exits and dispatches they add are bound; the last instruction's code
+		// never falls through, but if it did it would go out, as before)
+		to_exit.push_back(sljit_emit_jump(C, SLJIT_JUMP));
+		for (auto &f : cold) f();
 		// the out-of-line pieces
 		sljit_label *exit = sljit_emit_label(C);
 		sljit_emit_return_void(C);
