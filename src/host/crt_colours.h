@@ -538,14 +538,17 @@ public:
 		return true;
 	}
 	bool failed() const { return fail; }   // (not on this renderer: the menu says so)
-	void lost() { state = nullptr; shader = nullptr; for_ren = nullptr; set_p = -1; prog = 0; out = nullptr; }   // (the renderer's device reset, or a new renderer)
+	void lost()   // (the renderer's device reset: its texture let go, as the others' are, made again when next drawn)
+	{
+		if (out) SDL_DestroyTexture(out);
+		state = nullptr; shader = nullptr; for_ren = nullptr; set_p = -1; prog = 0; out = nullptr;
+	}
 	void release()   // (before the renderer goes)
 	{
 		if (state) SDL_DestroyGPURenderState(state);
 		if (shader && for_ren) if (SDL_GPUDevice *gd = SDL_GetGPURendererDevice(for_ren)) SDL_ReleaseGPUShader(gd, shader);
 		if (prog) { SDL_FlushRenderer(for_ren); f.DeleteProgram(prog); }
-		if (out) SDL_DestroyTexture(out);
-		lost();
+		lost();   // (and out with it)
 	}
 
 private:
