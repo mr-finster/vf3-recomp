@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <future>
 #include <map>
 #include <string>
 #include <utility>
@@ -43,7 +44,8 @@ struct Game
 	// One frame, with both players' inputs; resim: a frame run again after a rollback (no picture or sound needed)
 	virtual void advance(const uint16_t input[2], bool resim) = 0;
 	// The bytes at a state's start the desync check leaves out (the game's own bookkeeping, not the same on both
-	// sides); the rest is hashed in a few parts, one a frame (a whole state at once was a frame's worst cost)
+	// sides); the rest is hashed in a few parts, on a thread of its own (a whole state at once on the game's thread was
+	// a frame's worst cost). Called on the game's thread, as the hash starts
 	virtual size_t hash_skip() const { return 0; }
 	// The other side's extra (Identity::extra), before begin on both sides: a game's choices that change how its
 	// match starts (VF1's: each player's fighter). Empty from a side that sends none
@@ -124,7 +126,9 @@ public:
 		int rollback_max = 0;  // the most in the last second
 		int ahead = 0;         // frames this side is ahead of the other (time sync)
 		double lead = 0;       // the same, not rounded: what soft_sync slows for
-		// what this side's steps cost, ms in all (for a log: where a slow machine's time goes)
+		// what this side's steps cost, ms in all (for a log: where a slow machine's time goes); hash_ms: the desync check's
+		// on this thread (a hash started and its result taken, and any wait for one a save needed done: the hashing
+		// itself is on a thread of its own)
 		double save_ms = 0, run_ms = 0, resim_ms = 0, hash_ms = 0, step_max_ms = 0;
 		// the same, of late (the fight's, not the menus'): a step's save and frame, and each frame a rollback runs again
 		double step_recent_ms = 0, resim_recent_ms = 0;
@@ -252,6 +256,12 @@ private:
 	uint32_t next_check = 0;
 	struct { bool on = false; uint32_t frame = 0; int part = 0; uint64_t h = 0; } hashing;   // (one in parts)
 	static constexpr int HASH_PARTS = 4;
+	// A checkpoint's state hashed whole on a thread of its own, the same parts so the same value (hashing.on while it
+	// runs); its ring slot isn't saved over till it's done (hash_wait). Declared after the ring: destroyed, so waited
+	// for, first. VFNET_HASH_ON_STEP=1 (hash_async false): a part each step on this thread, as before
+	std::future<uint64_t> hash_job;
+	bool hash_async = true;
+	void hash_wait(uint32_t slot);   // (a slot about to be saved over: its hash, if one's running on it, done first)
 	std::map<uint32_t, uint64_t> my_hash, their_hash;
 
 	// round trips: the other's last clock, when it came
@@ -280,7 +290,7 @@ private:
 	void got_inputs(uint32_t first, const uint16_t *in, uint32_t n);
 	void start_running();
 	void run_frame(uint32_t f, bool resim);
-	void check_hashes(bool work);   // work: a part of a hash done now (a step's; a packet's only compares)
+	void check_hashes(bool work);   // work: a hash started now, or a part of one done (a step's; a packet's only compares)
 	uint16_t remote_input(uint32_t f) const;
 };
 

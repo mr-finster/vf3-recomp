@@ -5,7 +5,9 @@
 #include <cstdio>
 #include <cstring>
 #include <chrono>
+#include <cstdlib>
 #include <random>
+#include <system_error>
 
 namespace vfnet {
 
@@ -114,6 +116,7 @@ Session::Session(Link &link, Game &game, const Identity &me_, const Config &cfg_
 	cfg.checksum_every = std::max(cfg.checksum_every, 1);
 	ring.resize(size_t(cfg.max_rollback) + 2);
 	ring_frame.assign(ring.size(), UINT32_MAX);
+	hash_async = getenv("VFNET_HASH_ON_STEP") == nullptr;
 	if (!host) {   // (the guest's token, at random: the host takes it from the hello)
 		token = cfg.token ? cfg.token : random64();
 		have_token = true;
@@ -239,7 +242,7 @@ void Session::start_running()
 	st = State::running;
 	local.assign(size_t(cfg.delay), 0);   // (the first delay frames: nothing pressed)
 	// the rollback's buffers made now, not in the match's first frames (a state is tens of MB: making them as the
-	// frames first ran held the first frames up, 0.2 s)
+	// frames first ran held the first frames up, 0.2 s). (No hash is running yet: one starts only in a running step)
 	for (auto &r : ring) game.save(r);
 	events.push_back({ Event::connected, their_name });
 }
@@ -561,15 +564,45 @@ void Session::check_hashes(bool work)
 			hashing.h = 0x9E3779B97F4A7C15ull;
 			next_check += uint32_t(cfg.checksum_every);
 		}
-	} else if (work && hashing.on && cur - hashing.frame > R)
-		hashing.on = false;   // (it stalled out of the ring: not checked)
+	} else if (work && hashing.on && !hash_async && cur - hashing.frame > R)
+		hashing.on = false;   // (it stalled out of the ring: not checked. On its own thread it goes on: hash_wait)
+	// the whole state on a thread of its own, the parts as below (the same value): started as its frame's chosen, the
+	// result taken once it's done (here, or by hash_wait before its slot's saved over)
+	if (hash_async && hashing.on) {
+		const auto t0 = Clock::now();
+		if (!hash_job.valid()) {
+			const uint32_t slot = hashing.frame % R;
+			if (ring_frame[slot] != hashing.frame) hashing.on = false;   // (not its state there: not checked)
+			else {
+				const std::vector<uint8_t> *st = &ring[slot];
+				const size_t skip = std::min(st->size(), game.hash_skip());
+				try {
+					hash_job = std::async(std::launch::async, [st, skip] {
+						const size_t n = st->size() - skip;
+						uint64_t h = 0x9E3779B97F4A7C15ull;
+						for (int part = 0; part < HASH_PARTS; part++) {
+							const size_t a = skip + n * size_t(part) / HASH_PARTS, b = skip + n * size_t(part + 1) / HASH_PARTS;
+							h = (h ^ hash64(st->data() + a, b - a)) * 0x100000001B3ull;
+						}
+						return h;
+					});
+				} catch (const std::system_error &) { hash_async = false; }   // (no thread to be had: a part a step, as before)
+			}
+		}
+		if (hash_job.valid() && hash_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+			my_hash[hashing.frame] = hash_job.get();
+			hashing.on = false;
+			while (my_hash.size() > 64) my_hash.erase(my_hash.begin());
+		}
+		stats_.hash_ms += ms_since(t0);
+	}
 	// (the parts left spread over the steps the slot has left: not three at once on the last one, a hitch)
 	int budget = 1;
-	if (work && hashing.on) {
+	if (work && hashing.on && !hash_async) {
 		const int steps_left = std::max(1, int(R) - 1 - int(cur - hashing.frame));
 		budget = (HASH_PARTS - hashing.part + steps_left - 1) / steps_left;
 	}
-	while (work && hashing.on && budget-- > 0) {
+	while (work && hashing.on && !hash_async && budget-- > 0) {
 		const auto t0 = Clock::now();
 		if (ring_frame[hashing.frame % R] != hashing.frame) { hashing.on = false; break; }   // (not its state there: not checked)
 		const std::vector<uint8_t> &st = ring[hashing.frame % R];
@@ -587,11 +620,24 @@ void Session::check_hashes(bool work)
 		auto m = my_hash.find(it->first);
 		if (m == my_hash.end()) { ++it; continue; }
 		if (m->second != it->second) {
+			// (this side's hash sent first, so the other side finds it too, not only a lost connection 8 s on: with the
+			// hash made on its own thread both sides have theirs at much the same time, and this one's may not have gone)
+			send_inputs();
 			finish(End::desync, "The match went out of step (a desync) at frame " + std::to_string(it->first) + ".");
 			return;
 		}
 		it = their_hash.erase(it);
 	}
+}
+
+void Session::hash_wait(uint32_t slot)
+{
+	if (!hash_job.valid() || !hashing.on || hashing.frame % uint32_t(ring.size()) != slot) return;
+	const auto t0 = Clock::now();
+	my_hash[hashing.frame] = hash_job.get();
+	hashing.on = false;
+	while (my_hash.size() > 64) my_hash.erase(my_hash.begin());
+	stats_.hash_ms += ms_since(t0);
 }
 
 bool Session::step(uint16_t input)
@@ -616,7 +662,7 @@ bool Session::step(uint16_t input)
 			// (a frame whose inputs are all here now is never gone back to again, a rollback starting at the first
 			// not yet here: its state's kept only if the desync check wants it; a save each is a ms or two on a Deck)
 			const bool wanted = g >= remote.size() || g == next_check || (hashing.on && g == hashing.frame);
-			if (g != from && wanted) { game.save(ring[g % R]); ring_frame[g % R] = g; }
+			if (g != from && wanted) { hash_wait(g % R); game.save(ring[g % R]); ring_frame[g % R] = g; }
 			else if (g != from) ring_frame[g % R] = UINT32_MAX;   // (what's there is another frame's now)
 			run_frame(g, true);
 		}
@@ -677,6 +723,7 @@ bool Session::step(uint16_t input)
 		}
 	}
 
+	hash_wait(cur % R);   // (hash_ms's, not the save's)
 	const auto t0 = Clock::now();
 	game.save(ring[cur % R]);
 	ring_frame[cur % R] = cur;
