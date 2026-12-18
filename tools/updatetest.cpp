@@ -33,6 +33,9 @@ int main()
 		{ "v0.1.23-alpha-beta3", "v0.1.23-alpha-rc1", -1 }, { "v0.1.23-alpha-rc1", "v0.1.23-alpha", -1 }, { "v0.1.24-alpha", "v0.1.23-alpha-beta1", 1 },
 		{ "v1.9.0-beta1", "v1.9.0", -1 }, { "v1.9.0-beta1", "v1.8.0", 1 }, { "v1.9.0-beta1", "v1.9.0-beta2", -1 }, { "v1.9.0-beta", "v1.9.0-beta1", -1 },
 		{ "v0.1.24-beta1", "v0.1.24", -1 }, { "v0.1.24-beta1", "v0.1.23", 1 }, { "v1.9.0-rc1", "v1.9.0-beta9", 1 }, { "v1.9.0-beta.1", "v1.9.0", -1 },
+		// v1.0.0, VF2's and VF3's after their v0.1.x: newer than every one of those and their betas, its own betas below it
+		{ "v1.0.0", "v0.1.26", 1 }, { "v1.0.0", "v0.1.23-alpha", 1 }, { "v0.1.27", "v1.0.0", -1 }, { "v1.0.0", "v0.1.23-alpha-beta2", 1 },
+		{ "v1.0.0-beta1", "v0.1.26", 1 }, { "v1.0.0-beta1", "v1.0.0", -1 }, { "v1.0.1", "v1.0.0", 1 }, { "v1.0.0", "v1.0.0", 0 },
 	};
 	for (const auto &c : cmp) {
 		version a, b;

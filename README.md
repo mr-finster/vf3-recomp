@@ -75,7 +75,7 @@ as Supermodel's New3D documents it, where the reference build used OpenGL's).
 ## Practice
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/practice.jpg" alt="Practice in Virtua Fighter 3 Recomp: the input display on the left, and a hit's damage with the rule behind it" width="800">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v1.0.0/practice.jpg" alt="Practice in Virtua Fighter 3 Recomp: the input display on the left, and a hit's damage with the rule behind it" width="800">
 </p>
 
 **Practice**, on the menu's main page, is a fight against a dummy in Revision D or Team Battle, with no clock or
@@ -90,11 +90,11 @@ fight), the dummy's fighter and the stage. Start in a Practice fight puts both f
 Practice is offline only.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/hitboxes.jpg" alt="Practice with Hitboxes on: the game's collision spheres drawn over both fighters" width="800">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v1.0.0/hitboxes.jpg" alt="Practice with Hitboxes on: the game's collision spheres drawn over both fighters" width="800">
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v0.1.24/practice-menu.jpg" alt="Practice's menu: the dummy, recordings, Counter hit, Hitboxes, the dummy's fighter, the stage and the displays" width="800">
+  <img src="https://raw.githubusercontent.com/mr-finster/vf3-recomp/media/v1.0.0/practice-menu.jpg" alt="Practice's menu: the dummy, recordings, Counter hit, Hitboxes, the dummy's fighter, the stage and the displays" width="800">
 </p>
 
 ## Play
