@@ -646,7 +646,9 @@ std::string Online::turn_json() const
 std::string Online::me_json(const std::string &extra) const
 {
 	std::vector<std::string> cands = room ? room->candidates() : std::vector<std::string>();
-	if (random) {   // (a stranger isn't told this side's own network's address: only a friend by code, who may share it)
+	// (a stranger isn't told this side's own network's address: only a friend by code, who may share it. A Rooms 2 room's
+	// match is with strangers too (its room joined by anyone): the same. Two on the same network still meet by the hint)
+	if (random || r2) {
 		auto lan = [](const std::string &a) {
 			unsigned b[4];
 			if (sscanf(a.c_str(), "%u.%u.%u.%u", &b[0], &b[1], &b[2], &b[3]) == 4)
@@ -3406,8 +3408,7 @@ menu_page join_address_page(Online &o, OnlineSettings &s, game_menu &menu, std::
 		changed();
 		tr::line err;
 		if (!o.join(s, err)) { t->problem = err.str(); return; }
-		menu.pop();   // (this page, and Play by address: the Online screen, joining)
-		menu.pop();
+		while (menu.depth() > 1 && menu.top_name() != tr::P_ONLINE.c_str()) menu.pop();   // (this page, Play by address and More: the Online screen, joining)
 		again(o, s, menu, changed);
 	};
 	for (char ch : ADDRESS_PAD)
@@ -3442,7 +3443,7 @@ menu_page address_page(Online &o, OnlineSettings &s, game_menu &menu, std::funct
 			named(s, menu, changed, [&o, &s, &menu, problem, changed] {
 				tr::line err;
 				if (!o.host(s, err)) { *problem = err.str(); return; }
-				menu.pop();   // (this page: the Online screen, waiting)
+				while (menu.depth() > 1 && menu.top_name() != tr::P_ONLINE.c_str()) menu.pop();   // (this page and More: the Online screen, waiting)
 				again(o, s, menu, changed);
 			});
 		} };
@@ -3712,7 +3713,7 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 		ready = add({ tr::BUTTON_READY_NOW, "", {}, {}, [&o, redo] { o.room2_ready(); redo(); } }, "r2.ready");
 		not_now = add({ tr::BUTTON_NOT_NOW, "", {}, {}, [&o, &menu, redo] { o.room2_set_ready(false); menu.toast(tr::line(tr::ROOM2_AWAY_SAID).str(), 6); redo(); } }, "r2.notnow");
 	} else if (member && !watcher)
-		ready = add({ m->me_ready ? tr::BUTTON_READY_ON : tr::BUTTON_READY_OFF, "", {}, {}, [&o, redo] { if (o.room2()) o.room2_set_ready(!o.room2()->me_ready); redo(); } }, "r2.ready");
+		ready = add({ m->me_ready ? tr::BUTTON_READY_ON : tr::BUTTON_READY_OFF, "", {}, {}, [&o, redo] { o.room2_toggle_ready(); redo(); } }, "r2.ready");
 	if (watcher) join = add({ tr::BUTTON_JOIN_LINE, "", {}, {}, [&o, redo] { o.room2_line(true); redo(); } }, "r2.join");
 	if ((in_line || watcher) && !o.watching() && m->has_a && m->has_b) watch = add({ tr::BUTTON_WATCH, "", {}, {}, [&o, &menu] { o.room2_watch(true); menu.close(); } }, "r2.watch");   // (hotfix 5: the page closed at once, the VS screen and its catching up in its place)
 	if (in_line) leave_line = add({ tr::BUTTON_LEAVE_LINE, "", {}, {}, [&o, redo] { o.room2_line(false); redo(); } }, "r2.leaveline");
@@ -3827,7 +3828,9 @@ struct Browser
 	int drawn = -1, players = -2;  // (the list's version the page was made with; the count playing at random it showed: keep_up)
 };
 Browser &browser() { static Browser b; return b; }
-std::string room_key(const Online::RoomRow &r) { return r.code + "|" + r.watch + "|" + r.name[0]; }
+// (a Rooms 2 room by its code and name: its name[0] is whoever's at the table's seat A, and a key changing with the table
+// lost the selection (back to Quick match) and counted the room new again)
+std::string room_key(const Online::RoomRow &r) { return r.v2 ? "2|" + r.code + "|" + r.room : r.code + "|" + r.watch + "|" + r.name[0]; }
 
 // This game's rooms that this version can join or watch (an older version's not shown), by the filter: the open ones
 // first, the nearest first, the newest; then the matches, the most watched first
@@ -3987,12 +3990,19 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 	p.items.push_back({ tr::FILTER_ALL, "", {}, {}, filter(0) });
 	p.items.push_back({ tr::FILTER_OPEN, "", {}, {}, filter(1) });
 	p.items.push_back({ tr::FILTER_PLAYING, "", {}, {}, filter(2) });
-	for (const Online::RoomRow &r : rows)
+	// (each room's items with an id, its key's: a click held while the list came again goes to the room it was on, not to
+	// whichever is in its place now (every Quick match row's label the same, a row's JOIN and WATCH the room's title))
+	for (const Online::RoomRow &r : rows) {
 		p.items.push_back({ room_title(r), "", {}, {}, [&o, &s, &menu, r, problem, changed] { room_act(o, s, menu, changed, r, problem, r.v2 || joins_and_watches(o, r)); } });   // (a Rooms 2 room: entered, its line and its match watched, not watched from outside)
+		p.items.back().id = "room " + room_key(r);
+	}
 	const int n = int(rows.size());
-	// (each row's WATCH, an item of its own after all the rows': row i's is n further on)
-	for (const Online::RoomRow &r : rows)
+	// (each row's WATCH, an item of its own after all the rows': row i's is n further on; an id only while it's shown, a
+	// WATCH gone not kept selected when the page is made again: its row's JOIN then, as browser_page's start)
+	for (const Online::RoomRow &r : rows) {
 		p.items.push_back({ room_title(r), "", {}, {}, [&o, &s, &menu, r, problem, changed] { room_act(o, s, menu, changed, r, problem, !joins_and_watches(o, r) && r.v2); } });
+		if (joins_and_watches(o, r)) p.items.back().id = "watch " + room_key(r);
+	}
 	p.start = sel_row >= 0 ? B_ROW0 + sel_row + (b.sel_watch && joins_and_watches(o, rows[size_t(sel_row)]) ? n : 0) : std::min(b.sel_item, B_ROW0 - 1);
 	auto to_row = [&menu, n](int row) {   // (a room selected, the window following it)
 		if (n == 0) return;
@@ -4135,6 +4145,9 @@ bool keep_up(Online &o, OnlineSettings &s, game_menu &menu, const std::function<
 {
 	// (the Online page is the browser only with nothing on, no try that failed and no match just over: page's own order)
 	if (o.phase() != Online::Phase::off || !o.join_failure().empty() || o.last_match().any) return false;
+	// (in a Rooms 2 room the Online page is the room's, made again by its own version (main.cpp's room2_version): the
+	// browser's drawn never caught up with it, and the page was made again every pass; nor the rooms list asked for)
+	if (o.in_room2()) return false;
 	o.rooms_list(s);
 	Browser &b = browser();
 	if (o.rooms_version() != b.drawn) { menu.replace(make(), -1); return true; }   // (the room selected kept: browser_page)

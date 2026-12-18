@@ -279,6 +279,8 @@ void stopped(const std::string &data)
 bool take(const std::string &data, std::string &url)
 {
 	if (atol(read_file(pid_file(data)).c_str()) != own_pid()) running(data);   // (the copy links went to gone: this one's now)
+	// (another copy still the one running (this one started without a link): its link left for it)
+	if (atol(read_file(pid_file(data)).c_str()) != own_pid()) return false;
 	std::error_code ec;
 	if (!std::filesystem::exists(link_file(data), ec)) return false;
 	const auto at = std::filesystem::last_write_time(link_file(data), ec);

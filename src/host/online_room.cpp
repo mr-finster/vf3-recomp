@@ -1403,6 +1403,7 @@ bool Online::room2_ready()
 	if (!r2 || !r2->ready_you || r2->ready_sent) return false;
 	const int left = room2_ready_left();
 	r2->ready_sent = true;
+	r2->ready_at = now;
 	r2->version++;   // (the room page's READY NOW gone: seated in a moment)
 	room2_send("ready", "", true);
 	if (r2 && !r2->outbox.empty() && r2->outbox.back().op == "ready") r2->outbox.back().now = true;   // (its own op: sent again only while still called)
@@ -1416,11 +1417,22 @@ void Online::room2_set_ready(bool on, const std::string &extra)
 	if (!r2 || r2->mid.empty()) return;
 	r2->me_ready = on;
 	r2->away_asked = now;
+	if (on) r2->ready_at = now;
 	if (!on && r2->ready_you) r2->ready_sent = true;   // (the countdown taken down at once)
 	room2_send(on ? "ready" : "away", on ? std::string() : extra, true);
 	r2->me_ready = on;   // (as asked, till the lobby's state shows it: room2_ops)
 	r2->version++;
 	log(std::string("Rooms 2: ") + (on ? "READY: on" : "READY: off (AWAY)"));
+}
+
+// The room page's READY toggle: off ignored at the table, while called, or within 4 s of saying READY (a mashed Start
+// or A landing on the toggle the page just selected would send AWAY and void the match). SKIP THIS TURN and NOT NOW
+// still set AWAY on purpose
+void Online::room2_toggle_ready()
+{
+	if (!r2) return;
+	if (r2->me_ready && (r2->pos == 0 || room2_ready_left() >= 0 || now - r2->ready_at < 4000)) { log("Rooms 2: READY: off ignored (at the table, called, or just said READY)"); return; }
+	room2_set_ready(!r2->me_ready);
 }
 
 int Online::room2_ready_left() const

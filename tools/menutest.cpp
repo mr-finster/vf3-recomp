@@ -635,6 +635,31 @@ int main(int argc, char **argv)
 	// by address: hosting, then joining a host that isn't there
 	tr::line err;
 	setenv("VF3_TEST_LAN", "192.168.1.20=eth0", 1);   // (the addresses shown: these, not this machine's)
+	{   // Host and Join from Play by address: one Online page after, not two (More and Play by address gone)
+		const size_t d0 = gm.depth();
+		auto to_address = [&] {
+			gm.select_row(1);
+			for (int i = 0; i < 3; i++) key(SDL_SCANCODE_RIGHT);
+			key(SDL_SCANCODE_RETURN);   // (More)
+			key(SDL_SCANCODE_RETURN);   // (Play by address)
+		};
+		to_address();
+		key(SDL_SCANCODE_RETURN);   // (Host)
+		check(o.phase() == Online::Phase::hosting && top() == tr::P_ONLINE.c_str() && gm.depth() == d0,
+		      ("Host by address: one Online page, hosting (" + std::to_string(gm.depth()) + " pages)").c_str());
+		o.stop();
+		again();
+		to_address();
+		key(SDL_SCANCODE_DOWN);
+		key(SDL_SCANCODE_RETURN);   // (Join)
+		text("192.168.1.20");
+		key(SDL_SCANCODE_RETURN);
+		check(o.phase() == Online::Phase::joining && top() == tr::P_ONLINE.c_str() && gm.depth() == d0,
+		      ("Join by address: one Online page, joining (" + std::to_string(gm.depth()) + " pages)").c_str());
+		o.stop();
+		s.address.clear();
+		again();
+	}
 	if (!o.host(s, err)) fprintf(stderr, "menutest: hosting: %s\n", err.en().c_str());
 	again();
 	shot("address_hosting.png", w, h);
@@ -1170,6 +1195,21 @@ int main(int argc, char **argv)
 		check(now_row >= 0 && now_row < int(rows.size()) && rows[size_t(now_row)].name[0] + "/" + rows[size_t(now_row)].room == was,
 		      ("a new list: the room selected still selected (" + std::to_string(now_row) + ")").c_str());
 		shot("browser_new.png", w, h);
+		if (now_row >= 0 && now_row < int(rows.size())) {   // a Rooms 2 room's row: kept selected as its table changes (its key its code and name, not seat A's player)
+			const Online::RoomRow kept = rows[size_t(now_row)];
+			rows[size_t(now_row)].v2 = true;
+			o.set_rooms(rows);
+			gm.replace(online_menu::page(o, s, gm, changed), -1);
+			gm.select_row(8 + now_row);
+			rows[size_t(now_row)].name[0] = "SOMEONE";   // (another at the table's seat A)
+			o.set_rooms(rows);
+			gm.replace(online_menu::page(o, s, gm, changed), -1);
+			check(gm.selected() == 8 + now_row, ("Rooms 2: a room's table changed, the room still selected (" + std::to_string(gm.selected() - 8) + ")").c_str());
+			rows[size_t(now_row)] = kept;
+			o.set_rooms(rows);
+			gm.replace(online_menu::page(o, s, gm, changed), -1);
+			gm.select_row(8 + now_row);
+		}
 		pad(SDL_GAMEPAD_BUTTON_NORTH);   // (Y: the room's own page)
 		check(top() == tr::P_ROOM.c_str(), "Y: the room's own page");
 		shot("room_view.png", w, h);
@@ -1729,9 +1769,10 @@ int main(int argc, char **argv)
 		links::running(dir.string());
 		check(pid_in() == long(first), "a second copy on the data folder: the first left as the one links go to");
 		check(links::hand_over(dir.string(), "vf3recomp://vf3/join/KXQ4M7"), "a link handed to the first");
+		std::string url;
+		check(!links::take(dir.string(), url) && fs::exists(dir / "link.txt", ec), "the second copy doesn't take the first's link (left for it)");
 		kill(first, SIGKILL);
 		waitpid(first, nullptr, 0);
-		std::string url;
 		links::take(dir.string(), url);
 		check(pid_in() == long(getpid()), "the first gone: the second takes its place");
 		fs::remove_all(dir, ec);
@@ -1760,6 +1801,10 @@ int main(int argc, char **argv)
 			key(SDL_SCANCODE_RETURN);
 			check(o.room2_ready_left() < 0 && o.room2()->me_ready && o.room2()->pending("ready") && !o.room2()->pending("away"),
 			      "Rooms 2: called: the first button is READY NOW (ready said, seated at once), not AWAY");
+			const bool on_toggle = gm.selected() == 0;
+			if (on_toggle) key(SDL_SCANCODE_RETURN);   // (a mashed Start / A: on the READY toggle the page has now)
+			check(on_toggle && o.room2()->me_ready && !o.room2()->pending("away"),
+			      "Rooms 2: a second press just after READY NOW isn't READY: off (AWAY would void the match)");
 			o.set_room2_test("");
 		}
 		{   // the page made again as the room changes keeps the button selected (by its id), wherever it is now; a state that
