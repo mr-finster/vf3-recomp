@@ -118,17 +118,26 @@ void to_host_words(std::vector<uint8_t> &v)
 	}
 }
 
+std::string parents_also;   // (also_parents_in)
+
 // A clone's other ROMs, from its parent's zip beside it (a split set: vf3tb.zip with only Team Battle's own ROMs,
-// vf3.zip in the same folder)
+// vf3.zip in the same folder), else from the folder also_parents_in named
 std::string parent_zip(const std::string &path, const m3::Profile &profile)
 {
 	if (!profile.parent) return {};
-	const std::filesystem::path p = std::filesystem::path(path).parent_path() / (std::string(profile.parent) + ".zip");
+	const std::string name = std::string(profile.parent) + ".zip";
 	std::error_code ec;
-	return std::filesystem::is_regular_file(p, ec) && !std::filesystem::equivalent(p, path, ec) ? p.string() : std::string();
+	for (const std::filesystem::path &dir : { std::filesystem::path(path).parent_path(), std::filesystem::path(parents_also) }) {
+		if (dir.empty()) continue;
+		const std::filesystem::path p = dir / name;
+		if (std::filesystem::is_regular_file(p, ec) && !std::filesystem::equivalent(p, path, ec)) return p.string();
+	}
+	return {};
 }
 
 } // namespace
+
+void also_parents_in(const std::string &dir) { parents_also = dir; }
 
 std::vector<const m3::Profile *> sets_in(const std::string &path)
 {

@@ -25,5 +25,8 @@ result load(const std::string &zip, const m3::Profile &profile = m3::VF3_REV_D);
 // The programs a zip holds whole (every ROM's CRC in its directory, or a clone's in its parent's zip beside it),
 // from the zips' directories only: load() still checks each ROM's data
 std::vector<const m3::Profile *> sets_in(const std::string &zip);
+// A clone's parent's zip looked for in this folder too, when it isn't beside the clone's (the player's ROM folder's
+// vf3.zip, Game > Add Team Battle's split vf3tb.zip in the data folder's roms); empty: beside it only
+void also_parents_in(const std::string &dir);
 
 } // namespace romset

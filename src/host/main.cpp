@@ -1157,16 +1157,18 @@ bool first_launch(const std::string &data, const std::string &keep, const std::s
 }
 
 // The programs the zip and the set zips beside it hold (each with the zip it loads from: its own name's first),
-// in the profiles' order
-std::vector<std::pair<const m3::Profile *, std::string>> game_zips(const std::string &zip)
+// in the profiles' order. `also`: a folder a set's zip not beside it is looked for in (the data folder's roms, where
+// Game > Add Team Battle puts vf3tb.zip when the game is the player's ROM folder's)
+std::vector<std::pair<const m3::Profile *, std::string>> game_zips(const std::string &zip, const std::filesystem::path &also = {})
 {
 	namespace fs = std::filesystem;
 	std::vector<std::string> zips;
 	std::error_code ec;
 	const fs::path dir = fs::path(zip).parent_path();
 	for (const m3::Profile *const *p = m3::PROFILES; *p; p++) {
-		const fs::path z = dir / (std::string((*p)->set) + ".zip");
-		if (fs::is_regular_file(z, ec)) zips.push_back(z.string());
+		const std::string name = std::string((*p)->set) + ".zip";
+		if (fs::is_regular_file(dir / name, ec)) zips.push_back((dir / name).string());
+		else if (!also.empty() && fs::is_regular_file(also / name, ec)) zips.push_back((also / name).string());
 	}
 	if (std::find(zips.begin(), zips.end(), zip) == zips.end()) zips.insert(zips.begin(), zip);
 	std::vector<std::pair<const m3::Profile *, std::string>> out;
@@ -2018,8 +2020,9 @@ int main(int argc, char **argv)
 	g_pc_mode = !cfg.arcade;
 	int aspect_i = cfg.aspect;
 
+	std::string roms_folder;   // (the player's own ROM folder: only read)
 	if (players) {
-		std::string roms_folder, from;
+		std::string from;
 		if (!arg_roms.empty()) roms_folder = player_folder(arg_roms), from = "--roms";
 		else if (const char *e = getenv("VF3_ROMS"); e && *e) roms_folder = player_folder(e), from = "VF3_ROMS";
 		else if (!cfg.roms_folder.empty()) roms_folder = player_folder(cfg.roms_folder, data), from = "settings.ini";
@@ -2030,9 +2033,15 @@ int main(int argc, char **argv)
 		if (arg_link.empty() && !first_link.empty()) arg_link = first_link;
 	}
 	static Game game;   // (large: not on the stack)
+	// Where Game > Add Team Battle puts vf3tb.zip: beside the game's zip, but the data folder's roms when that's the
+	// player's ROM folder (only read: their MAME file not written over, a folder that can't be written to no matter);
+	// looked for there too, a split one's vf3.zip in the ROM folder
+	std::filesystem::path tb_into = std::filesystem::path(zip).parent_path();
+	if (players && !roms_folder.empty() && std::filesystem::equivalent(tb_into, roms_folder, ec)) tb_into = std::filesystem::path(data) / "roms";
+	romset::also_parents_in(std::filesystem::path(zip).parent_path().string());
 	// The program: the one last played (Game > Version) if the zips hold it, else the first they hold (Revision D's
 	// before Team Battle's)
-	const std::vector<std::pair<const m3::Profile *, std::string>> programs = game_zips(zip);
+	const std::vector<std::pair<const m3::Profile *, std::string>> programs = game_zips(zip, tb_into);
 	if (!programs.empty()) {
 		auto pick = programs.front();
 		const std::string &want = arg_game.empty() ? cfg.game : arg_game;
@@ -6240,8 +6249,9 @@ int main(int argc, char **argv)
 			else if (!add_pick->files.empty()) {
 				const std::string f = add_pick->files[0];
 				const std::vector<const m3::Profile *> sets = romset::sets_in(f);
-				const std::filesystem::path to = std::filesystem::path(zip).parent_path() / "vf3tb.zip";
+				const std::filesystem::path to = tb_into / "vf3tb.zip";   // (never the player's ROM folder: tb_into)
 				std::error_code ec;
+				std::filesystem::create_directories(tb_into, ec);
 				const bool whole = std::find(sets.begin(), sets.end(), &m3::VF3_TB) != sets.end();
 				std::string copy_why;
 				if (whole && std::filesystem::equivalent(f, to, ec)) {}   // (it's there already)
@@ -6558,8 +6568,13 @@ int main(int argc, char **argv)
 					const std::string dir = data + "/Screenshots";
 					std::filesystem::create_directories(dir, ec);
 					char name[32];
-					do snprintf(name, sizeof name, "/vf3_%04d.png", ++shot_n);
-					while (std::filesystem::exists(dir + name, ec) && shot_n < 9999);
+					do snprintf(name, sizeof name, "/vf3_%04d.png", ++shot_n);   // (past 9999: five digits, vf3_10000.png)
+					while (std::filesystem::exists(dir + name, ec) && shot_n < 99999);
+					if (std::filesystem::exists(dir + name, ec)) {   // (no name free: none taken, none written over)
+						shot_n = 0;
+						fprintf(stderr, "screenshot: not taken: no free name left in %s (vf3_0001.png to vf3_99999.png there)\n", dir.c_str());
+						break;
+					}
 					SDL_FRect all, mid;
 					picture_rect(all, mid);
 					const SDL_Rect area = { int(std::lround(all.x)), int(std::lround(all.y)), int(std::lround(all.w)), int(std::lround(all.h)) };
