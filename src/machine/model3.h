@@ -130,6 +130,8 @@ public:
 	void write(unsigned reg, uint8_t data);
 private:
 	bool running = false;   // (not in the state: a frame never ends in a run)
+	uint32_t moved = 0;     // (the bytes this run's memory moves copied: not in the state, as running)
+	static constexpr uint32_t MOVE_MAX = 1u << 20, RUN_MOVED_MAX = 4u << 20;   // (a move's most, a run's: exec)
 	void run(bool single);
 	void run_once(bool single);
 	bool exec();

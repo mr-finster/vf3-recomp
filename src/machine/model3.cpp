@@ -262,6 +262,11 @@ bool Scsi::exec()
 	dcmd = uint8_t(op >> 24);
 	dsps = fetch(4);
 	if ((dcmd & 0xE0) == 0xC0) {        // memory move
+		// (a length up to 16 MB, 100 of them a run: 1.6 GB copied for one store, a program in a snapshot's RAM can ask
+		// it. The game's moves: 256 KB at most, one a run (single steps), at boot and in attract, both programs. Longer,
+		// or past a run's share: not done, the processor stopped as at an instruction it doesn't know)
+		if (dbc > MOVE_MAX || moved + dbc > RUN_MOVED_MAX) return false;
+		moved += dbc;
 		uint32_t src = dsps, dst = temp = fetch(8);
 		uint32_t n = dbc;
 		for (uint32_t i = 0; i < n / 4; i++, src += 4, dst += 4)
@@ -291,6 +296,7 @@ void Scsi::run(bool single)
 	// ran out: a SCRIPTS program in a snapshot's RAM can. The game's never does)
 	if (running) return;
 	running = true;
+	moved = 0;
 	run_once(single);
 	running = false;
 }
@@ -788,11 +794,11 @@ void Model3::pci_config_address(uint32_t data)
 uint32_t Model3::pci_config_read(unsigned bits, unsigned offset)
 {
 	if (pci_device == 0) {
-		const uint8_t *r = &pci_regs[(pci_reg + offset) & 0xFF];
+		auto r = [this, offset](unsigned i) -> uint32_t { return pci_regs[(pci_reg + offset + i) & 0xFF]; };   // (each byte wrapped: a register near 0xFF never past the 256)
 		switch (bits) {
-		case 8: return r[0];
-		case 16: return uint32_t(r[0] << 8 | r[1]);
-		default: return uint32_t(r[0]) << 24 | uint32_t(r[1]) << 16 | uint32_t(r[2]) << 8 | r[3];
+		case 8: return r(0);
+		case 16: return r(0) << 8 | r(1);
+		default: return r(0) << 24 | r(1) << 16 | r(2) << 8 | r(3);
 		}
 	}
 	unsigned reg = (pci_reg >> 2) & 0x3C;
@@ -816,11 +822,11 @@ uint32_t Model3::pci_config_read(unsigned bits, unsigned offset)
 void Model3::pci_config_write(unsigned bits, unsigned offset, uint32_t data)
 {
 	if (pci_device == 0) {
-		uint8_t *r = &pci_regs[(pci_reg + offset) & 0xFF];
+		auto r = [this, offset](unsigned i) -> uint8_t & { return pci_regs[(pci_reg + offset + i) & 0xFF]; };   // (each byte wrapped, as the reads)
 		switch (bits) {
-		case 8: r[0] = uint8_t(data); break;
-		case 16: r[0] = uint8_t(data >> 8); r[1] = uint8_t(data); break;
-		default: r[0] = uint8_t(data >> 24); r[1] = uint8_t(data >> 16); r[2] = uint8_t(data >> 8); r[3] = uint8_t(data); break;
+		case 8: r(0) = uint8_t(data); break;
+		case 16: r(0) = uint8_t(data >> 8); r(1) = uint8_t(data); break;
+		default: r(0) = uint8_t(data >> 24); r(1) = uint8_t(data >> 16); r(2) = uint8_t(data >> 8); r(3) = uint8_t(data); break;
 		}
 		return;
 	}
