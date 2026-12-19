@@ -163,6 +163,62 @@ const won = async (code, w, ...ms) => { const n = rec(code).t.n; for (const m of
 	B.ws.send(JSON.stringify({ op: 'poll' })); await settle();
 	check('... the newcomer told on its socket', you_far(B), { name: 'SSS', ms: 142, limit: 100 });
 }
+{   // the one passed over isn't READY in anyone's line: the two at the table play on, no game waiting for them (19 Dec, the review)
+	const line_of = (m) => (m.state.line || []).map((w) => w.name + (w.ready ? ' READY' : ' not') + (w.far ? ' far' : ''));
+	const A = await member('/v2/room/create', 'FA1', { rules: { ping: 100 } }), code = A.code;
+	const Cc = await member('/v2/room/enter', 'FC1', { code });
+	await act(Cc, 'far', { n: rec(code).t.n, ms: 140 });
+	const B = await member('/v2/room/enter', 'FB1', { code });
+	check('one too far in the line, a third seated', show(code), 'CONNECTING FA1/FB1 [FC1] s0');
+	await act(A, 'poll'); await act(B, 'poll'); await act(Cc, 'poll');
+	check('... in the line as each sees it: not READY, far (its own READY as it was)', [line_of(A), line_of(B), line_of(Cc), Cc.state.you.ready], [['FC1 not far'], ['FC1 not far'], ['FC1 not far'], true]);
+	await started(code, A, B); await won(code, 'a', A, B);
+	check('the holder wins: the two play on', show(code), 'PLAYING FA1/FB1 [FC1] s1');
+	await act(A, 'poll'); await act(B, 'poll');
+	check('... nobody READY in the line for their games (no Start held back for FC1)', [line_of(A), line_of(B), A.state.ready, B.state.ready], [['FC1 not far'], ['FC1 not far'], null, null]);
+	await started(code, A, B); await won(code, 'b', A, B);
+	check('the other wins: FC1, not far from them, is next', show(code), 'READY FA1/FB1 [FC1] s1 r:FC1');
+	await act(A, 'poll'); await act(B, 'poll');
+	check('... READY in the line again, not far', [line_of(A), line_of(B)], [['FC1 READY'], ['FC1 READY']]);
+}
+{   // the one at the table too far from everyone READY in line, two of them able to play each other: the table is theirs (19 Dec, the review)
+	const H = await member('/v2/room/create', 'HH2', { rules: { ping: 100 } }), code = H.code;
+	const X = await member('/v2/room/enter', 'XX2', { code });
+	await act(X, 'far', { n: rec(code).t.n, ms: 150 });
+	check('one in line, too far: the one at the table stays (two only)', show(code), 'SOLO HH2/- [XX2] s0');
+	const Y = await member('/v2/room/enter', 'YY2', { code });
+	check('a second: seated against the one at the table', show(code), 'CONNECTING HH2/YY2 [XX2] s0');
+	const n2 = rec(code).t.n;
+	check('too far as well (the holder\'s word)', said(await act(H, 'far', { n: n2, ms: 140 })), '200');
+	const L = rec(code).t.last;
+	check('... the two in line take the table, the one who was at it to the front of the line, READY', [show(code), rec(code).members[H.mid].away], ['CONNECTING YY2/XX2 [HH2] s0', false]);
+	check('... the no-match names the one who waits now', [L.why, L.n, L.ms, L.limit, L.name], ['far', n2, 140, 100, 'HH2']);
+	await act(H, 'poll'); await act(X, 'poll'); await act(Y, 'poll');
+	check('... HH2 told who (the new holder), the two at the table not', [you_far(H), you_far(X), you_far(Y)], [{ name: 'YY2', ms: 140, limit: 100 }, null, null]);
+	check('... HH2 not READY for their games', (Y.state.line || []).map((w) => w.name + (w.ready ? ' READY' : ' not') + (w.far ? ' far' : '')), ['HH2 not far']);
+	await started(code, Y, X); await won(code, 'b', Y, X);
+	check('XX2 wins: HH2 too far from XX2, the two play on', show(code), 'PLAYING YY2/XX2 [HH2] s1');
+	await act(Y, 'leave'); await alarm(code);
+	check('YY2 leaves: XX2 at the table, HH2 in line, nothing seated', show(code), 'SOLO -/XX2 [HH2] s1');
+	const Z = await member('/v2/room/enter', 'ZZ2', { code });
+	check('a newcomer plays the one at the table', show(code), 'CONNECTING ZZ2/XX2 [HH2] s1'.replace('ZZ2/XX2', rec(code).t.a === Z.mid ? 'ZZ2/XX2' : 'XX2/ZZ2'));
+}
+{   // ... not when the two in line are too far from each other, or one of them is AWAY
+	const H = await member('/v2/room/create', 'HH3', { rules: { ping: 100 } }), code = H.code;
+	const X = await member('/v2/room/enter', 'XX3', { code });
+	await act(X, 'far', { n: rec(code).t.n, ms: 150 });
+	await act(X, 'away');
+	const Y = await member('/v2/room/enter', 'YY3', { code });
+	await act(Y, 'far', { n: rec(code).t.n, ms: 150 });
+	check('the other in line AWAY: the one at the table stays', show(code), 'SOLO HH3/- [YY3,XX3*] s0');
+	await act(X, 'ready');
+	check('READY again: the two take the table', show(code), 'CONNECTING YY3/XX3 [HH3] s0');
+	await act(X, 'far', { n: rec(code).t.n, ms: 150 });
+	check('too far from each other too: one at the table, two in line, nothing seated again', show(code), 'SOLO YY3/- [XX3,HH3] s0');
+	const n3 = rec(code).t.n;
+	for (let i = 0; i < 3; i++) { advance(10000); await act(H, 'poll'); await act(X, 'poll'); await act(Y, 'poll'); await alarm(code); }
+	check('... 30 s on: as it was (no loop)', [show(code), rec(code).t.n], ['SOLO YY3/- [XX3,HH3] s0', n3]);
+}
 
 console.log(`\nroom2-far: ${checks - fails} of ${checks} checks passed`);
 Date.now = real_now;

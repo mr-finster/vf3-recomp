@@ -76,6 +76,9 @@ async function fail_once(H, code) {
 	await act(A, 'started', { n: rec(code).t.n }); await act(E, 'started', { n: rec(code).t.n });
 	await act(A, 'result', { winner: 'a', n: rec(code).t.n }); await act(E, 'result', { winner: 'a', n: rec(code).t.n });
 	check('EEE lost to AAA: BBB still passed over (AAA holds the table), EEE and AAA play on', show(code).replace(/ r:\w+/, ''), 'PLAYING AAA/EEE [BBB] s1');
+	await act(A, 'poll'); await act(E, 'poll'); await act(B, 'poll');
+	const line_of = (m) => (m.state.line || []).map((w) => w.name + (w.ready ? ' READY' : ' not'));
+	check('... BBB not READY in the line as the games see it (no Start held back for them; 19 Dec, the review), its own READY as it was', [line_of(A), line_of(E), B.state.you.ready], [['BBB not'], ['BBB not'], true]);
 	for (let i = 0; i < 10; i++) { advance(18100); for (const m of [A, B, E]) await act(m, 'poll'); }   // (all three still there, polling)
 	await alarm(code);
 	check('the bar\'s time up: BBB next in line again (called)', [rec(code).bar || null, show(code)], [null, 'READY AAA/EEE [BBB] s1 r:BBB']);

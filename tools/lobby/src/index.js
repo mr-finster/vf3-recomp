@@ -1113,7 +1113,7 @@ function r2_next(r) {
 // Max ping (19 Dec, GodEater's: Online's max ping held in Quick match and not in a room): the creator's rule, rules.ping
 // (ms; 0 none), in the list. A new pair's two games measure their ping once connected, before the match starts (as Quick
 // match's do); over the rule, either says "far" {n, ms} in place of started: the match void (last: why "far", ms, limit,
-// name: the newcomer's), the newcomer (not the one who stays) to the front of the line, READY as they were (nothing they
+// name: the newcomer's, the one who waits in the line), the newcomer (not the one who stays) to the front of the line, READY as they were (nothing they
 // did), and the two never seated together again (r.far: [{x, y, ax, ay, ms}], either way round) while both are in the room
 // on the same addresses and the rule stands as it is. The one in line is passed over while the other stays at the table
 // (you.far: {name, ms, limit}), the next READY member seated meanwhile; when someone else holds the table, its turn as
@@ -1151,6 +1151,9 @@ function r2_far_said(r, mid, now, n, ms) {
 	r.line.unshift(x);
 	r.ready = null;
 	r2_advance(r, now);
+	// (the newcomer at the table after all, the one who was there in the line (r2_advance: nobody there they could play):
+	// the one named is the one who waits, as each game says it)
+	if (r2_side(r, x) && !r2_side(r, y) && r.members[y]) t.last = { ...t.last, name: r.members[y].who.name };
 	return null;
 }
 // (6h, the owner's 3-player test: a challenger whose game never reached the holder's, seated again every time it turned READY
@@ -1217,7 +1220,24 @@ function r2_advance(r, now) {
 	if (t.holder !== one) { t.holder = one; t.streak = 0; }   // (left alone at the table: the streak kept only by the one who held it)
 	t.phase = 'SOLO';
 	const two = r2_next(r);
-	if (two) r2_take(r, two, now);   // (the table waiting: the first ready one plays it at once, no countdown)
+	if (two) { r2_take(r, two, now); return; }   // (the table waiting: the first ready one plays it at once, no countdown)
+	// (nobody READY in line whom the one at the table may play (Max ping, or kept apart a while), and two there who can play
+	// each other: the table is theirs, the first of them its holder, and the one who was at it goes to the front of the
+	// line, READY as they were, the streak over (nobody there to play it against): a room isn't held by one player too
+	// far from everyone. Two only: with one in line, the one at the table stays, both told)
+	const pair = r2_line_pair(r);
+	if (!pair) return;
+	r.line = [one, ...r.line.filter((x) => x !== one && x !== pair[0] && x !== pair[1])];
+	t.a = pair[0]; t.b = null; t.holder = pair[0]; t.streak = 0;
+	r2_take(r, pair[1], now);
+}
+// (the first two READY members in line, in its order, who may play each other: not a pair too far (Max ping), versions that play)
+function r2_line_pair(r) {
+	const ok = r.line.filter((x) => r.members[x] && !r.members[x].away);
+	for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) {
+		if (!r2_far_pair(r, ok[i], ok[j]) && terms(r.members[ok[j]].who, r.members[ok[i]].who) !== null) return [ok[i], ok[j]];
+	}
+	return null;
 }
 function r2_enter(r, m, now) {
 	r.members[m.mid] = m;
@@ -1561,7 +1581,15 @@ function r2_view(r, mid, now, watch_on) {
 	const t = r.t, m = r.members[mid], side = r2_side(r, mid);
 	const far = !side && !m.watcher && !m.away ? r2_far(r, mid) : null;   // (Max ping: passed over while the one too far stays at the table)
 	const pub = (x) => { const p = x && r.members[x]; return p ? { name: p.who.name, country: p.who.country } : null; };
-	const inl = (x) => { const p = r.members[x]; return p ? { name: p.who.name, country: p.who.country, ready: !p.away } : null; };
+	// (one passed over while another stays at the table (Max ping: far; the two kept apart a while: the bar) isn't READY to
+	// anyone's game: none holds a loser's Start back for them, or calls them NEXT (19 Dec, the review: the two at the table
+	// played on, their games waiting for the one passed over, the table held till PLAYING_MAX_MS). far: why, for the page)
+	const inl = (x) => {
+		const p = r.members[x];
+		if (!p) return null;
+		const far = !p.away && !!r2_far(r, x);
+		return { name: p.who.name, country: p.who.country, ready: !p.away && !far && !r2_barred(r, x), ...(far ? { far: true } : {}) };
+	};
 	let seat = null;
 	if (side && t.a && t.b && t.token) {
 		const p = r.members[t[r2_other(side)]];
