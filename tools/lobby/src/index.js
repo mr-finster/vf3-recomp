@@ -2091,7 +2091,8 @@ Object.assign(Room.prototype, {
 		const graced = this.v2_heard(m, now);
 		try { ws.serializeAttachment({ ...att, at: now }); } catch (e) {}
 		const sig = r2_sig(r);
-		const e = this.v2_act(r, m, b.op, { winner: R2_RESULTS.has(b.winner) ? b.winner : '', n: Number.isInteger(b.n) ? b.n : null, out: Number.isInteger(b.out) ? b.out : null }, now);
+		const e = this.v2_act(r, m, b.op, { winner: R2_RESULTS.has(b.winner) ? b.winner : '', n: Number.isInteger(b.n) ? b.n : null, out: Number.isInteger(b.out) ? b.out : null,
+			...(b.op === 'far' && Number.isFinite(b.ms) ? { ms: b.ms } : {}) }, now);   // (far's ping: on a socket too, the games' way)
 		await this.v2_commit(swept || r2_sig(r) !== sig, graced);
 		if (e) try { ws.send(JSON.stringify({ error: e, op: b.op })); } catch (x) {}
 		if (b.op === 'leave') try { ws.close(1000, 'left'); } catch (x) {}

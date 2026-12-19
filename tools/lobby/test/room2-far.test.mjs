@@ -138,6 +138,31 @@ const won = async (code, w, ...ms) => { const n = rec(code).t.n; for (const m of
 	await act(B, 'leave'); await alarm(code);
 	check('the one too far left: no pair kept', [(rec(code).far || []).length, show(code)], [0, 'SOLO MMM/- [] s0']);
 }
+{   // on a socket, as the games say it (19 Dec: the socket's message lost its ms, every far refused "not_now")
+	async function socket_for(m) {
+		const r = await worker.fetch(new Request(`http://lobby/v2/room/ws?code=${m.code}&mid=${m.mid}&mkey=${m.mkey}`, { headers: { upgrade: 'websocket', 'cf-connecting-ip': m.ip } }), env);
+		if (r.status !== 101) return r.status;
+		m.ws = r.webSocket;
+		m.ws.accept();
+		m.said = [];
+		m.ws.addEventListener('message', (e) => { if (e.data === 'pong') return; const d = JSON.parse(e.data); m.said.push(d); if (d.state) m.state = d.state; });
+		await settle();
+		return 101;
+	}
+	const A = await member('/v2/room/create', 'SSS', { rules: { ping: 100 } }), code = A.code;
+	const B = await member('/v2/room/enter', 'TTT', { code });
+	check('sockets for the two', [await socket_for(A), await socket_for(B)], [101, 101]);
+	const n1 = rec(code).t.n;
+	A.said.length = 0;
+	A.ws.send(JSON.stringify({ op: 'far', n: n1, ms: 99 })); await settle();
+	check('far on a socket within the rule: refused, said so', [show(code), A.said.filter((d) => d.error).map((d) => d.error + ' ' + d.op)], ['CONNECTING SSS/TTT [] s0', ['not_now far']]);
+	A.said.length = 0;
+	A.ws.send(JSON.stringify({ op: 'far', n: n1, ms: 142 })); await settle();
+	const L = rec(code).t.last;
+	check('far on a socket, 142 ms of 100, the holder\'s: taken, the newcomer back in the line', [show(code), L.why, L.ms, L.limit, L.name, A.said.filter((d) => d.error).length], ['SOLO SSS/- [TTT] s0', 'far', 142, 100, 'TTT', 0]);
+	B.ws.send(JSON.stringify({ op: 'poll' })); await settle();
+	check('... the newcomer told on its socket', you_far(B), { name: 'SSS', ms: 142, limit: 100 });
+}
 
 console.log(`\nroom2-far: ${checks - fails} of ${checks} checks passed`);
 Date.now = real_now;
