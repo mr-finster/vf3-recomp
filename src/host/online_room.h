@@ -208,7 +208,11 @@ struct RoomMember
 	bool pending(const std::string &op) const { for (const Op &o : outbox) if (o.op == op) return true; return false; }
 	// This member's place among the READY ones in the line (1: the next to play), 0 not in it or AWAY
 	// (this player's own place counted by its READY as asked, not the line's as the lobby last had it)
-	int ready_place() const { if (pos <= 0 || !me_ready || pos > int(line.size())) return 0; int k = 0; for (int i = 0; i < pos; i++) if (i == pos - 1 || line[size_t(i)].ready) k++; return k; }
+	// (passed over while the one too far, or kept from, stays at the table: no place, they play when someone else is there)
+	// (the seat's match void for Max ping, by the lobby's word: the other's game found the ping over the rule)
+	bool far_void() const { return last_result == "void" && last_why == "far" && last_n == seat_n; }
+	tr::line far_void_said() const { return tr::line(tr::ROOM2_FAR, { { "limit", std::to_string(last_limit > 0 ? last_limit : rule_ping) } }); }
+	int ready_place() const { if (pos <= 0 || !me_ready || pos > int(line.size()) || !far_name.empty() || !bar_name.empty()) return 0; int k = 0; for (int i = 0; i < pos; i++) if (i == pos - 1 || line[size_t(i)].ready) k++; return k; }
 };
 
 // The creator's settings and rules to the lobby (Online::room2_owner_send): the newest of each kind kept. A call that failed

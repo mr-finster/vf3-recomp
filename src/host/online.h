@@ -217,7 +217,9 @@ public:
 	bool in_room2() const { return r2 != nullptr; }   // (a member, or becoming one: whatever it's doing, watching, in line, playing)
 	const RoomMember *room2() const { return r2.get(); }
 	double (*clock)() = nullptr;   // (poll's clock, for a session to read as it takes each packet: set by main; tests: none)
-	std::string room2_far_line() const;   // (Max ping, nobody at the table to play: who's too far to, for the room's own screen and its page; "" none)
+	// (Max ping, nobody at the table to play: who's too far to, for the room's own screen and its page; "" none.
+	// with_two: to the one passed over with two at the table as well, the room's own screen while their match isn't watched)
+	std::string room2_far_line(bool with_two = false) const;
 	bool room_rule_off() const;   // (a Rooms 2 room whose Random and custom fighters rule is Off: no look, whatever the terms)
 	bool room2_member() const { return r2 && !r2->mid.empty() && r2->have_state; }
 	// Leave room (the lobby told; a match on, forfeited); keep_watching: Leave line, the room's matches still watched as anyone's

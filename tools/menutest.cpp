@@ -1944,8 +1944,14 @@ int main(int argc, char **argv)
 			o.set_room2_test(head + R"("table":{"a":{"name":"WWWWWWWWWW","country":"AU"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":null},"line":[{"name":"MRFINSTER","country":"GB","ready":false,"far":true},{"name":"JACKYB","country":"FR","ready":true}],"you":{"mid":"x","pos":1,"ready":true,"far":{"name":"WWWWWWWWWW","ms":181,"limit":150}},"ready":null,"watch":"KXQ4M7"})");
 			again();
 			check(o.room2_far_line() == want, ("Max ping: passed over in the line, the room's page says who's too far (" + o.room2_far_line() + ")").c_str());
+			check(o.room2() && o.room2()->me_ready && o.room2()->ready_place() == 0, "Max ping: passed over in the line, READY: no place among the next to play (no \"you play after this match\")");
 			shot("room2_far_you.png", w, h);
 			for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("room2_far_you: ") + ov);
+			o.set_room2_test("");
+			// passed over with two at the table: said on the room's own screen (their match not watched), not in the page's table
+			o.set_room2_test(head + R"("table":{"a":{"name":"WWWWWWWWWW","country":"AU"},"b":{"name":"JACKYB","country":"FR"},"phase":"PLAYING","streak":1,"holder":"a","n":8,"last":null},"line":[{"name":"MRFINSTER","country":"GB","ready":false,"far":true}],"you":{"mid":"x","pos":1,"ready":true,"far":{"name":"WWWWWWWWWW","ms":181,"limit":150}},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line().empty() && o.room2_far_line(true) == want && o.room2()->ready_place() == 0,
+			      ("Max ping: passed over, two at the table: the room's own screen says who's too far, the page's table nothing (" + o.room2_far_line(true) + ")").c_str());
 			o.set_room2_test("");
 			// at the table: the seat's match void for the ping, the newcomer back in the line (this game's own word of it)
 			o.set_room2_test(head + R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":{"name":"WWWWWWWWWW","country":"AU"},"phase":"CONNECTING","streak":1,"holder":"a","n":6,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
@@ -1956,6 +1962,15 @@ int main(int argc, char **argv)
 			check(o.room2_far_line() == want, ("Max ping: at the table, the one too far in the line: the room's page says who (" + o.room2_far_line() + ")").c_str());
 			shot("room2_far_them.png", w, h);
 			for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("room2_far_them: ") + ov);
+			// this player a turn in the line (lost to another), then at the table alone again, the one too far still passed over: said again
+			o.set_room2_test(head + R"("table":{"a":{"name":"JACKYB","country":"FR"},"b":{"name":"WWWWWWWWWW","country":"AU"},"phase":"PLAYING","streak":1,"holder":"a","n":9,"last":{"n":8,"result":"b","name":"JACKYB"}},"line":[{"name":"MRFINSTER","country":"GB","ready":true}],"you":{"mid":"x","pos":1,"ready":true},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line().empty() && o.room2_far_line(true).empty(), "Max ping: in the line, the one too far at the table with another: nothing said");
+			const std::string back = R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":11,"last":{"n":10,"result":"a","name":"JACKYB"}},)";
+			o.set_room2_test(head + back + R"("line":[{"name":"WWWWWWWWWW","country":"AU","ready":false,"far":true}],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line() == want, ("Max ping: at the table alone again after a turn in the line, the one too far still passed over: said again (" + o.room2_far_line() + ")").c_str());
+			// the one too far AWAY in the line (not passed over: just away): not said; READY again and passed over: said
+			o.set_room2_test(head + back + R"("line":[{"name":"WWWWWWWWWW","country":"AU","ready":false}],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line().empty(), "Max ping: the one too far AWAY in the line: not said (they're away)");
 			// the one too far gone from the room: no longer said
 			o.set_room2_test(head + stays + R"("line":[],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
 			check(o.room2_far_line().empty(), "Max ping: the one too far left the room: no longer said to the one at the table");

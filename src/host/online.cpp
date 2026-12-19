@@ -2529,7 +2529,7 @@ void Online::poll(double t)
 			const std::string who = opponent();
 			// (a room's: the rule as it is now (raised or taken off while this was measured: not turned away for the old one, the
 			// lobby would refuse it and the seat wait out its time), and the whole ms the lobby is told (100.3 of 100 is within))
-			if (seat) check_limit = r2->rule_ping;
+			if (seat) check_limit = r2->lobby_rules.known ? r2->lobby_rules.ping : r2->rule_ping;
 			if (seat && check_limit > 0 && int(ms + 0.5) > check_limit) { room2_far(ms); return; }
 			if (!seat && ms > check_limit) {
 				const std::string n = std::to_string(int(ms + 0.5)), limit = std::to_string(check_limit);

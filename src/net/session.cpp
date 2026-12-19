@@ -267,6 +267,9 @@ void Session::poll(double t)
 	std::vector<uint8_t> p;
 	for (int k = 0; k < MAX_PACKETS && st != State::ended && link.recv(p); k++) {
 		if (cfg.clock) now = std::max(now, cfg.clock());   // (dated as it's read: a slow packet before it in this poll isn't in its time)
+		// (the game's own boot, seconds long, in a packet before this one in the poll: the handshake's time from now, as
+		// the next poll would have it; left for then, the time just read would count the boot against it)
+		if (cfg.clock && restart_clock) { restart_clock = false; started = last_heard = now; }
 		In in(p);
 		if (in.u32() != MAGIC || !in.ok) continue;
 		if (!receive(p)) continue;   // (only this session's packets say the other side's there)

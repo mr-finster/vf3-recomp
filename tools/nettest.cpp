@@ -345,6 +345,34 @@ int main(int argc, char **argv)
 		       ok ? "ok" : "FAIL", with_clock, with_clock_long, old_long, old_short);
 		failed += !ok;
 	}
+	// A guest whose game takes seconds to boot (begin), with more of the host's packets read after it in the same poll (its
+	// settings' last window sent twice: the guest polled late): dated as read (Config::clock) they came "after" the boot,
+	// and the handshake's time, not yet started again for it, ran out as the game began ("Couldn't reach the host")
+	{
+		static double skew = 0, clock_ms = 0;
+		skew = 0;
+		struct Slow : Toy { bool begin(const std::vector<uint8_t> &blob) override { skew += 5000; clock_ms += 5000; return Toy::begin(blob); } };
+		vfnet::SimWire wire({ 30, 0, 0 }, { 30, 0, 0 }, 9);
+		Toy ga; Slow gb;
+		vfnet::Config ca, cb;
+		cb.handshake_ms = 3000;
+		cb.clock = [] { return clock_ms; };
+		vfnet::Session a(wire.a(), ga, { "toy", "v1", 42, "HOST" }, ca, true, std::vector<uint8_t>(40000, 1));
+		vfnet::Session b(wire.b(), gb, { "toy", "v1", 42, "GUEST" }, cb, false);
+		Player pa(1), pb(2);
+		double next = 1000;
+		for (double t = 1000; t < 6000; t += 1) {
+			const bool on = b.state() == vfnet::Session::State::running;
+			wire.now = clock_ms = t + skew;
+			a.poll(t + skew);
+			if (on || int(t) % 700 == 0) { clock_ms = t + skew; b.poll(t + skew); }   // (its settings read late: the host's windows sent again meanwhile)
+			if (t >= next) { next += ca.frame_ms; if (a.state() == vfnet::Session::State::running) a.step(pa.next()); if (b.state() == vfnet::Session::State::running) b.step(pb.next()); }
+		}
+		const bool ok = skew == 5000 && b.end_reason() == vfnet::Session::End::none && a.end_reason() == vfnet::Session::End::none && b.frame() >= 60 && a.frame() >= 60;
+		printf("  %-4s a guest's 5 s boot with the host's packets after it in the same poll: the handshake's 3 s not run out by it (frames %u/%u%s)\n",
+		       ok ? "ok" : "FAIL", a.frame(), b.frame(), b.end_reason() == vfnet::Session::End::none ? "" : ", the guest's session ended");
+		failed += !ok;
+	}
 	// Strangers on the host's port: a junk "VFNP" packet first (the host mustn't lock on its sender), then a real guest
 	{
 		vfnet::UdpLink la, lx, lb;
