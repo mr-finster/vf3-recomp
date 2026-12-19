@@ -266,6 +266,7 @@ void Session::poll(double t)
 	if (restart_clock) { restart_clock = false; started = last_heard = t; }
 	std::vector<uint8_t> p;
 	for (int k = 0; k < MAX_PACKETS && st != State::ended && link.recv(p); k++) {
+		if (cfg.clock) now = std::max(now, cfg.clock());   // (dated as it's read: a slow packet before it in this poll isn't in its time)
 		In in(p);
 		if (in.u32() != MAGIC || !in.ok) continue;
 		if (!receive(p)) continue;   // (only this session's packets say the other side's there)
@@ -494,7 +495,7 @@ void Session::handle(const std::vector<uint8_t> &p)
 			if (rtt >= 0 && rtt < 5000) {
 				if (stats_.rtt_ms) stats_.jitter_ms = stats_.jitter_ms * 0.9 + std::fabs(rtt - stats_.rtt_ms) * 0.1;
 				stats_.rtt_ms = stats_.rtt_ms ? stats_.rtt_ms * 0.9 + rtt * 0.1 : rtt;
-				stats_.rtt_min_ms = stats_.rtt_samples ? std::min(stats_.rtt_min_ms, rtt) : rtt;
+				if (echo_age <= RTT_MIN_HOLD) { stats_.rtt_min_ms = stats_.rtt_min_n ? std::min(stats_.rtt_min_ms, rtt) : rtt; stats_.rtt_min_n++; }
 				stats_.rtt_samples++;
 			}
 		}

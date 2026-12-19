@@ -102,10 +102,15 @@ struct Config
 	// only the player who joined with the room's code gets in. 0: the guest picks one, as a direct match's
 	uint64_t token = 0;
 	double hard_wait_lead = 2.5;
+	// the host program's real clock (ms, poll's own): read again as each packet is taken, so the packets after a slow
+	// step in a poll (a game starting as its blob lands) aren't dated by the poll's start: dated too early, the hold said
+	// with the next answers was too long by the stop, and the other side's round trips far too low. None: poll's time
+	double (*clock)() = nullptr;
 };
 
 // Why a player left, said with the quit (Session::quit): over the ping a random match's player allows (Online)
 enum : uint8_t { QUIT_TOO_FAR = 1 };
+constexpr int RTT_MIN_HOLD = 60;
 
 class Session
 {
@@ -121,7 +126,11 @@ public:
 	{
 		double rtt_ms = 0;
 		uint64_t rtt_samples = 0;   // (the round trips it's from)
-		double rtt_min_ms = 0;      // (the lowest of them: the path's own time, a busy frame at this end never in it)
+		// (the lowest of them: the path's own time, a busy frame at this end never in it. Only of answers made within
+		// RTT_MIN_HOLD ms of hearing: a longer hold is often a side that stopped a moment and dated what it heard too early
+		// (builds before the clock above), its round trip then far too low. rtt_min_n: how many it's of, 0 none yet)
+		double rtt_min_ms = 0;
+		int rtt_min_n = 0;
 		double jitter_ms = 0;  // how much the round trip varies (its average difference from the average)
 		int rollback = 0;      // the last rollback's frames
 		int rollback_max = 0;  // the most in the last second

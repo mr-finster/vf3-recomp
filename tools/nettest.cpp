@@ -309,6 +309,42 @@ int main(int argc, char **argv)
 		printf("  %-4s UDP on %-10s frames %u/%u\n", ok ? "ok" : "FAIL", where, a.frame(), b.frame());
 		failed += !ok;
 	}
+	// The lowest round trip (a room's Max ping goes by it), with a guest that stops a moment in a poll: the packets come
+	// meanwhile were dated by the poll's start, the hold said with its next answers too long by the stop, and the host's
+	// round trips far under the wire's (a 140 ms pair read as 21: the room tests). With the host program's clock
+	// (Config::clock) each packet is dated as it's read. A build without it: its long holds (over RTT_MIN_HOLD) aren't
+	// counted for the lowest; a short stop still lowers it, by less than the stop
+	{
+		static double clock_ms = 0;
+		auto lowest = [&](double stop_ms, bool clock) {
+			vfnet::SimWire wire({ 60, 0, 0 }, { 60, 0, 0 }, 7);
+			Toy ga, gb;
+			vfnet::Config ca, cb;
+			if (clock) cb.clock = [] { return clock_ms; };
+			vfnet::Session a(wire.a(), ga, { "toy", "v1", 42, "HOST" }, ca, true, std::vector<uint8_t>(5000, 1));
+			vfnet::Session b(wire.b(), gb, { "toy", "v1", 42, "GUEST" }, cb, false);
+			Player pa(1), pb(2);
+			double next_a = 1000, next_b = 1000, stop_from = 4000;
+			bool stopped = false;
+			for (double t = 1000; t < 9000; t += 1) {
+				wire.now = clock_ms = t;
+				a.poll(t);
+				if (!stopped && t >= stop_from && t < 8000) stopped = true;   // (every half second: its poll's time taken, then busy)
+				else if (stopped && t >= stop_from + stop_ms) { b.poll(stop_from); stopped = false; stop_from += 500; }   // (reads only now, by the old time)
+				else if (!stopped) b.poll(t);
+				if (t >= next_a) { a.step(pa.next()); next_a += ca.frame_ms; }
+				if (!stopped && t >= next_b) { b.step(pb.next()); next_b += cb.frame_ms; }
+			}
+			const bool on = a.end_reason() == vfnet::Session::End::none && b.end_reason() == vfnet::Session::End::none && a.stats().rtt_min_n > 0;
+			return on ? a.stats().rtt_min_ms : -1.0;
+		};
+		const double with_clock = lowest(50, true), old_short = lowest(50, false), old_long = lowest(150, false), with_clock_long = lowest(150, true);
+		const bool ok = with_clock >= 119 && with_clock_long >= 119 && old_long >= 119 && old_short >= 0 && old_short < 110;
+		printf("  %-4s the lowest round trip on a 120 ms wire, the guest stopping in a poll: dated as read %.0f ms (50 ms stops), %.0f (150 ms); "
+		       "a build without the clock %.0f (150 ms stops: its long holds not counted), %.0f (50 ms: lowered, by less than the stop)\n",
+		       ok ? "ok" : "FAIL", with_clock, with_clock_long, old_long, old_short);
+		failed += !ok;
+	}
 	// Strangers on the host's port: a junk "VFNP" packet first (the host mustn't lock on its sender), then a real guest
 	{
 		vfnet::UdpLink la, lx, lb;

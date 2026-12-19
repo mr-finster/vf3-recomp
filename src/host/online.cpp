@@ -169,6 +169,7 @@ vfnet::Config Online::config(const OnlineSettings &s) const
 	vfnet::Config c;
 	c.delay = s.delay < 0 ? 2 : std::clamp(s.delay, 0, 10);   // (Auto starts at 2, then follows the ping)
 	c.checksum_every = 120;   // (the desync check's hash, 27 MB, every 2 s: every half second it was a frame's worst cost on a Steam Deck)
+	c.clock = clock;   // (main's: packets dated as they're read)
 	c.soft_sync = true;   // (main's frame clock slows a little while ahead: no frame held back, no hitch)
 	return c;
 }
@@ -2522,7 +2523,7 @@ void Online::poll(double t)
 		// as the two connect, answers late (two games on one PC measured 234 ms), and a pair turned away stays apart for
 		// as long as both are in the room; the path's own time is never under its lowest)
 		const bool seat = room2_in_seat();
-		const double ms = seat ? session->stats().rtt_min_ms : session->stats().rtt_ms;
+		const double ms = seat && session->stats().rtt_min_n ? session->stats().rtt_min_ms : session->stats().rtt_ms;
 		if (session->stats().rtt_samples >= 30 || now - check_from >= 10000 || (seat && now - step_at >= 17000)) {
 			checking = false;
 			const std::string who = opponent();
