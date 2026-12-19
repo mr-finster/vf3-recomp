@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "你和 {name} 連續兩次沒能連上：幾分鐘內
 T(ROOM2_FAR_YOU, "{name} 的延遲為 {ms} ms，超過本房間的最大延遲（{limit} ms）：不對戰。你保留排隊位置，等對戰席換人後再上。")
 T(ROOM2_FAR_THEM, "{name} 的延遲為 {ms} ms，超過本房間的最大延遲（{limit} ms）：不對戰。你在對戰席期間，{name} 在排隊中等待。")
 T(ROOM2_FAR_WAIT, "與 {name} 的延遲超過本房間的最大延遲（{ms} ms，上限 {limit} ms）：等對戰席換人後再上。")
+T(ROOM2_FAR_LINE, "與 {name} 的延遲超過本房間的最大延遲（{ms} ms，上限 {limit} ms）")
 T(ROOM2_FAR, "超過本房間的最大延遲（{limit} ms）：不對戰。")
 T(ROOM2_AWAY_SAID, "暫離：保留你的排隊位置。在房間頁面打開準備即可對戰。")
 T(NOTICE_DROPPED, "連線中斷。對戰保持 {n} 秒...")

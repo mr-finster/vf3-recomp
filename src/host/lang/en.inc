@@ -430,6 +430,7 @@ T(ROOM2_PAIR_BARRED_STAY, "You and {name} couldn't connect twice in a row: you'r
 T(ROOM2_FAR_YOU, "{name}'s ping was {ms} ms, over this room's max ping ({limit} ms): no match. You keep your place in line and play when someone else is at the table.")   // (Max ping: a note over the game, to the newcomer sent back to the line: the pair's ping over the room's rule)
 T(ROOM2_FAR_THEM, "{name}'s ping was {ms} ms, over this room's max ping ({limit} ms): no match. {name} waits in line while you're at the table.")   // (the same, to the one who stays at the table)
 T(ROOM2_FAR_WAIT, "Too far from {name} for this room's max ping ({ms} ms, at most {limit} ms): you play when someone else is at the table.")   // (the room page, where READY's help is: passed over in the line while the one too far is at the table)
+T(ROOM2_FAR_LINE, "{name} is too far to play here ({ms} ms, max ping {limit} ms)")   // (the room's own screen and its page's table, nobody there to play: Max ping keeps the next in line from the one at the table; said to both)
 T(ROOM2_FAR, "Too far apart for this room's max ping ({limit} ms): no match.")   // (the match's end said: the other's game found the ping over the room's rule just as this one began)
 T(ROOM2_AWAY_SAID, "AWAY: you keep your place in line. READY: ON on the room page to play.")   // (a note over the game: SKIP THIS TURN chosen while getting ready)
 T(NOTICE_DROPPED, "The connection dropped. Holding the match for {n} s...")

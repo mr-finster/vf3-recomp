@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "{name} さんと2回続けて接続できなかった
 T(ROOM2_FAR_YOU, "{name}さんとのPingは{ms} msで、このルームの最大Ping（{limit} ms）を超えました：対戦しません。順番はそのままで、別の人が対戦席にいるときに対戦します。")
 T(ROOM2_FAR_THEM, "{name}さんとのPingは{ms} msで、このルームの最大Ping（{limit} ms）を超えました：対戦しません。あなたが対戦席にいる間、{name}さんは順番待ちで待ちます。")
 T(ROOM2_FAR_WAIT, "{name}さんとはこのルームの最大Pingを超えています（{ms} ms、上限{limit} ms）：別の人が対戦席にいるときに対戦します。")
+T(ROOM2_FAR_LINE, "{name}さんはこのルームの最大Pingを超えています（{ms} ms、上限{limit} ms）")
 T(ROOM2_FAR, "このルームの最大Ping（{limit} ms）を超えています：対戦しません。")
 T(ROOM2_AWAY_SAID, "離席：順番はそのままです。対戦するにはルーム画面で準備をオンにしてください。")
 T(NOTICE_DROPPED, "接続が切れました。対戦を{n}秒保持しています...")

@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "Tu e {name} non siete riusciti a collegarvi due volte
 T(ROOM2_FAR_YOU, "Il ping di {name} era {ms} ms, sopra il ping massimo di questa stanza ({limit} ms): niente incontro. Tieni il tuo posto in fila e giochi quando al tavolo c'è qualcun altro.")
 T(ROOM2_FAR_THEM, "Il ping di {name} era {ms} ms, sopra il ping massimo di questa stanza ({limit} ms): niente incontro. {name} aspetta in fila finché sei al tavolo.")
 T(ROOM2_FAR_WAIT, "Troppo lontano da {name} per il ping massimo di questa stanza ({ms} ms, al massimo {limit} ms): giochi quando al tavolo c'è qualcun altro.")
+T(ROOM2_FAR_LINE, "{name} è troppo lontano per questa stanza ({ms} ms, ping massimo {limit} ms)")
 T(ROOM2_FAR, "Troppo lontani per il ping massimo di questa stanza ({limit} ms): niente incontro.")
 T(ROOM2_AWAY_SAID, "ASSENTE: tieni il tuo posto in fila. PRONTO: SÌ nella pagina della stanza per giocare.")
 T(NOTICE_DROPPED, "La connessione è caduta. Incontro in attesa per {n} s...")

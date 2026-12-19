@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "{name} 님과 두 번 연속 연결하지 못해 몇 
 T(ROOM2_FAR_YOU, "{name} 님과의 핑이 {ms} ms로 이 방의 최대 핑({limit} ms)을 넘었어요: 대전하지 않아요. 순서는 그대로이고, 다른 사람이 대전석에 있을 때 대전해요.")
 T(ROOM2_FAR_THEM, "{name} 님과의 핑이 {ms} ms로 이 방의 최대 핑({limit} ms)을 넘었어요: 대전하지 않아요. 내가 대전석에 있는 동안 {name} 님은 대기열에서 기다려요.")
 T(ROOM2_FAR_WAIT, "{name} 님과는 이 방의 최대 핑을 넘어요 ({ms} ms, 최대 {limit} ms): 다른 사람이 대전석에 있을 때 대전해요.")
+T(ROOM2_FAR_LINE, "{name} 님은 이 방의 최대 핑을 넘어요 ({ms} ms, 최대 {limit} ms)")
 T(ROOM2_FAR, "이 방의 최대 핑({limit} ms)을 넘어요: 대전하지 않아요.")
 T(ROOM2_AWAY_SAID, "자리 비움: 대기 순서는 그대로예요. 대전하려면 룸 화면에서 준비를 켜세요.")
 T(NOTICE_DROPPED, "연결이 끊겼어요. 대전을 {n}초 유지하는 중...")

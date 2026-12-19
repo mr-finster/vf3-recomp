@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "Du und {name} konntet euch zweimal hintereinander nic
 T(ROOM2_FAR_YOU, "Der Ping von {name} lag bei {ms} ms, über dem max. Ping dieses Raums ({limit} ms): kein Match. Du behältst deinen Platz in der Reihe und spielst, sobald jemand anderes am Tisch ist.")
 T(ROOM2_FAR_THEM, "Der Ping von {name} lag bei {ms} ms, über dem max. Ping dieses Raums ({limit} ms): kein Match. {name} wartet in der Reihe, solange du am Tisch bist.")
 T(ROOM2_FAR_WAIT, "Zu weit von {name} für den max. Ping dieses Raums ({ms} ms, höchstens {limit} ms): Du spielst, sobald jemand anderes am Tisch ist.")
+T(ROOM2_FAR_LINE, "{name} ist zu weit weg für diesen Raum ({ms} ms, max. Ping {limit} ms)")
 T(ROOM2_FAR, "Zu weit auseinander für den max. Ping dieses Raums ({limit} ms): kein Match.")
 T(ROOM2_AWAY_SAID, "WEG: Du behältst deinen Platz in der Reihe. BEREIT: AN auf der Raumseite, um zu spielen.")
 T(NOTICE_DROPPED, "Die Verbindung ist abgebrochen. Das Match wartet {n}\xC2\xA0s...")

@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "Você e {name} não conseguiram se conectar duas veze
 T(ROOM2_FAR_YOU, "O ping de {name} foi {ms} ms, acima do ping máximo desta sala ({limit} ms): sem partida. Você guarda seu lugar na fila e joga quando outra pessoa estiver na mesa.")
 T(ROOM2_FAR_THEM, "O ping de {name} foi {ms} ms, acima do ping máximo desta sala ({limit} ms): sem partida. {name} espera na fila enquanto você estiver na mesa.")
 T(ROOM2_FAR_WAIT, "Longe demais de {name} para o ping máximo desta sala ({ms} ms, no máximo {limit} ms): você joga quando outra pessoa estiver na mesa.")
+T(ROOM2_FAR_LINE, "{name} está longe demais para esta sala ({ms} ms, ping máximo {limit} ms)")
 T(ROOM2_FAR, "Longe demais um do outro para o ping máximo desta sala ({limit} ms): sem partida.")
 T(ROOM2_AWAY_SAID, "AUSENTE: você guarda seu lugar na fila. PRONTO: SIM na página da sala para jogar.")
 T(NOTICE_DROPPED, "A conexão caiu. Segurando a partida por {n} s...")

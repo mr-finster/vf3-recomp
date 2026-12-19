@@ -469,14 +469,19 @@ void Online::room2_state(const Value &st)
 	}
 	// (Max ping) the seat's match void for the two's ping, over the room's rule (why "far"): said once to each of the two,
 	// the newcomer back in the line (READY as it was, passed over while the other stays) and the one who stays
-	if (had_state && new_last && was_pos == 0 && m.last_result == "void" && m.last_why == "far" && !m.test) {
+	// (the one who stays: who waits in the line too far to play them, kept for the room's own screen and page while both are
+	// where they were and the rule's the same)
+	if (!m.them_far.empty() && (m.pos != 0 || m.rule_ping != m.them_far_limit ||
+	                            std::none_of(m.line.begin(), m.line.end(), [&](const RoomMember::Who &w) { return w.name == m.them_far; }))) m.them_far.clear();
+	if (had_state && new_last && was_pos == 0 && m.last_result == "void" && m.last_why == "far") {
 		// (the other's name the lobby's: the newcomer's with the result, the one who stays with "far"; this game's own of the
 		// session it left only where an older lobby's word lacks them)
 		const std::string theirs = m.pos != 0 ? m.far_name : m.last_name;
 		const std::string who = theirs.empty() ? online_menu::clean_name(peer_name) : theirs, ms = std::to_string(m.last_ms), limit = std::to_string(m.last_limit);
-		log("Rooms 2: no match with " + who + ": the ping " + ms + " ms, over the room's max ping (" + limit + " ms); " +
+		if (m.pos == 0) { m.them_far = who; m.them_far_ms = m.last_ms; m.them_far_limit = m.last_limit; }
+		if (!m.test) log("Rooms 2: no match with " + who + ": the ping " + ms + " ms, over the room's max ping (" + limit + " ms); " +
 		    (m.pos != 0 ? "back in the line, passed over while they're at the table" : "they wait in the line while this player's at the table"));
-		notices.push_back({ Notice::tip, tr::line(m.pos != 0 ? tr::ROOM2_FAR_YOU : tr::ROOM2_FAR_THEM, { { "name", who }, { "ms", ms }, { "limit", limit } }) });
+		if (!m.test) notices.push_back({ Notice::tip, tr::line(m.pos != 0 ? tr::ROOM2_FAR_YOU : tr::ROOM2_FAR_THEM, { { "name", who }, { "ms", ms }, { "limit", limit } }), true });
 	}
 	// a seat's watch key, come after its seat (the lobby arms the Watch first): this side's match sent from now
 	if (m.in_seat && m.seated && m.seat.token == m.played_token && is_host && wkey.empty() && !m.seat.wkey.empty()) {
@@ -1247,6 +1252,21 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 // The other game told by the session's quit (QUIT_TOO_FAR, as Random's), the lobby by "far": it sends the newcomer back
 // to the line, READY, and never seats the two together again while both are there (a lobby without it: its own time
 // limit for a pair that didn't start, as before)
+// Max ping, with nobody at the table to play: who's too far to, said on the room's own screen and its page's table (the
+// note's held back while that screen's up, and a note goes). The newcomer passed over in the line: the one at the table
+// (the lobby's you.far); the one at the table: who waits in the line (this game's own word of the no-match). "" none
+std::string Online::room2_far_line() const
+{
+	const RoomMember *m = r2.get();
+	if (!m || !m->have_state || (m->has_a && m->has_b)) return std::string();
+	const auto said = [](const std::string &name, int ms, int limit) {
+		return tr::fill(tr::ROOM2_FAR_LINE, { { "name", name }, { "ms", std::to_string(ms) }, { "limit", std::to_string(limit) } });
+	};
+	if (m->pos > 0 && !m->far_name.empty()) return said(m->far_name, m->far_ms, m->far_limit);
+	if (m->pos == 0 && !m->them_far.empty()) return said(m->them_far, m->them_far_ms, m->them_far_limit);
+	return std::string();
+}
+
 void Online::room2_far(double ms)
 {
 	RoomMember &m = *r2;

@@ -1696,6 +1696,19 @@ int main(int argc, char **argv)
 	gm.show_versus({ tr::VS_PLAYER_1_HOST, "WWWWWWWWWW", tr::VS_PLAYER_2, "AAAAAAAAAA", tr::current() == tr::lang::en ? std::string("Connected through a relay \xC2\xB7 61 ms") : tr::fill(tr::VS_RELAY_MS, { { "ms", "61" } }), tr::VS_BOTH_PRESS_START, true, "AU", "JP" });
 	for (int i = 0; i < 20; i++) { shot("", w, h); SDL_Delay(20); }
 	shot("versus_long.png", w, h);
+	{   // Max ping, the room's own screen with nobody at the table to play (as the game makes it): to the one passed over in
+		// the line, who's too far in place of "Waiting for a challenger"; to the one at the table, under it
+		const std::string far = tr::fill(tr::ROOM2_FAR_LINE, { { "name", "WWWWWWWWWW" }, { "ms", "181" }, { "limit", "150" } });
+		const std::string hint = "  \xC2\xB7  " + std::string(tr::ROOM2_IDLE_HINT);
+		gm.show_versus({ tr::VS_PLAYER_1, "WWWWWWWWWW", tr::VS_PLAYER_2, "?", far, tr::fill(tr::ROOM2_CODE, { { "code", "KXQ4M7" } }) + hint, false, "AU", "" });
+		for (int i = 0; i < 20; i++) { shot("", w, h); SDL_Delay(20); }
+		shot("versus_far_you.png", w, h);
+		for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("versus_far_you: ") + ov);
+		gm.show_versus({ tr::VS_PLAYER_1, "AAAAAAAAAA", tr::VS_PLAYER_2, "?", std::string(tr::ROOM2_WAITING), far + hint, false, "GB", "" });
+		for (int i = 0; i < 20; i++) { shot("", w, h); SDL_Delay(20); }
+		shot("versus_far_them.png", w, h);
+		for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("versus_far_them: ") + ov);
+	}
 	for (int i = 0; i < 20; i++) { shot("", w, h); SDL_Delay(200); }   // (gone after its 3.5 s)
 	{   // a note as a match starts (a Rooms 2 room's "This match: ...", the room's banner HERE COMES A NEW CHALLENGER): held
 		// back while the versus screen is up, its words not over "Connected directly / Both press Start"; then over the game
@@ -1922,6 +1935,30 @@ int main(int argc, char **argv)
 					check(o.room2() && o.room2()->pending("join_line"), "Rooms 2's mouse: a click with the page as it was: JOIN THE LINE");
 				}
 			}
+			o.set_room2_test("");
+		}
+		{   // Max ping, nobody at the table to play: who's too far to, on the room's page (its table), to the one passed over in the line and to the one at the table; the widest names
+			const std::string head = R"({"code":"KXQ4M7","room":{"name":"FRIDAY FIGHTS","listed":true,"locked":false,"ready_ms":15000,"owner":false,"rules":{"ping":150}},)";
+			const std::string want = tr::fill(tr::ROOM2_FAR_LINE, { { "name", "WWWWWWWWWW" }, { "ms", "181" }, { "limit", "150" } });
+			// passed over in the line (the lobby's you.far)
+			o.set_room2_test(head + R"("table":{"a":{"name":"WWWWWWWWWW","country":"AU"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":null},"line":[{"name":"MRFINSTER","country":"GB","ready":true},{"name":"JACKYB","country":"FR","ready":true}],"you":{"mid":"x","pos":1,"ready":true,"far":{"name":"WWWWWWWWWW","ms":181,"limit":150}},"ready":null,"watch":"KXQ4M7"})");
+			again();
+			check(o.room2_far_line() == want, ("Max ping: passed over in the line, the room's page says who's too far (" + o.room2_far_line() + ")").c_str());
+			shot("room2_far_you.png", w, h);
+			for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("room2_far_you: ") + ov);
+			o.set_room2_test("");
+			// at the table: the seat's match void for the ping, the newcomer back in the line (this game's own word of it)
+			o.set_room2_test(head + R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":{"name":"WWWWWWWWWW","country":"AU"},"phase":"CONNECTING","streak":1,"holder":"a","n":6,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line().empty(), "Max ping: two at the table, nothing said of it");
+			const std::string stays = R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":{"n":6,"result":"void","why":"far","ms":181,"limit":150,"name":"WWWWWWWWWW"}},)";
+			o.set_room2_test(head + stays + R"("line":[{"name":"WWWWWWWWWW","country":"AU","ready":true}],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			again();
+			check(o.room2_far_line() == want, ("Max ping: at the table, the one too far in the line: the room's page says who (" + o.room2_far_line() + ")").c_str());
+			shot("room2_far_them.png", w, h);
+			for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("room2_far_them: ") + ov);
+			// the one too far gone from the room: no longer said
+			o.set_room2_test(head + stays + R"("line":[],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			check(o.room2_far_line().empty(), "Max ping: the one too far left the room: no longer said to the one at the table");
 			o.set_room2_test("");
 		}
 		{   // COPY CODE at the table during a match: the room's page made again (a match's, every half second) between the

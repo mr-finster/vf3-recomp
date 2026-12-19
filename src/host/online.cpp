@@ -3793,7 +3793,10 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 			if (m->has_a && m->has_b) r += "<div class=\"r2vs\">VS</div>";
 			if (m->has_b) r += seat(m->b, m->holder == "b");
 			if (!m->has_a && !m->has_b) r += "<div class=\"r2seat\"><div class=\"r2sn\">\xE2\x80\x94</div></div>";
-			if (!(m->has_a && m->has_b)) r += "<div class=\"pq r2wait\">" + E(m->pos == 0 ? std::string(tr::ROOM2_FIRST_PLAYS) : std::string(tr::ROOM2_WAITING)) + "</div>";
+			if (!(m->has_a && m->has_b)) {   // (nobody to play: why, where Max ping keeps the next in line from the one there)
+				const std::string far = o.room2_far_line();
+				r += "<div class=\"pq r2wait\">" + E(!far.empty() ? far : m->pos == 0 ? std::string(tr::ROOM2_FIRST_PLAYS) : std::string(tr::ROOM2_WAITING)) + "</div>";
+			}
 			r += "</div>";
 		}
 		r += "<div class=\"r2btns\">";
@@ -3814,6 +3817,7 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 			int ready_n = 0, next = -1;
 			for (int i = 0; i < n; i++) if (m->line[size_t(i)].ready) { ready_n++; if (next < 0) next = i; }
 			if (m->ready_on && m->ready_pos > 0 && m->ready_pos <= n) next = m->ready_pos - 1;   // (the one getting ready now)
+			if (!o.room2_far_line().empty()) next = -1;   // (Max ping: the READY one in the line is too far from the one at the table: not NEXT)
 			r += "<div class=\"r2lh\"><div>" + E(tr::ROOM2_LINE) + "</div>";
 			if (n > 0) r += "<div class=\"r2lc\">" + E(std::to_string(n) + "  \xC2\xB7  " + tr::fill(tr::ROOM2_N_READY, { { "n", std::to_string(ready_n) } })) + "</div>";
 			r += "</div><div class=\"r2list\">";

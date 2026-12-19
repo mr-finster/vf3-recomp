@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "Toi et {name} n'avez pas pu vous connecter deux fois 
 T(ROOM2_FAR_YOU, "Le ping de {name} était de {ms} ms, au-dessus du ping maximum de ce salon ({limit} ms)\xC2\xA0: pas de match. Tu gardes ta place dans la file et tu joues quand quelqu'un d'autre est à la table.")
 T(ROOM2_FAR_THEM, "Le ping de {name} était de {ms} ms, au-dessus du ping maximum de ce salon ({limit} ms)\xC2\xA0: pas de match. {name} attend dans la file tant que tu es à la table.")
 T(ROOM2_FAR_WAIT, "Trop loin de {name} pour le ping maximum de ce salon ({ms} ms, {limit} ms au plus)\xC2\xA0: tu joues quand quelqu'un d'autre est à la table.")
+T(ROOM2_FAR_LINE, "{name} est trop loin pour ce salon ({ms} ms, ping maximum {limit} ms)")
 T(ROOM2_FAR, "Trop loin l'un de l'autre pour le ping maximum de ce salon ({limit} ms)\xC2\xA0: pas de match.")
 T(ROOM2_AWAY_SAID, "ABSENT\xC2\xA0: tu gardes ta place dans la file. PRÊT\xC2\xA0: OUI sur la page du salon pour jouer.")
 T(NOTICE_DROPPED, "La connexion a sauté. Match gardé pendant {n}\xC2\xA0s...")

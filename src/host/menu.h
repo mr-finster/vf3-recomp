@@ -112,6 +112,7 @@ public:
 	struct versus { std::string left_label, left, right_label, right, line, sub; bool relay = false; std::string left_country, right_country, left_fighter = {}, right_fighter = {}; };
 	void show_versus(const versus &v, double seconds = 3.5);
 	bool versus_showing() const { return m_vs_until > SDL_GetTicks(); }
+	const std::string &toast_text() const { return m_toast_text; }   // (the note up or waiting, "" none)
 	bool toast_showing() const { return m_toast_until || m_toast_wait > 0; }   // (up, or waiting for the menu to close)
 	bool m_vs_under = false;   // (the versus screen's names hidden under an open page)
 	std::string m_vs_rml;      // (its words as last laid out)

@@ -425,6 +425,7 @@ T(ROOM2_PAIR_BARRED_STAY, "{name} ile üst üste iki kez bağlanamadınız: birk
 T(ROOM2_FAR_YOU, "{name} için ping {ms} ms, bu odanın en yüksek pinginin ({limit} ms) üstünde: maç yok. Sıradaki yerini korursun ve masada başka biri olduğunda oynarsın.")
 T(ROOM2_FAR_THEM, "{name} için ping {ms} ms, bu odanın en yüksek pinginin ({limit} ms) üstünde: maç yok. Sen masadayken {name} sırada bekler.")
 T(ROOM2_FAR_WAIT, "{name} bu odanın en yüksek pingi için fazla uzak ({ms} ms, en çok {limit} ms): masada başka biri olduğunda oynarsın.")
+T(ROOM2_FAR_LINE, "{name} bu oda için fazla uzak ({ms} ms, en yüksek ping {limit} ms)")
 T(ROOM2_FAR, "Bu odanın en yüksek pingi ({limit} ms) için fazla uzaksınız: maç yok.")
 T(ROOM2_AWAY_SAID, "UZAKTA: sıradaki yerini korursun. Oynamak için oda sayfasında HAZIR: AÇIK yap.")
 T(NOTICE_DROPPED, "Bağlantı koptu. Maç {n} sn bekletiliyor...")

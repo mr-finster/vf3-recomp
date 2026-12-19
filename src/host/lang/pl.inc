@@ -424,6 +424,7 @@ T(ROOM2_PAIR_BARRED_STAY, "Ty i {name} nie połączyliście się dwa razy z rzę
 T(ROOM2_FAR_YOU, "Ping {name} wynosił {ms} ms, ponad maks. ping tego pokoju ({limit} ms): bez meczu. Zachowujesz miejsce w kolejce i grasz, gdy przy stole jest ktoś inny.")
 T(ROOM2_FAR_THEM, "Ping {name} wynosił {ms} ms, ponad maks. ping tego pokoju ({limit} ms): bez meczu. {name} czeka w kolejce, dopóki jesteś przy stole.")
 T(ROOM2_FAR_WAIT, "Za daleko od {name} na maks. ping tego pokoju ({ms} ms, najwyżej {limit} ms): grasz, gdy przy stole jest ktoś inny.")
+T(ROOM2_FAR_LINE, "{name} jest za daleko na ten pokój ({ms} ms, maks. ping {limit} ms)")
 T(ROOM2_FAR, "Za daleko od siebie na maks. ping tego pokoju ({limit} ms): bez meczu.")
 T(ROOM2_AWAY_SAID, "NIEOBECNY: zachowujesz miejsce w kolejce. GOTOWY: TAK na stronie pokoju, by grać.")
 T(NOTICE_DROPPED, "Połączenie zerwane. Mecz czeka {n} s...")

@@ -71,6 +71,8 @@ struct RoomMember
 	// (Max ping: the one at the table this player is too far from (you.far): passed over in the line while they stay; and
 	// the last match void for it (table.last: why far, its newcomer's name), said once to the two it was)
 	std::string far_name, last_name;
+	std::string them_far;           // (Max ping, this player at the table: who waits in the line, too far to play them; this game's own word of it)
+	int them_far_ms = 0, them_far_limit = 0;
 	int far_ms = 0, far_limit = 0, last_ms = 0, last_limit = 0, far_said_n = -1;
 	std::string bar_name;      // (6h: the one the lobby keeps this player from (you.bar): passed over in the line while they're at the table)
 	int last_n = -1;
