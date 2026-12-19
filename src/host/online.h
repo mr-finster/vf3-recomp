@@ -55,6 +55,8 @@ struct OnlineSettings
 	// challenger's stage select. The last ones set, for the next room made
 	bool rule_side = false, rule_dural = false, rule_custom = false, rule_stage = true;   // (rule_custom: Random and custom fighters, the lobby's "random" key)
 	int rule_max = 0;
+	int rule_ping = -1;           // (the room's Max ping, ms: a new pair over it isn't played; 0 any; -1 not chosen yet: as max_ping, Random's)
+	int room_ping() const { return rule_ping < 0 ? max_ping : rule_ping; }
 	bool rule_change = false;   // (the winner may change character: off, the winner's game keeps the fighter they won with)
 };
 
@@ -283,6 +285,7 @@ public:
 		int wins[2] = {}, round = 0, watchers = 0, since = 0, queue = 0;
 		bool v2 = false;   // (a Rooms 2 room: its table's two in name[], its line's length in queue, its streak)
 		int streak = 0;
+		int ping = 0;     // (a Rooms 2 room's Max ping rule, ms; 0 none)
 	};
 	const std::vector<RoomRow> &rooms_list(const OnlineSettings &s, bool again = false);
 	// A listed room's name as the lobby lists it (its own, or "<HOST>'S ROOM" if the lobby's word filter wouldn't show it)
@@ -392,6 +395,7 @@ private:
 	void begin_match(const std::string &who);    // (connected, and the ping fine if it's measured first: playing)
 	bool checking = false;              // (a random match connected, its ping measured before it begins: max_ping)
 	double check_from = 0;
+	int check_limit = 0;                // (the ping it's held to, ms: Random's max_ping, or a room's Max ping rule)
 	std::string check_who;
 	std::vector<std::pair<std::string, double>> avoid;   // (the rooms of random opponents too far, and when: the lobby keeps those apart)
 	static std::string country(const std::string &c);
@@ -528,6 +532,7 @@ private:
 	void room2_seat();
 	void room2_unseat(bool lost);
 	void room2_session_ended(const vfnet::Session::Event &e);
+	void room2_far(double ms);   // (the seat's ping, measured before its match, over the room's Max ping: no match, the lobby told)
 	void room2_decided();
 	void room2_shown();   // (the streak over the match on screen)
 	void room2_end(const std::string &why);   // (the lobby let this member go, or the room closed: why's said)

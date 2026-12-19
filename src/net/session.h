@@ -121,6 +121,7 @@ public:
 	{
 		double rtt_ms = 0;
 		uint64_t rtt_samples = 0;   // (the round trips it's from)
+		double rtt_min_ms = 0;      // (the lowest of them: the path's own time, a busy frame at this end never in it)
 		double jitter_ms = 0;  // how much the round trip varies (its average difference from the average)
 		int rollback = 0;      // the last rollback's frames
 		int rollback_max = 0;  // the most in the last second

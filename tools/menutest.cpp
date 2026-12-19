@@ -911,15 +911,15 @@ int main(int argc, char **argv)
 		gm.select_row(2);
 		key(SDL_SCANCODE_RETURN);   // (Create room: the name's set)
 		const bool listing = o.rooms_state() != 3;   // (as create_room_page has it: Rooms off, no row to be listed by)
-		const int c_listed = listing ? 1 : -1, c_rule = listing ? 2 : 1, c_go = c_rule + 5;   // (the room's rules between Listed and Create: 5, Random and custom fighters last; no Winner may change side since 2 Dec)
+		const int c_listed = listing ? 1 : -1, c_rule = listing ? 2 : 1, c_go = c_rule + 5 + (vf3net::CUSTOMIZE_ON ? 1 : 0);   // (the room's rules between Listed and Create: 5 (Max ping third), Random and custom fighters a sixth with Customize on; no Winner may change side since 2 Dec)
 		printf("Create room: Rooms %s at the lobby, so %s\n", listing ? "on (or not known)" : "off", listing ? "Listed in Rooms offered" : "no Listed in Rooms");
 		check(top() == tr::P_CREATE_ROOM.c_str() && gm.selected() == c_go && s.room_who == 0, "Create room: on Create, not listed (the code only) as ever");
 		gm.select_row(c_go + 1);
 		check(gm.selected() == c_go, listing ? "Create room: its name, Listed in Rooms, the room's rules and Create" : "Rooms off: Create room has its name, the room's rules and Create, no Listed in Rooms");
-		auto rule_values = [&] { std::vector<std::string> v; for (int i = 0; i < 4; i++) v.push_back(gm.row_value(size_t(c_rule + i))); return v; };
-		auto defaults = [&] { std::vector<std::string> v; for (tr::text t : std::initializer_list<tr::text>{ tr::OFF, tr::ROOM2_NO_LIMIT, tr::ON, tr::OFF }) v.push_back(std::string(t)); return v; };
+		auto rule_values = [&] { std::vector<std::string> v; for (int i = 0; i < 5; i++) v.push_back(gm.row_value(size_t(c_rule + i))); return v; };
+		auto defaults = [&] { std::vector<std::string> v; for (tr::text t : std::initializer_list<tr::text>{ tr::OFF, tr::ROOM2_NO_LIMIT, tr::ANY, tr::ON, tr::OFF }) v.push_back(std::string(t)); return v; };
 		check(gm.boxes("crmore").empty(), "Create room: all the rules in view: no more-bars, nor their place");
-		check(rule_values() == defaults(), "Create room: the rules at the defaults (Dural Off, no limit, stage On, character Off), no Winner may change side");
+		check(rule_values() == defaults(), "Create room: the rules at the defaults (Dural Off, no limit, Max ping Any as Online settings', stage On, character Off), no Winner may change side");
 		{   // Winner may change side: gone from the form (the owner, 2 Dec)
 			bool none = true;
 			for (size_t i = 0; i < gm.row_count(); i++) none = none && gm.row_label(i) != std::string(tr::ROOM2_RULE_SIDE);
@@ -941,14 +941,35 @@ int main(int argc, char **argv)
 			pad(SDL_GAMEPAD_BUTTON_SOUTH);   // (the pad's A: 3)
 			key(SDL_SCANCODE_LEFT);   // (Left: back to 2)
 			check(gm.row_value(size_t(c_rule + 1)) == "2", ("Create room: Players by Enter, the pad's A and Left (" + gm.row_value(size_t(c_rule + 1)) + ")").c_str());
+			{   // Max ping: Any, then Online settings' steps (80 to 250 ms), round again; Left from Any the last; never the player's saved ones
+				const int ping0 = s.rule_ping, max_ping0 = s.max_ping;
+				gm.select_row(c_rule + 2);
+				check(gm.row_label(size_t(c_rule + 2)) == std::string(tr::ROOM2_RULE_PING), "Create room: Max ping, the third rule");
+				std::string seen;
+				for (int i = 0; i < 6; i++) { key(SDL_SCANCODE_RIGHT); seen += gm.row_value(size_t(c_rule + 2)) + ","; }
+				auto n_ms = [](int n) { return tr::fill(tr::N_MS, { { "n", std::to_string(n) } }); };   // (as the language writes it)
+				std::string want;
+				for (int n : { 80, 100, 150, 200, 250 }) want += n_ms(n) + ",";
+				want += std::string(tr::ANY) + ",";
+				check(seen == want, ("Create room: Max ping by Right: " + seen).c_str());
+				key(SDL_SCANCODE_LEFT);
+				check(gm.row_value(size_t(c_rule + 2)) == n_ms(250), "Create room: Max ping, Left from Any: 250 ms");
+				for (int i = 0; i < 6; i++) { shot("", w, h); SDL_Delay(20); }
+				for (const std::string &ov : gm.overflow()) overflows.push_back(std::string("create_room, Max ping: ") + ov);
+				const std::string fit = gm.page_fit();
+				check(fit.empty(), ("Create room: Max ping's help fits its strip (" + fit + ")").c_str());
+				shot("create_room_ping.png", w, h);
+				key(SDL_SCANCODE_RIGHT);   // (Any again)
+				check(s.rule_ping == ping0 && s.max_ping == max_ping0, "Create room: Max ping changed on the form: not the player's until a room's made");
+			}
 			{   // a click on a rule's row: its next value
 				std::vector<game_menu::box> rows = gm.boxes("row");
-				if (int(rows.size()) > c_rule + 3) {
-					const auto &b = rows[size_t(c_rule + 3)];
+				if (int(rows.size()) > c_rule + 4) {
+					const auto &b = rows[size_t(c_rule + 4)];
 					button(true, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
 					button(false, (b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
 				}
-				check(gm.row_value(size_t(c_rule + 3)) == std::string(tr::ON), "Create room: a click on a rule changes it");
+				check(gm.row_value(size_t(c_rule + 4)) == std::string(tr::ON), "Create room: a click on a rule changes it");
 			}
 			for (int i = 0; i < 8; i++) { shot("", w, h); SDL_Delay(40); }
 			shot("create_room_rule.png", w, h);   // (a rule selected: the panel its)
@@ -1159,6 +1180,7 @@ int main(int argc, char **argv)
 			if (r.playing) { r.name[1] = guests[i]; r.country[1] = lands[(i * 7 + 3) % 60]; r.watch = std::string("QX7KM") + char('A' + i % 20); r.wins[0] = i % 3; r.wins[1] = i % 2; r.round = 1 + i % 5; r.watchers = (i * 13) % 50; r.queue = i % 4; }
 			r.older = i == 17;
 			r.since = i * 40;
+			if (i == 0) r.ping = 150;   // (an open room with a Max ping rule: said beside Open)
 			rows.push_back(r);
 		}
 		for (int i : { 20, 41 }) {   // (two Quick match games: their players, to watch only; one the most watched)
@@ -2173,19 +2195,31 @@ int main(int argc, char **argv)
 		{   // the rows: the room's rules as the lobby has them, not this player's saved ones (a change the lobby didn't take, or
 			// a room made with others); Random and custom fighters last of the rules (Customize's looks). A change: the room's
 			// with that one changed, kept as this player's
-			check(gm.row_count() == 8 && gm.row_value(1) == std::string(tr::OFF) && gm.row_value(3) == std::string(tr::ON) && gm.row_value(4) == std::string(tr::OFF) &&
-			      gm.row_value(5) == std::string(tr::OFF) && gm.row_label(1) != std::string(tr::ROOM2_RULE_SIDE),
-			      "Rooms 2's settings: 8 rows (no Winner may change side), Dural, the stage, the winner's character and Random and custom fighters (Off) as the room's");
+			const bool cz = vf3net::CUSTOMIZE_ON;   // (Random and custom fighters: a row only with Customize on)
+			check(gm.row_count() == size_t(cz ? 9 : 8) && gm.row_value(1) == std::string(tr::OFF) && gm.row_label(3) == std::string(tr::ROOM2_RULE_PING) && gm.row_value(3) == std::string(tr::ANY) &&
+			      gm.row_value(4) == std::string(tr::ON) && gm.row_value(5) == std::string(tr::OFF) &&
+			      (!cz || gm.row_value(6) == std::string(tr::OFF)) && gm.row_label(1) != std::string(tr::ROOM2_RULE_SIDE),
+			      "Rooms 2's settings: 8 rows (no Winner may change side), Dural, Max ping (Any), the stage and the winner's character as the room's");
 			const bool side0 = s.rule_side;
-			o.set_room2_test(R"({"code":"KXQ4M7","room":{"name":"","listed":false,"locked":false,"ready_ms":15000,"owner":true,"rules":{"side":true,"dural":true,"custom":false,"max":4,"stage":false,"random":true}},"table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":0,"holder":"a","n":0,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","misses":0},"ready":null,"watch":"KXQ4M7"})");
+			o.set_room2_test(R"({"code":"KXQ4M7","room":{"name":"","listed":false,"locked":false,"ready_ms":15000,"owner":true,"rules":{"side":true,"dural":true,"custom":false,"max":4,"ping":150,"stage":false,"random":true}},"table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":0,"holder":"a","n":0,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","misses":0},"ready":null,"watch":"KXQ4M7"})");
 			gm.refresh();
-			check(gm.row_value(1) == std::string(tr::ON) && gm.row_value(2) == "4" && gm.row_value(3) == std::string(tr::OFF) &&
-			      gm.row_value(5) == std::string(tr::ON) && o.room2()->rule_side && o.room2()->rule_custom && !o.room_rule_off() && s.rule_side == side0,
-			      "Rooms 2's settings: an older version's room with side On: obeyed (rule_side); shown (Dural On, 4 players, stage Off, Random and custom fighters On: the lobby's \"random\"), the saved ones left alone");
+			check(gm.row_value(1) == std::string(tr::ON) && gm.row_value(2) == "4" && gm.row_value(3) == tr::fill(tr::N_MS, { { "n", "150" } }) && gm.row_value(4) == std::string(tr::OFF) &&
+			      (!cz || gm.row_value(6) == std::string(tr::ON)) && o.room2()->rule_side && o.room2()->rule_custom == cz && o.room2()->rule_ping == 150 && o.room_rule_off() == !cz && s.rule_side == side0,
+			      "Rooms 2's settings: an older version's room with side On: obeyed (rule_side); shown (Dural On, 4 players, Max ping 150 ms, stage Off; the lobby's \"random\" as Random and custom fighters only with Customize on), the saved ones left alone");
 			gm.select_row(2);
 			key(SDL_SCANCODE_RIGHT);
-			check(gm.row_value(2) == "5" && o.room2()->rule_max == 5 && !o.room2()->rule_side && o.room2()->rule_dural && !o.room2()->rule_stage && s.rule_max == 0 && !s.rule_side,
-			      "Rooms 2's settings: Players 4 to 5: the room's others kept, side sent Off (no longer offered), never this player's saved ones");
+			check(gm.row_value(2) == "5" && o.room2()->rule_max == 5 && !o.room2()->rule_side && o.room2()->rule_dural && !o.room2()->rule_stage && o.room2()->rule_ping == 150 && s.rule_max == 0 && !s.rule_side,
+			      "Rooms 2's settings: Players 4 to 5: the room's others kept (Max ping too), side sent Off (no longer offered), never this player's saved ones");
+			{   // Max ping: the room's, one step on (150 to 200 ms); the room's other rules kept
+				const int ping0 = s.rule_ping;
+				gm.select_row(3);
+				key(SDL_SCANCODE_RIGHT);
+				check(gm.row_value(3) == tr::fill(tr::N_MS, { { "n", "200" } }) && o.room2()->rule_ping == 200 && o.room2()->rule_max == 5 && o.room2()->rule_dural && s.rule_ping == ping0,
+				      ("Rooms 2's settings: Max ping 150 to 200 ms: the room's others kept (" + gm.row_value(3) + ")").c_str());
+				for (int i = 0; i < 6; i++) { shot("", w, h); SDL_Delay(20); }
+				shot("room2_settings_ping.png", w, h);
+				gm.select_row(2);
+			}
 		}
 		settle_check("room2_settings.png", w, h);
 		for (int row : { 0, 1 }) {   // (each row's help, Close the room's the longest)

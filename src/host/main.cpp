@@ -841,11 +841,12 @@ struct settings
 		// (online_rooms_show: still written, no longer read: the Rooms list starts on All each run, so a filter left on Playing never hides open rooms)
 		flag("online_quick_listed", online.quick_listed);
 		if (auto it = kv.find("online_room_rules"); it != kv.end()) {   // (a Rooms 2 room's rules: side dural custom max stage)
-			int a = 0, b = 0, c = 0, d = 0, e = 1, f = 0;
-			const int got = sscanf(it->second.c_str(), "%d %d %d %d %d %d", &a, &b, &c, &d, &e, &f);   // (a sixth, change: the winner may change character)
+			int a = 0, b = 0, c = 0, d = 0, e = 1, f = 0, g = -1;
+			const int got = sscanf(it->second.c_str(), "%d %d %d %d %d %d %d", &a, &b, &c, &d, &e, &f, &g);   // (a sixth, change: the winner may change character; a seventh, Max ping, ms: -1 never chosen)
 			if (got >= 5) {
 				online.rule_side = false; (void)a; online.rule_dural = b != 0; online.rule_custom = c != 0; online.rule_max = std::clamp(d, 0, 32); online.rule_stage = e != 0;
 				online.rule_change = got >= 6 && f != 0;
+				online.rule_ping = got >= 7 ? std::clamp(g, -1, 1000) : -1;
 			}
 		}
 		// Stage select online turned on once for everyone (issue #32, as VF1's vs_rounds_3): a settings.ini without the
@@ -990,7 +991,7 @@ struct settings
 		fprintf(f, "online_stage_select = %d\nonline_stage_select_on = 1\n", int(online.stage_select));
 		if (!online.room_name.empty()) fprintf(f, "online_room_name = %s\n", online.room_name.c_str());
 		fprintf(f, "online_room_listed = %d\nonline_rooms_show = %d\nonline_quick_listed = %d\n", online.room_who, online.rooms_show, int(online.quick_listed));
-		fprintf(f, "online_room_rules = %d %d %d %d %d %d\n", int(online.rule_side), int(online.rule_dural), int(online.rule_custom), online.rule_max, int(online.rule_stage), int(online.rule_change));
+		fprintf(f, "online_room_rules = %d %d %d %d %d %d %d\n", int(online.rule_side), int(online.rule_dural), int(online.rule_custom), online.rule_max, int(online.rule_stage), int(online.rule_change), online.rule_ping);
 		for (int p = 0; p < 2; p++) ctl[p].save(f, p);
 		for (const std::string &m : pad_mappings) fprintf(f, "pad_mapping = %s\n", m.c_str());
 		const bool flushed = flush_to_disk(f);

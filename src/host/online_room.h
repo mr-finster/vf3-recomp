@@ -52,13 +52,15 @@ struct RoomMember
 	bool has_rules = false, rule_side = false, rule_dural = false, rule_custom = false, rule_stage = true;
 	// (the rules as the lobby's last state had them: a change of the creator's it refused put back to these, never left
 	// showing as if taken; the log's line of them, said again only when they change)
-	struct LobbyRules { bool known = false, side = false, change = false, dural = false, stage = true; int max = 0; bool custom = false; } lobby_rules;
+	struct LobbyRules { bool known = false, side = false, change = false, dural = false, stage = true; int max = 0; bool custom = false; int ping = 0; } lobby_rules;
 	std::string rules_said;
 	bool hc_known = false, hc = false;   // (release: the lobby's word that the holder's game is connecting, a challenger's seat waiting for it)
 	std::string wait_token;
 	double wait_since = 0;
 	bool rule_change = false;       // (the winner may change character: the lobby's "change"; none said, off)
 	int rule_max = 0;
+	int rule_ping = 0;              // (Max ping, the lobby's "ping", ms: a new pair's ping measured before its match, over it not played; 0 none)
+	bool check_ping = false;        // (this seat's session: its ping measured before the match (a new pair's, the rule on))
 	int ready_ms = 15000;
 	Who a, b;                       // (the table: side a is the session's host)
 	bool has_a = false, has_b = false;
@@ -66,6 +68,10 @@ struct RoomMember
 	int streak = 0, n = 0;
 	std::string last_result, last_why, last_winner;   // (how the last match ended: a, b, draw, forfeit, void)
 	bool last_twice = false;   // (6h: a void (connect) for the same two the second time in a row: the lobby keeps them apart a while)
+	// (Max ping: the one at the table this player is too far from (you.far): passed over in the line while they stay; and
+	// the last match void for it (table.last: why far, its newcomer's name), said once to the two it was)
+	std::string far_name, last_name;
+	int far_ms = 0, far_limit = 0, last_ms = 0, last_limit = 0, far_said_n = -1;
 	std::string bar_name;      // (6h: the one the lobby keeps this player from (you.bar): passed over in the line while they're at the table)
 	int last_n = -1;
 	std::vector<Who> line;

@@ -494,6 +494,7 @@ void Session::handle(const std::vector<uint8_t> &p)
 			if (rtt >= 0 && rtt < 5000) {
 				if (stats_.rtt_ms) stats_.jitter_ms = stats_.jitter_ms * 0.9 + std::fabs(rtt - stats_.rtt_ms) * 0.1;
 				stats_.rtt_ms = stats_.rtt_ms ? stats_.rtt_ms * 0.9 + rtt * 0.1 : rtt;
+				stats_.rtt_min_ms = stats_.rtt_samples ? std::min(stats_.rtt_min_ms, rtt) : rtt;
 				stats_.rtt_samples++;
 			}
 		}

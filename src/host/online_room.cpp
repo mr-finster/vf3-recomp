@@ -175,7 +175,7 @@ bool Online::room2_begin(const OnlineSettings &s, const std::string &code_in, bo
 	if (create) {   // (the rules it's made with, as the room's till the lobby's word: Room settings shows them, never this player's saved ones)
 		r2->has_rules = true;
 		r2->rule_change = s.rule_change;
-		r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_custom = vf3net::CUSTOMIZE_ON && s.rule_custom;
+		r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_ping = s.room_ping(); r2->rule_custom = vf3net::CUSTOMIZE_ON && s.rule_custom;
 	}
 	r2->step = 0;
 	code = code_in;
@@ -320,11 +320,13 @@ void Online::room2_state(const Value &st)
 		//   // (Random and custom fighters: the lobby's "random" key, VF1's and VF2's ("custom" unused))
 		m.rule_stage = ru["stage"].kind != Value::boolean || ru["stage"].b;
 		m.rule_max = num(ru["max"], 0, 99, 0);
-		m.lobby_rules = { true, m.rule_side, m.rule_change, m.rule_dural, m.rule_stage, m.rule_max, m.rule_custom };
+		m.rule_ping = num(ru["ping"], 0, 1000, 0);   // (Max ping: none said (an older lobby), none)
+		m.lobby_rules = { true, m.rule_side, m.rule_change, m.rule_dural, m.rule_stage, m.rule_max, m.rule_custom, m.rule_ping };
 		const std::string said = std::string("the winner may change side ") + (m.rule_side ? "yes" : "no") + ", character " + (m.rule_change ? "yes" : "no") +
 		                         ", random and custom fighters " + (m.rule_custom ? "yes" : "no") +
 		                         ", Dural " + (m.rule_dural ? "yes" : "no") + ", players at most " + (m.rule_max ? std::to_string(m.rule_max) : std::string("no limit")) +
-		                         ", the challenger's stage select " + (m.rule_stage ? "yes" : "no");
+		                         ", the challenger's stage select " + (m.rule_stage ? "yes" : "no") +
+		                         ", max ping " + (m.rule_ping ? std::to_string(m.rule_ping) + " ms" : std::string("any"));
 		if (said != m.rules_said) { m.rules_said = said; log("Rooms 2: the room's rules, as the lobby has them: " + said); }
 	}
 	m.has_a = t["a"].kind == Value::object;
@@ -343,6 +345,19 @@ void Online::room2_state(const Value &st)
 	m.last_why = last_v["why"].str();
 	m.last_winner = last_v["winner"].str();
 	m.last_twice = last_v["twice"].kind == Value::boolean && last_v["twice"].b;
+	m.last_ms = num(last_v["ms"], 0, 9999, 0);   // (Max ping: a match void for it (why far): the ping said, the rule, its newcomer)
+	m.last_limit = num(last_v["limit"], 0, 1000, 0);
+	m.last_name = online_menu::clean_name(last_v["name"].str());
+	{   // (Max ping: too far from the one at the table: passed over in the line while they stay; said in the log each time it starts)
+		const Value &far = you["far"];
+		const std::string name = far.kind == Value::object ? online_menu::clean_name(far["name"].str()) : std::string();
+		if (name != m.far_name && !name.empty())
+			log("Rooms 2: passed over in the line while " + name + " is at the table: the ping between the two (" + std::to_string(num(far["ms"], 0, 9999, 0)) +
+			    " ms) is over the room's max ping (" + std::to_string(num(far["limit"], 0, 1000, 0)) + " ms)");
+		m.far_name = name;
+		m.far_ms = name.empty() ? 0 : num(far["ms"], 0, 9999, 0);
+		m.far_limit = name.empty() ? 0 : num(far["limit"], 0, 1000, 0);
+	}
 	{   // (6h: kept from the one at the table a while (the two never connected, twice): said once in the log, each time it starts)
 		const std::string bar = you["bar"].kind == Value::object ? online_menu::clean_name(you["bar"]["name"].str()) : std::string();
 		if (bar != m.bar_name && !bar.empty())
@@ -452,6 +467,17 @@ void Online::room2_state(const Value &st)
 		log("Rooms 2: couldn't connect with " + online_menu::clean_name(peer_name) + " twice in a row: the lobby keeps the two apart a while");
 		notices.push_back({ Notice::tip, tr::line(tr::ROOM2_PAIR_BARRED_STAY, { { "name", online_menu::clean_name(peer_name) } }) });
 	}
+	// (Max ping) the seat's match void for the two's ping, over the room's rule (why "far"): said once to each of the two,
+	// the newcomer back in the line (READY as it was, passed over while the other stays) and the one who stays
+	if (had_state && new_last && was_pos == 0 && m.last_result == "void" && m.last_why == "far" && !m.test) {
+		// (the other's name the lobby's: the newcomer's with the result, the one who stays with "far"; this game's own of the
+		// session it left only where an older lobby's word lacks them)
+		const std::string theirs = m.pos != 0 ? m.far_name : m.last_name;
+		const std::string who = theirs.empty() ? online_menu::clean_name(peer_name) : theirs, ms = std::to_string(m.last_ms), limit = std::to_string(m.last_limit);
+		log("Rooms 2: no match with " + who + ": the ping " + ms + " ms, over the room's max ping (" + limit + " ms); " +
+		    (m.pos != 0 ? "back in the line, passed over while they're at the table" : "they wait in the line while this player's at the table"));
+		notices.push_back({ Notice::tip, tr::line(m.pos != 0 ? tr::ROOM2_FAR_YOU : tr::ROOM2_FAR_THEM, { { "name", who }, { "ms", ms }, { "limit", limit } }) });
+	}
 	// a seat's watch key, come after its seat (the lobby arms the Watch first): this side's match sent from now
 	if (m.in_seat && m.seated && m.seat.token == m.played_token && is_host && wkey.empty() && !m.seat.wkey.empty()) {
 		wkey = m.seat.wkey;
@@ -541,6 +567,7 @@ void Online::room2_ops()
 		if (o.op == "started")   // (CONNECTING: till both said it, PLAYING then; first said in PLAYING (a session started again after a lost one,
 			                     // or a rematch): 3 times, nothing in the state says it was taken)
 			done = done || !m.in_seat || m.n != o.n || (m.phase != "CONNECTING" && m.phase != "PLAYING") || (m.phase == "PLAYING" && (o.connecting || o.tries >= 3));
+		else if (o.op == "far") done = done || m.n != o.n || m.phase != "CONNECTING";   // (Max ping: taken, the pair's seat over)
 		else if (o.op == "result") done = done || m.n != o.n || (m.phase != "PLAYING" && m.phase != "DECIDED");   // (decided: the table's moved on)
 		else if (o.op == "ready") done = done || m.watcher || (o.now ? !m.ready_you : m.lobby_ready);   // (READY NOW: till seated, the call over; READY: ON: till READY)
 		else if (o.op == "away") done = done || m.watcher || !m.lobby_ready;
@@ -616,7 +643,7 @@ void Online::room2_poll()
 				extra += std::string(",\"listed\":") + (w.room_who >= 1 ? "true" : "false") + (w.room_name.empty() ? "" : ",\"room\":" + quote(w.room_name));
 				if (!release.empty()) extra += ",\"build\":" + quote(release);   // (an older build given this room's code is told "The host has <it>")
 				extra += std::string(",\"rules\":{\"side\":") + "false" + ",\"dural\":" + (w.rule_dural ? "true" : "false") +
-				         ",\"custom\":false,\"max\":" + std::to_string(w.rule_max) + ",\"stage\":" + (w.rule_stage ? "true" : "false") +
+				         ",\"custom\":false,\"max\":" + std::to_string(w.rule_max) + ",\"ping\":" + std::to_string(w.room_ping()) + ",\"stage\":" + (w.rule_stage ? "true" : "false") +
 				         (vf3net::CUSTOMIZE_ON ? std::string(",\"random\":") + (w.rule_custom ? "true" : "false") : std::string()) + ",\"change\":" + (w.rule_change ? "true" : "false") + "}";
 			} else {
 				extra += ",\"code\":" + quote(m.code);
@@ -743,7 +770,7 @@ void Online::room2_poll()
 			// (given up: Room settings shows the rules the lobby has, not the change it never took; a 403, not the creator's to change)
 			if (op == "rules" && !again && was.seq == r2_owner.newest_of(op) && m.lobby_rules.known) {
 				m.rule_side = m.lobby_rules.side; m.rule_change = m.lobby_rules.change; m.rule_dural = m.lobby_rules.dural;
-				m.rule_stage = m.lobby_rules.stage; m.rule_max = m.lobby_rules.max; m.rule_custom = m.lobby_rules.custom;
+				m.rule_stage = m.lobby_rules.stage; m.rule_max = m.lobby_rules.max; m.rule_ping = m.lobby_rules.ping; m.rule_custom = m.lobby_rules.custom;
 				m.version++;
 				log("Rooms 2: the room's rules shown as the lobby has them again");
 				if (r.status == 403) notices.push_back({ Notice::left_room, tr::line(tr::ROOM2_RULES_OWNER_ONLY) });   // (said over whatever's on, as a toast)
@@ -1113,6 +1140,9 @@ void Online::room2_seat()
 	// match plays the host's settings: an older build hosting plays its own))
 	if (m.has_rules && adapter.host_terms) adapter.stage_select_on = m.rule_stage;
 	adapter.dural_refused = false;   // (said for this seat's start only)
+	// (Max ping, the room's rule: a new pair's ping measured once connected, before the match (Online::poll, as Random's);
+	// never for the same two seated again after a match that went wrong, or a session started again: they've played)
+	m.check_ping = m.has_rules && m.rule_ping > 0 && m.phase == "CONNECTING" && !again;
 	room->set_peer(m.seat.cands, m.seat.relay, is_host);
 	room_session(is_host);
 	ph = is_host ? Phase::hosting : Phase::joining;
@@ -1170,6 +1200,17 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 	                   ((why == vfnet::Session::End::opponent_quit || why == vfnet::Session::End::disconnected) && m.reported_n == m.n && m.reported_n >= 0 &&
 	                    m.decided_seen && (room2_moving_on() || m.phase == "READY"));
 	const std::string who = opponent();
+	// (Max ping: the other's game measured the ping over the room's rule and left before the match (this one's measure
+	// within it, or not done): no match and no result of this side's; the lobby, told by theirs, says who waits)
+	if (why == vfnet::Session::End::opponent_quit && session->opponent_quit_reason() == vfnet::QUIT_TOO_FAR) {
+		log("Rooms 2: " + online_menu::clean_name(peer_name) + "'s game found the ping over the room's max ping: no match (the lobby's word next)");
+		if (was_playing) ended(tr::line(tr::ROOM2_FAR, { { "limit", std::to_string(m.rule_ping) } }));
+		m.failed_token = m.played_token;
+		m.settling = true;
+		stop_activity(true);
+		room2_react();
+		return;
+	}
 	if (was_playing) {
 		const char *res = why == vfnet::Session::End::desync ? "desync" : moved ? nullptr : why == vfnet::Session::End::quit ? nullptr : "disconnect";
 		// (6g: told for the match this session played, never the room's n now: the loser's leave in the ending seats the next
@@ -1199,6 +1240,23 @@ void Online::room2_session_ended(const vfnet::Session::Event &e)
 		log("Rooms 2: the session with " + online_menu::clean_name(peer_name) + " didn't get going (" + e.text + "): " + (room ? room->report([](const std::string &a) { return online_detail::mask_list({ a }); }) : std::string()) + "; the lobby moves on");
 	}
 	stop_activity(true);
+	room2_react();
+}
+
+// The seat's ping, measured once connected and before its match (Online::poll), is over the room's Max ping: no match.
+// The other game told by the session's quit (QUIT_TOO_FAR, as Random's), the lobby by "far": it sends the newcomer back
+// to the line, READY, and never seats the two together again while both are there (a lobby without it: its own time
+// limit for a pair that didn't start, as before)
+void Online::room2_far(double ms)
+{
+	RoomMember &m = *r2;
+	const int said = int(ms + 0.5);
+	log("Rooms 2: the ping to " + online_menu::clean_name(peer_name) + " " + std::to_string(said) + " ms, over the room's max ping (" + std::to_string(m.rule_ping) +
+	    " ms): no match; the lobby told");
+	room2_send("far", ",\"n\":" + std::to_string(m.seat_n) + ",\"ms\":" + std::to_string(said), true, m.seat_n);
+	m.failed_token = m.played_token;
+	m.settling = true;
+	stop_activity(true, vfnet::QUIT_TOO_FAR);
 	room2_react();
 }
 
@@ -1567,15 +1625,15 @@ void Online::room2_rules(const OnlineSettings &s)
 		return;
 	}
 	const std::string body = "{\"code\":" + quote(r2->code) + ",\"owner_key\":" + quote(r2->owner_key) + ",\"rules\":{\"side\":" + "false" +   // (Winner may change side: no longer offered (the owner, 2 Dec; VF4 too): a room is always made and set with it Off, never sent On; one an older build made with it On still plays it as the lobby says, rule_side)
-	                         ",\"dural\":" + (s.rule_dural ? "true" : "false") + ",\"custom\":false,\"max\":" + std::to_string(s.rule_max) +
+	                         ",\"dural\":" + (s.rule_dural ? "true" : "false") + ",\"custom\":false,\"max\":" + std::to_string(s.rule_max) + ",\"ping\":" + std::to_string(s.room_ping()) +
 	                         ",\"stage\":" + (s.rule_stage ? "true" : "false") + (vf3net::CUSTOMIZE_ON ? std::string(",\"random\":") + (s.rule_custom ? "true" : "false") : std::string()) +
 	                         ",\"change\":" + (s.rule_change ? "true" : "false") + "}}";   // (Random and custom fighters on the lobby's "random" key, as VF1's and VF2's; "custom" unused)
 	room2_owner_send("rules", body);
 	r2->has_rules = true;   // (as asked, till the lobby's state says)
 	r2->rule_change = s.rule_change;
-	r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_custom = vf3net::CUSTOMIZE_ON && s.rule_custom; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max;
+	r2->rule_side = false; r2->rule_dural = s.rule_dural; r2->rule_custom = vf3net::CUSTOMIZE_ON && s.rule_custom; r2->rule_stage = s.rule_stage; r2->rule_max = s.rule_max; r2->rule_ping = s.room_ping();
 	r2->version++;
-	log("Rooms 2: the room's rules: the winner may change side " + std::string(s.rule_side ? "yes" : "no") + ", character " + (s.rule_change ? "yes" : "no") + ", random and custom fighters " + (s.rule_custom ? "yes" : "no") + ", Dural " + (s.rule_dural ? "yes" : "no") + ", players at most " + (s.rule_max ? std::to_string(s.rule_max) : std::string("no limit")) + ", the challenger's stage select " + (s.rule_stage ? "yes" : "no"));
+	log("Rooms 2: the room's rules: the winner may change side " + std::string(s.rule_side ? "yes" : "no") + ", character " + (s.rule_change ? "yes" : "no") + ", random and custom fighters " + (s.rule_custom ? "yes" : "no") + ", Dural " + (s.rule_dural ? "yes" : "no") + ", players at most " + (s.rule_max ? std::to_string(s.rule_max) : std::string("no limit")) + ", the challenger's stage select " + (s.rule_stage ? "yes" : "no") + ", max ping " + (s.room_ping() ? std::to_string(s.room_ping()) + " ms" : std::string("any")));
 }
 
 void Online::room2_close()

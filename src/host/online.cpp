@@ -483,6 +483,7 @@ bool Online::try_again(const OnlineSettings &s, tr::line &error)
 		w.rule_custom = started_with.rule_custom;
 		w.rule_stage = started_with.rule_stage;
 		w.rule_max = started_with.rule_max;
+		w.rule_ping = started_with.room_ping();
 		return room2_create(w, error);
 	}
 	case Try::room2_enter: { const std::string c = r2_tried; return room2_enter(s, c, error); }
@@ -1726,6 +1727,7 @@ const std::vector<Online::RoomRow> &Online::rooms_list(const OnlineSettings &s, 
 					if (row.name[0].empty() && !row.name[1].empty()) { std::swap(row.name[0], row.name[1]); std::swap(row.country[0], row.country[1]); }
 					row.queue = int(std::clamp(r["line"].n, 0.0, 99.0));
 					row.streak = int(std::clamp(r["streak"].n, 0.0, 9999.0));
+					row.ping = int(std::clamp(r["ping"].n, 0.0, 1000.0));   // (its Max ping rule; none said, none)
 					for (int p = 0; p < 2 && r["score"].items.size() == 2; p++) row.wins[p] = int(std::clamp(r["score"].items[size_t(p)].n, 0.0, 99.0));
 					row.round = int(std::clamp(r["round"].n, 0.0, 99.0));
 					row.watchers = int(std::clamp(r["watchers"].n, 0.0, 1e7));
@@ -1777,7 +1779,7 @@ const std::vector<Online::RoomRow> &Online::rooms_list(const OnlineSettings &s, 
 			return a.playing == b.playing && a.older == b.older && a.locked == b.locked && a.quick == b.quick && a.room == b.room && a.code == b.code && a.watch == b.watch &&
 			       a.name[0] == b.name[0] && a.name[1] == b.name[1] && a.country[0] == b.country[0] && a.country[1] == b.country[1] && a.region == b.region &&
 			       a.wins[0] == b.wins[0] && a.wins[1] == b.wins[1] && a.round == b.round && a.watchers == b.watchers && a.queue == b.queue &&
-			       a.v2 == b.v2 && a.streak == b.streak;
+			       a.v2 == b.v2 && a.streak == b.streak && a.ping == b.ping;
 		};
 		if (rooms_said != said_was || lobby_watch_on != watch_was || rooms_region != region_was || !std::equal(had.begin(), had.end(), rooms_rows.begin(), rooms_rows.end(), same))
 			rooms_seen++;
@@ -2409,8 +2411,19 @@ void Online::poll(double t)
 				checking = true;
 				check_from = now;
 				check_who = e.text;
+				check_limit = started_with.max_ping;
 				log_line(std::string("connected ") + (room->via_relay() ? "through a relay" : "directly") + ": the ping measured first (at most " +
 				         std::to_string(started_with.max_ping) + " ms)");
+				break;
+			}
+			// (a room's Max ping, its creator's rule: a new pair's ping measured the same way before its match, room2_seat)
+			if (room2_in_seat() && r2->check_ping && r2->rule_ping > 0) {
+				checking = true;
+				check_from = now;
+				check_who = e.text;
+				check_limit = r2->rule_ping;
+				log_line(std::string("connected ") + (room->via_relay() ? "through a relay" : "directly") + ": the ping measured first (the room's max ping " +
+				         std::to_string(check_limit) + " ms)");
 				break;
 			}
 			begin_match(e.text);
@@ -2504,19 +2517,25 @@ void Online::poll(double t)
 	// games are going, the other's first frames can take seconds), at most 10 s if it's not known by then (let
 	// through: not held up for it)
 	if (checking && session && session->state() == vfnet::Session::State::running) {
-		const double ms = session->stats().rtt_ms;
-		if (session->stats().rtt_samples >= 30 || now - check_from >= 10000) {
+		// (a room's seat: let through 17 s from its start too, the lobby's time for a pair to start (25 s) never run out by it.
+		// Its ping the lowest round trip of the samples, not their average: a game still loading, or a PC busy for a moment
+		// as the two connect, answers late (two games on one PC measured 234 ms), and a pair turned away stays apart for
+		// as long as both are in the room; the path's own time is never under its lowest)
+		const bool seat = room2_in_seat();
+		const double ms = seat ? session->stats().rtt_min_ms : session->stats().rtt_ms;
+		if (session->stats().rtt_samples >= 30 || now - check_from >= 10000 || (seat && now - step_at >= 17000)) {
 			checking = false;
 			const std::string who = opponent();
-			if (ms > started_with.max_ping) {
-				const std::string n = std::to_string(int(ms + 0.5)), limit = std::to_string(started_with.max_ping);
+			if (seat && ms > check_limit) { room2_far(ms); return; }
+			if (ms > check_limit) {
+				const std::string n = std::to_string(int(ms + 0.5)), limit = std::to_string(check_limit);
 				log_line("the ping to " + who + " " + n + " ms, over the " + limit + " ms allowed (Online settings): searching again");
 				session->quit(vfnet::QUIT_TOO_FAR);
 				if (!code.empty()) avoid.push_back({ code, now });
 				search_again(tr::line(tr::TOO_FAR_FOR_YOU, { { "name", who }, { "ms", n }, { "limit", limit } }));
 				return;
 			}
-			log_line("the ping to " + who + " " + std::to_string(int(ms + 0.5)) + " ms: within the " + std::to_string(started_with.max_ping) + " ms allowed");
+			log_line("the ping to " + who + " " + std::to_string(int(ms + 0.5)) + " ms: within the " + std::to_string(check_limit) + " ms allowed");
 			begin_match(check_who);
 		}
 	}
@@ -3535,6 +3554,16 @@ menu_page room_name_page(OnlineSettings &s, game_menu &menu, std::function<void(
 // Create room: its name (filled in) and whether it's listed in Rooms (not, by default: the code only, as every room
 // before). Every match in it may be watched by anyone with the code; after each, the next in line plays the host.
 // (Players in the room's values: no limit, 2 to 16, then no limit again; d -1 the other way)
+// (a room's Max ping: Any, then Online settings' steps; one from elsewhere (another game's room) starts at Any)
+static int room2_next_ping(int now, int d)
+{
+	static const int steps[] = { 0, 80, 100, 150, 200, 250 };
+	int i = 0;
+	while (i < 5 && steps[i] != now) i++;
+	if (steps[i] != now) i = 0;
+	return steps[(i + (d < 0 ? 5 : 1)) % 6];
+}
+static std::string room2_ping_text(int ms) { return ms > 0 ? tr::fill(tr::N_MS, { { "n", std::to_string(ms) } }) : std::string(tr::ANY); }
 static int room2_next_max(int now, int d)
 {
 	static const int steps[] = { 0, 2, 3, 4, 5, 6, 8, 10, 12, 16 };
@@ -3553,10 +3582,11 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	menu_page p{ tr::P_CREATE_ROOM, "", {} };
 	auto problem = std::make_shared<std::string>();
 	const bool listing = o.rooms_state() != 3;   // (no Rooms at the lobby: nothing to be listed in, not offered)
-	struct rules_now { bool change = false, side = false, dural = false, stage = true, custom = false; int max = 0; std::vector<bool> extra; };
+	struct rules_now { bool change = false, side = false, dural = false, stage = true, custom = false; int max = 0, ping = 0; std::vector<bool> extra; };
 	auto r = std::make_shared<rules_now>();
 	// (the rules the player last made a room with, kept with their settings: the owner, 28 Nov (none kept before))
 	r->change = s.rule_change; r->side = false; r->dural = s.rule_dural; r->stage = s.rule_stage; r->max = s.rule_max; r->custom = s.rule_custom;
+	r->ping = s.room_ping();   // (Max ping: as last made, or, never chosen, Online settings' own)
 	r->extra.assign(size_t(std::max(0, test_create_extra)), false);
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
 	const int name = 0, listed = listing ? 1 : -1;
@@ -3569,6 +3599,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 	p.items.push_back({ tr::ROOM2_RULE_DURAL, tr::ROOM2_RULE_DURAL_HELP, [r, onoff] { return onoff(r->dural); }, [r](int) { r->dural = !r->dural; } });
 	p.items.push_back({ tr::ROOM2_RULE_MAX, tr::ROOM2_RULE_MAX_HELP, [r] { return r->max ? std::to_string(r->max) : std::string(tr::ROOM2_NO_LIMIT); },
 		[r](int d) { r->max = room2_next_max(r->max, d); } });
+	p.items.push_back({ tr::ROOM2_RULE_PING, tr::ROOM2_RULE_PING_HELP, [r] { return room2_ping_text(r->ping); }, [r](int d) { r->ping = room2_next_ping(r->ping, d); } });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [r, onoff] { return onoff(r->stage); }, [r](int) { r->stage = !r->stage; } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [r, onoff] { return onoff(r->change); }, [r](int) { r->change = !r->change; } });
 	if (vf3net::CUSTOMIZE_ON)   // (Customize off: the rule not offered, as v0.1.23-alpha)
@@ -3581,6 +3612,7 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 		// (the form's rules kept as this player's, the next room's to start with: its name and Listed are already)
 		s.rule_change = r->change;
 		s.rule_side = false; s.rule_dural = r->dural; s.rule_stage = r->stage; s.rule_max = r->max; s.rule_custom = r->custom;
+		s.rule_ping = r->ping;
 		changed();
 		OnlineSettings with = s;
 		tr::line err;
@@ -3657,11 +3689,11 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		[&o, put](int) { if (RoomMember *m = const_cast<RoomMember *>(o.room2())) { m->listed = !m->listed; put(); } } });
 	// (the room's rules as the lobby has them (as made till its first word; a lobby without them: this player's saved
 	// ones); each change the room's with that one changed, to the lobby at once (sent again if it fails; one it refuses, or given up: the lobby's own shown again, online_room.cpp))
-	struct ruled { bool side, dural, stage; int max; bool change, custom; };
+	struct ruled { bool side, dural, stage; int max; bool change, custom; int ping; };
 	auto now = [&o, &s] {
 		const RoomMember *m = o.room2();
-		return m && m->has_rules ? ruled{ m->rule_side, m->rule_dural, m->rule_stage, m->rule_max, m->rule_change, m->rule_custom }
-		                         : ruled{ s.rule_side, s.rule_dural, s.rule_stage, s.rule_max, s.rule_change, s.rule_custom };
+		return m && m->has_rules ? ruled{ m->rule_side, m->rule_dural, m->rule_stage, m->rule_max, m->rule_change, m->rule_custom, m->rule_ping }
+		                         : ruled{ s.rule_side, s.rule_dural, s.rule_stage, s.rule_max, s.rule_change, s.rule_custom, s.room_ping() };
 	};
 	auto rules = [&o, &s, now](const std::function<void(ruled &)> &f) {
 		ruled r = now();
@@ -3669,6 +3701,7 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 		OnlineSettings with = s;   // (the room's, never kept as this player's: Create room starts at the defaults)
 		with.rule_change = r.change;
 		with.rule_side = false; with.rule_dural = r.dural; with.rule_stage = r.stage; with.rule_max = r.max; with.rule_custom = r.custom;
+		with.rule_ping = r.ping;
 		o.room2_rules(with);
 	};
 	auto onoff = [](bool v) { return std::string(v ? tr::ON : tr::OFF); };
@@ -3682,6 +3715,8 @@ menu_page room2_settings_page(Online &o, OnlineSettings &s, game_menu &menu, std
 				r.max = steps[(i + (d < 0 ? 9 : 1)) % 10];
 			});
 		} });
+	p.items.push_back({ tr::ROOM2_RULE_PING, tr::ROOM2_RULE_PING_HELP, [now] { return room2_ping_text(now().ping); },
+		[rules](int d) { rules([d](ruled &r) { r.ping = room2_next_ping(r.ping, d); }); } });
 	p.items.push_back({ tr::ROOM2_RULE_STAGE, tr::ROOM2_RULE_STAGE_HELP, [now, onoff] { return onoff(now().stage); }, [rules](int) { rules([](ruled &r) { r.stage = !r.stage; }); } });
 	p.items.push_back({ tr::ROOM2_RULE_CHANGE, tr::ROOM2_RULE_CHANGE_HELP, [now, onoff] { return onoff(now().change); }, [rules](int) { rules([](ruled &r) { r.change = !r.change; }); } });
 	if (vf3net::CUSTOMIZE_ON)
@@ -3735,7 +3770,8 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 		// two columns: at the left the room, this player's status, the table and the buttons one under another; at the
 		// right the line, as long as it is, from the top of the page to the bottom
 		std::string r = "<div class=\"scr\"><div class=\"r2room\"><div class=\"r2cols\"><div class=\"r2left\"><div class=\"r2title" + std::string(title.size() > 12 ? " long" : "") + "\">" + E(title) + "</div><div class=\"r2code\">" +
-		                (c.empty() ? std::string("&nbsp;") : E(tr::fill(tr::ROOM2_CODE, { { "code", c } }))) + "</div>";
+		                (c.empty() ? std::string("&nbsp;") : E(tr::fill(tr::ROOM2_CODE, { { "code", c } }))) +
+		                (m->has_rules && m->rule_ping > 0 ? "  \xC2\xB7  " + E(tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(m->rule_ping) } })) : std::string()) + "</div>";
 		const bool in = o.room2_member();
 		if (!in) r += "<div class=\"r2status\">" + E(tr::ROOM2_ENTERING) + "</div>";
 		else {
@@ -3799,6 +3835,8 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 			// under it: its help (READY and AWAY), or "Copied", or a note while one's up (game_menu::place_note)
 			r += "<div class=\"r2foot\">";
 			if (copied_now(o)) r += "<div id=\"pagehelp\" class=\"r2help good\">" + E(tr::COPIED) + "</div>";
+			else if (!m->far_name.empty() && m->pos > 0)   // (Max ping: too far from the one at the table, passed over while they stay)
+				r += "<div id=\"pagehelp\" class=\"r2help\">" + E(tr::fill(tr::ROOM2_FAR_WAIT, { { "name", m->far_name }, { "ms", std::to_string(m->far_ms) }, { "limit", std::to_string(m->far_limit) } })) + "</div>";
 			else if (ready >= 0) r += "<div id=\"pagehelp\" class=\"r2help\">" + E(tr::ROOM2_READY_NOTE) + "</div>";
 			r += "<div id=\"pagenote\" class=\"r2note\"></div></div>";
 		}
@@ -3903,7 +3941,7 @@ menu_page room_view(Online &o, OnlineSettings &s, game_menu &menu, std::function
 	p.screen = [r, watch, join, back, problem](int sel, bool pad) {
 		const std::string c = r.code.empty() ? r.watch : r.code, dashed = c.size() == 6 ? c.substr(0, 3) + "-" + c.substr(3) : std::string("\xE2\x80\x94");   // (a locked room: none)
 		std::string out = "<div class=\"scr\"><div class=\"col\"><div class=\"title\">" + E(room_title(r)) + "</div><div class=\"sub small\">" +
-		                  (r.quick ? E(tr::fill(tr::ROOM_QUICK_SUB, { { "code", dashed } })) : r.v2 ? E(tr::fill(tr::ROOM2_CODE, { { "code", dashed } })) : tr::fill(E(tr::ROOM_HOSTED_BY).c_str(), { { "flag", flag(r.country[0], "flag s hb") }, { "name", E(r.name[0]) }, { "code", E(dashed) } })) +
+		                  (r.quick ? E(tr::fill(tr::ROOM_QUICK_SUB, { { "code", dashed } })) : r.v2 ? E(tr::fill(tr::ROOM2_CODE, { { "code", dashed } })) + (r.ping > 0 ? "  \xC2\xB7  " + E(tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(r.ping) } })) : std::string()) : tr::fill(E(tr::ROOM_HOSTED_BY).c_str(), { { "flag", flag(r.country[0], "flag s hb") }, { "name", E(r.name[0]) }, { "code", E(dashed) } })) +
 		                  "</div><div class=\"panes\"><div class=\"pane\">";
 		if (r.v2) {   // (a Rooms 2 room: who's at its table, the streak, how many in its line)
 			out += "<div class=\"ph\">" + E(tr::ROOM2_TABLE) + "</div><div class=\"pvs\">" + flag(r.country[0]) + E(r.name[0].empty() ? std::string("\xE2\x80\x94") : r.name[0]) +
@@ -4110,7 +4148,8 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 			if (w.playing)   // (both players, each with their flag, and the score between)
 				r += "<span class=\"mark\">\xE2\x97\x8F</span><span class=\"pn\">" + flag(w.country[0], "flag s") + E(w.name[0]) + "</span><span class=\"sc\">" + std::to_string(w.wins[0]) + "\xE2\x80\x93" + std::to_string(w.wins[1]) +
 				     "</span><span class=\"pn\">" + flag(w.country[1], "flag s") + E(w.name[1]) + "</span>";
-			else r += "<span class=\"mark open\">\xE2\x97\x8B</span><span class=\"wt\">" + E(tr::ROW_OPEN) + "</span>";
+			else r += "<span class=\"mark open\">\xE2\x97\x8B</span><span class=\"wt\">" + E(tr::ROW_OPEN) + "</span>" +   // (an open room's Max ping rule beside it: who joins plays the one there)
+			          (w.ping > 0 ? "  \xC2\xB7  " + E(tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(w.ping) } })) : std::string());
 			r += "</div><div class=\"c5\">" + (w.watchers ? std::to_string(w.watchers) : std::string()) + "</div><div class=\"c7\">";
 			if (both) r += "<div class=\"row two" + std::string(here && on_watch ? " act" : "") + "\" id=\"r" + std::to_string(B_ROW0 + n + i) + "\">" + E(tr::ROW_WATCH) + "</div>";
 			r += "<div class=\"two" + std::string(here && !on_watch ? " act" : "") + "\">" + E(!both && w.playing && o.lobby_watches() && !w.v2 ? tr::ROW_WATCH : tr::ROW_JOIN) + "</div></div></div>";
