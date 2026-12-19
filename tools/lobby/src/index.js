@@ -106,6 +106,8 @@
 //        newcomer's seated (false: the arcade's, the one who stays keeps theirs; true: the newcomer is always player 2, side b), Dural on
 //        the select (false: a pool match's terms without her, whoever has her on), random or custom fighters (the games'), players in
 //        the room at most (0 none: past it one who enters is in as a watcher, and join_line answers full), the challenger's stage select (the games': the host's match).
+//        Max ping too (rules.ping, ms, 0 none; 19 Dec): a new pair's games measure their ping before the match starts and say
+//        POST /v2/room/far {n, ms} (the socket's {op: "far", n, ms}) when it's over: r2_far_said.
 //        A room made without rules (an older build's) has none: each game plays its own settings, as before)
 // state: {code, seq, room: {name, listed, locked, ready_ms, owner, rules?}, table: {a, b, phase, streak, holder, n, last, match: {n, streak,
 // holder (a name)}: the match on and the streak it's played for (what's shown over it)}, watchers: n, line: [{name,
@@ -1012,6 +1014,7 @@ const R2 = {
 	                          // the holder's the one who can't play, unseated itself the next time)
 	PAIR_FAILS: 2,            // (6h: the same two whose session didn't start this many times in a row: not seated together again for
 	PAIR_BAR_MS: 180000,      // PAIR_BAR_MS, while the one who stays is at the table and neither's addresses change (r2_barred))
+	FAR_MAX: 64,              // (Max ping: the pairs found too far apart, kept at most (r.far): the oldest forgotten, tried again)
 };
 const R2_MATCH = new Set(['CONNECTING', 'PLAYING', 'DECIDED']);
 const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
@@ -1037,7 +1040,7 @@ const r2_update = () => json({ error: 'version', update: true }, 412);   // (no 
 function r2_build(v) {
 	return typeof v === 'string' && /^v\d{1,4}\.\d{1,4}\.\d{1,4}(-[a-z][a-z0-9-]{0,39})?$/.test(v) ? v : '';
 }
-const R2_OPS = new Set(['create', 'enter', 'poll', 'ready', 'away', 'started', 'connecting', 'result', 'leave', 'leave_line', 'join_line', 'settings', 'close', 'out']);
+const R2_OPS = new Set(['create', 'enter', 'poll', 'ready', 'away', 'started', 'connecting', 'result', 'leave', 'leave_line', 'join_line', 'settings', 'close', 'out', 'far']);
 const r2_other = (side) => (side === 'a' ? 'b' : 'a');
 function r2_side(r, mid) {
 	return mid && r.t.a === mid ? 'a' : mid && r.t.b === mid ? 'b' : null;
@@ -1105,7 +1108,50 @@ function r2_rematch(r, now) {
 }
 // The first READY member in line (AWAY ones passed over, their places kept): the next to play, or null
 function r2_next(r) {
-	return r.line.find((x) => r.members[x] && !r.members[x].away && !r2_barred(r, x)) || null;
+	return r.line.find((x) => r.members[x] && !r.members[x].away && !r2_barred(r, x) && !r2_far(r, x)) || null;
+}
+// Max ping (19 Dec, GodEater's: Online's max ping held in Quick match and not in a room): the creator's rule, rules.ping
+// (ms; 0 none), in the list. A new pair's two games measure their ping once connected, before the match starts (as Quick
+// match's do); over the rule, either says "far" {n, ms} in place of started: the match void (last: why "far", ms, limit,
+// name: the newcomer's), the newcomer (not the one who stays) to the front of the line, READY as they were (nothing they
+// did), and the two never seated together again (r.far: [{x, y, ax, ay, ms}], either way round) while both are in the room
+// on the same addresses and the rule stands as it is. The one in line is passed over while the other stays at the table
+// (you.far: {name, ms, limit}), the next READY member seated meanwhile; when someone else holds the table, its turn as
+// any. A room of the two alone: one at the table, one in the line, both told, nothing seated again and again. Not a
+// failure to connect: none of CONNECT_BACK, HOLDER_FAILS or PAIR_FAILS counts it. A game's word for it, as its result
+// is: the rule is the room's, and the one it sends off is the newcomer whoever says it. Older games never say far (they
+// play whatever the ping) and are passed over as any member
+const r2_stays = (r) => { const t = r.t; return t.a && t.b ? t.holder : t.a || t.b; };
+const r2_far_pair = (r, x, y) => (r.far || []).find((f) => (f.x === x && f.y === y) || (f.x === y && f.y === x)) || null;
+function r2_far(r, x) {   // (x, in line: too far from the one who stays at the table, or null)
+	const t = r.t, y = r2_stays(r);
+	return y && y !== x && t.a !== x && t.b !== x ? r2_far_pair(r, x, y) : null;
+}
+// (the pairs let go: either gone from the room, or its addresses changed (another network, a relay got at last); true if any was)
+function r2_far_sweep(r) {
+	if (!r.far || !r.far.length) return false;
+	const was = r.far.length;
+	r.far = r.far.filter((f) => r.members[f.x] && r.members[f.y] && r2_addr(r.members[f.x]) === f.ax && r2_addr(r.members[f.y]) === f.ay);
+	return r.far.length !== was;
+}
+function r2_far_said(r, mid, now, n, ms) {
+	const t = r.t, side = r2_side(r, mid);
+	if (!side || !t.token) return 'not_now';
+	if (Number.isInteger(n) && n !== t.n) return 'stale';
+	if (t.phase !== 'CONNECTING' || !t.a || !t.b) return R2_MATCH.has(t.phase) ? null : 'not_now';   // (only a new pair's, before it starts)
+	const limit = r.rules && r.rules.ping > 0 ? r.rules.ping : 0;
+	if (!limit || !Number.isFinite(ms) || ms <= limit) return 'not_now';   // (no rule, or within it: nothing)
+	const newcomer = t.holder === t.a ? 'b' : 'a', x = t[newcomer], y = t[r2_other(newcomer)];
+	const said = Math.min(Math.round(ms), 9999);
+	r.far = [...(r.far || []).filter((f) => f !== r2_far_pair(r, x, y)), { x, y, ax: r2_addr(r.members[x]), ay: r2_addr(r.members[y]), ms: said }].slice(-R2.FAR_MAX);
+	t.last = { result: 'void', why: 'far', n: t.n, ms: said, limit, name: r.members[x] ? r.members[x].who.name : '' };
+	t[newcomer] = null;
+	t.phase = 'SOLO';
+	r.line = r.line.filter((z) => z !== x);
+	r.line.unshift(x);
+	r.ready = null;
+	r2_advance(r, now);
+	return null;
 }
 // (6h, the owner's 3-player test: a challenger whose game never reached the holder's, seated again every time it turned READY
 // again, the room spinning on 25 s voids, match after match) The same two whose new session didn't start PAIR_FAILS times in
@@ -1132,7 +1178,7 @@ function r2_call(r, now, mid) {   // (GET READY: the next to play, unless one is
 	if (!r.ready) r.ready = { mid, deadline: now + R2.GET_READY_MS };
 }
 // (what members are told of: the table, the line, who's getting ready, the members, READY or AWAY, watching or not)
-const r2_sig = (r) => JSON.stringify([r.t, r.line, r.ready, r.bar ? r.bar.x : '', Object.entries(r.members).map(([k, m]) => k + (m.away ? '*' : '') + (m.watcher ? 'w' : ''))]);
+const r2_sig = (r) => JSON.stringify([r.t, r.line, r.ready, r.bar ? r.bar.x : '', (r.far || []).map((f) => f.x + ' ' + f.y), Object.entries(r.members).map(([k, m]) => k + (m.away ? '*' : '') + (m.watcher ? 'w' : ''))]);
 // Where the table goes from here, nothing pending: a match on stays on; after one (READY, both still seated) the next
 // READY member got ready (3 s, then seated), or the two play on (nobody ready in line: as an empty line); one seated: the
 // next READY member seated at once, or SOLO; none: the first READY member in line takes the table, or EMPTY
@@ -1487,6 +1533,7 @@ const r2_moved = (r) => JSON.stringify([r.t, r.ready, r.line]);
 function r2_due(r, now, alive) {
 	let changed = false;
 	if (r.bar && r2_bar_over(r, now)) { r.bar = null; r2_advance(r, now); changed = true; }   // (6h: the two may be seated together again)
+	if (r2_far_sweep(r)) { r2_advance(r, now); changed = true; }   // (Max ping: a pair too far apart let go: one gone, or on other addresses)
 	for (let i = 0; i < 200; i++) {
 		const t = r.t, was = r2_moved(r);
 		if (r.ready && now >= r.ready.deadline) { if (r.members[r.ready.mid]) r2_take(r, r.ready.mid, now); else { r.ready = null; r2_advance(r, now); } }   // (GET READY's 3 s up: seated)
@@ -1512,6 +1559,7 @@ function r2_stuck(r, now) {
 }
 function r2_view(r, mid, now, watch_on) {
 	const t = r.t, m = r.members[mid], side = r2_side(r, mid);
+	const far = !side && !m.watcher && !m.away ? r2_far(r, mid) : null;   // (Max ping: passed over while the one too far stays at the table)
 	const pub = (x) => { const p = x && r.members[x]; return p ? { name: p.who.name, country: p.who.country } : null; };
 	const inl = (x) => { const p = r.members[x]; return p ? { name: p.who.name, country: p.who.country, ready: !p.away } : null; };
 	let seat = null;
@@ -1525,13 +1573,14 @@ function r2_view(r, mid, now, watch_on) {
 			match: t.match ? { n: t.match.n, streak: t.match.streak, holder: t.match.holder && r.members[t.match.holder] ? r.members[t.match.holder].who.name : '' } : null },
 		line: r.line.map(inl),
 		you: { mid, pos: side ? 0 : m.watcher ? -1 : r.line.indexOf(mid) + 1, ...(side ? { side } : {}), ...(m.watcher ? { watcher: true } : {}), seat, ready: !m.away,
-			...(r.bar && r.bar.x === mid && r2_barred(r, mid) ? { bar: { name: r.members[r.bar.y].who.name, ms: Math.max(0, r.bar.until - now) } } : {}) },
+			...(r.bar && r.bar.x === mid && r2_barred(r, mid) ? { bar: { name: r.members[r.bar.y].who.name, ms: Math.max(0, r.bar.until - now) } } : {}),
+			...(far ? { far: { name: r.members[r2_stays(r)].who.name, ms: far.ms, limit: (r.rules && r.rules.ping) || 0 } } : {}) },
 		watchers: Object.values(r.members).filter((x) => x.watcher).length,
 		ready: r.ready ? { pos: r.line.indexOf(r.ready.mid) + 1, deadline_ms: Math.max(0, r.ready.deadline - now), you: r.ready.mid === mid } : null,
 		watch: watch_on ? r.wid : '' };
 }
 // (a room's rules, as the creator set them: each known one checked, the rest as they were (or the defaults))
-const R2_RULES = { side: false, dural: false, custom: false, max: 0, stage: true, random: false, change: false, ranking: 2, time: 45 };
+const R2_RULES = { side: false, dural: false, custom: false, max: 0, stage: true, random: false, change: false, ranking: 2, time: 45, ping: 0 };
 function r2_rules(x, was) {
 	if (!x || typeof x !== 'object' || Array.isArray(x)) return was;
 	const r = { ...(was || R2_RULES) };
@@ -1540,6 +1589,7 @@ function r2_rules(x, was) {
 	if (x.time === 30 || x.time === 45 || x.time === 60) r.time = x.time;   // (VF4's: a round's seconds; VF1-3 never send or read it)
 	if (Number.isFinite(x.max)) r.max = Math.min(Math.max(Math.round(x.max), 0), R2.MEMBERS_MAX);
 	if (r.max === 1) r.max = 2;   // (a room for one plays nobody)
+	if (Number.isFinite(x.ping)) r.ping = Math.min(Math.max(Math.round(x.ping), 0), 1000);   // (Max ping, ms: a new pair over it isn't played (r2_far_said); 0 none)
 	return r;
 }
 const r2_caps = (l) => (Array.isArray(l) ? l.slice(0, 8).filter((c) => typeof c === 'string' && /^[a-z0-9]{1,16}$/.test(c)) : []);
@@ -1602,7 +1652,8 @@ async function room2_route(env, req, url, op) {
 	const b = await body_of(req), code = normal_code(b && b.code);
 	if (!b) return json({ error: 'bad' }, 400);
 	if (!code_ok(code)) return json({ error: 'no_room' }, 404);
-	const ask = { mid: clean(b.mid, 16), mkey: clean(b.mkey, 64), owner_key: clean(b.owner_key, 64), winner: R2_RESULTS.has(b.winner) ? b.winner : '', n: Number.isInteger(b.n) ? b.n : null, out: Number.isInteger(b.out) ? b.out : null };
+	const ask = { mid: clean(b.mid, 16), mkey: clean(b.mkey, 64), owner_key: clean(b.owner_key, 64), winner: R2_RESULTS.has(b.winner) ? b.winner : '', n: Number.isInteger(b.n) ? b.n : null, out: Number.isInteger(b.out) ? b.out : null,
+		...(op === 'far' && Number.isFinite(b.ms) ? { ms: b.ms } : {}) };
 	if (op === 'settings') Object.assign(ask, { ...(typeof b.room === 'string' ? { room: room_name(b.room) } : {}), ...(typeof b.listed === 'boolean' ? { listed: b.listed } : {}),
 		...(typeof b.locked === 'boolean' ? { locked: b.locked } : {}), ...(Number.isFinite(b.ready_ms) ? { ready_ms: b.ready_ms } : {}),
 		...(b.rules && typeof b.rules === 'object' ? { rules: b.rules } : {}) });
@@ -1766,6 +1817,7 @@ Object.assign(Room.prototype, {
 			aid: r.aid, wid: switch_on(this.env, 'SWITCH_WATCH') ? r.wid : '', table: [seat(t.a || first), seat(t.b)], streak: t.streak, line: r.line.length - (first ? 1 : 0),
 			ready: r.line.filter((x) => r.members[x] && !r.members[x].away).length, phase: t.phase,
 			members: r2_players(r), max: (r.rules && r.rules.max) || 0,   // (its players, as its max counts them: the table and the line, not the watchers; max 0: none)
+			ping: (r.rules && r.rules.ping) || 0,   // (Max ping, the room's rule, ms; 0 none)
 			sids: order.map((m) => m.sid), countries: order.map((m) => m.who.country) };
 		const said = JSON.stringify(ev);
 		if (said === this.told2_said && since < R2.TELL_MS) return;   // (what it last told, as it is: nothing new to tell (READY / AWAY toggled back))
@@ -1870,6 +1922,7 @@ Object.assign(Room.prototype, {
 		if (op === 'away') return r2_away(r, m.mid, now, Number.isInteger(b.out) ? b.out : null);
 		if (op === 'connecting') return r2_connecting(r, m.mid, now, Number.isInteger(b.n) ? b.n : null);
 		if (op === 'started') return r2_started(r, m.mid, now, Number.isInteger(b.n) ? b.n : null);
+		if (op === 'far') return r2_far_said(r, m.mid, now, Number.isInteger(b.n) ? b.n : null, +b.ms);
 		if (op === 'result') {
 			return r2_result(r, m.mid, b.winner, Number.isInteger(b.n) ? b.n : null, now, (x) => this.v2_alive(r, x, now));
 		}
@@ -1988,7 +2041,9 @@ Object.assign(Room.prototype, {
 			if (typeof b.locked === 'boolean') r.locked = b.locked;
 			if (!r.listed) r.locked = false;
 			r.ready_ms = r2_ready_ms(+b.ready_ms, r.ready_ms);
+			const ping_was = (r.rules && r.rules.ping) || 0;
 			if (r2_rules(b.rules, r.rules)) r.rules = r2_rules(b.rules, r.rules);
+			if (((r.rules && r.rules.ping) || 0) !== ping_was && r.far && r.far.length) { r.far = []; r2_advance(r, now); }   // (Max ping changed: the pairs too far apart tried again)
 			await this.v2_commit(true);
 			return json({ ok: true, room: { name: r.name, listed: r.listed, locked: r.locked, ready_ms: r.ready_ms, ...(r.rules ? { rules: r.rules } : {}) } });
 		}
@@ -2010,7 +2065,7 @@ Object.assign(Room.prototype, {
 		let b = null;
 		if (msg === 'ready' || msg === 'away') b = { op: msg };
 		else if (typeof msg === 'string' && msg.length <= 1024) try { b = JSON.parse(msg); } catch (e) {}
-		if (!b || typeof b !== 'object' || !['poll', 'ready', 'away', 'started', 'connecting', 'result', 'leave', 'leave_line', 'join_line', 'out'].includes(b.op)) {
+		if (!b || typeof b !== 'object' || !['poll', 'ready', 'away', 'started', 'connecting', 'result', 'leave', 'leave_line', 'join_line', 'out', 'far'].includes(b.op)) {
 			// (one that isn't a message (over 1 KB, binary, not JSON, no op it knows): nothing done, nothing answered, but
 			// counted against the member's rate as any (else a flood of them cost the object without end): MSG_CLOSE of them
 			// past it in a row, its socket closed)
@@ -2579,7 +2634,7 @@ export class Stats {
 				guest: playing ? all[1] : null, queued: all.slice(playing ? 2 : 1), listed: b.listed === true, locked: b.listed === true && b.locked === true, room: room_name(b.room),
 				region: String(b.region || '').slice(0, 2), aid: hex16(b.aid), wid: typeof b.wid === 'string' && code_ok(b.wid) ? b.wid : '',
 				table: (Array.isArray(b.table) ? b.table : []).slice(0, 2).map(seat), streak: num(b.streak, 9999), line: num(b.line, 99), ready: num(b.ready, 99), phase: typeof b.phase === 'string' ? b.phase.slice(0, 12) : '',
-				members: Number.isInteger(b.members) ? num(b.members, R2.MEMBERS_MAX) : all.length, max: num(b.max, R2.MEMBERS_MAX) });   // (members: everyone in the room; max: its players at most, 0 none)
+				members: Number.isInteger(b.members) ? num(b.members, R2.MEMBERS_MAX) : all.length, max: num(b.max, R2.MEMBERS_MAX), ping: num(b.ping, 1000) });   // (members: everyone in the room; max: its players at most, 0 none; ping: its Max ping rule, ms, 0 none)
 		} else if (b.op === 'gone') this.del('hosts', code);
 		else return json({ error: 'bad' }, 400);
 		await this.flush();
@@ -2647,7 +2702,7 @@ export class Stats {
 			if (over.has('r' + code)) continue;
 			const w = h.in_match ? watch_of(h.wid) : null;
 			room({ v: 2, game: h.game, state: h.in_match ? 'playing' : 'waiting', name: h.room || '', locked: !!h.locked, region: h.region || '', since: Math.round((now - h.born) / 1000), older: older(h),
-				table: h.table, streak: h.streak | 0, line: h.line | 0, ready: h.ready | 0, phase: h.phase || '', watchers: w ? w.watchers : 0, members: Number.isInteger(h.members) ? h.members : 1 + (h.guest ? 1 : 0) + (h.queued || []).length, max: h.max | 0,
+				table: h.table, streak: h.streak | 0, line: h.line | 0, ready: h.ready | 0, phase: h.phase || '', watchers: w ? w.watchers : 0, members: Number.isInteger(h.members) ? h.members : 1 + (h.guest ? 1 : 0) + (h.queued || []).length, max: h.max | 0, ...(h.ping ? { ping: h.ping | 0 } : {}),
 				...(w ? { score: w.wins, round: (w.rounds[0] | 0) + (w.rounds[1] | 0) + 1 } : {}), ...(h.locked ? {} : { room2: { code, ...(w ? { watch: h.wid } : {}) } }) });
 		}
 		// a listed room's match whose room isn't kept (no line after it): from its Watch (an unlisted room's never: by its code
