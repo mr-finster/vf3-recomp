@@ -1014,7 +1014,9 @@ const R2 = {
 	                          // the holder's the one who can't play, unseated itself the next time)
 	PAIR_FAILS: 2,            // (6h: the same two whose session didn't start this many times in a row: not seated together again for
 	PAIR_BAR_MS: 180000,      // PAIR_BAR_MS, while the one who stays is at the table and neither's addresses change (r2_barred))
-	FAR_MAX: 64,              // (Max ping: the pairs found too far apart, kept at most (r.far): the oldest forgotten, tried again)
+	FAR_MAX: 150,             // (Max ping: the pairs found too far apart, kept at most (r.far): the oldest forgotten, tried again.
+	                          // 64 was too few: 18 members of 3 regions have 108, and were measured again and again. Not
+	                          // more: a pair is up to 330 bytes of the room's record, one stored value of 128 KiB at most)
 };
 const R2_MATCH = new Set(['CONNECTING', 'PLAYING', 'DECIDED']);
 const R2_RESULTS = new Set(['a', 'b', 'draw', 'desync', 'disconnect']);
@@ -1150,7 +1152,7 @@ function r2_far_said(r, mid, now, n, ms) {
 	r.line = r.line.filter((z) => z !== x);
 	r.line.unshift(x);
 	r.ready = null;
-	r2_advance(r, now);
+	r2_advance(r, now, x);
 	// (the newcomer at the table after all, the one who was there in the line (r2_advance: nobody there they could play):
 	// the one named is the one who waits, as each game says it)
 	if (r2_side(r, x) && !r2_side(r, y) && r.members[y]) t.last = { ...t.last, name: r.members[y].who.name };
@@ -1185,7 +1187,7 @@ const r2_sig = (r) => JSON.stringify([r.t, r.line, r.ready, r.bar ? r.bar.x : ''
 // Where the table goes from here, nothing pending: a match on stays on; after one (READY, both still seated) the next
 // READY member got ready (3 s, then seated), or the two play on (nobody ready in line: as an empty line); one seated: the
 // next READY member seated at once, or SOLO; none: the first READY member in line takes the table, or EMPTY
-function r2_advance(r, now) {
+function r2_advance(r, now, sent_off = null) {   // (sent_off: a no-match's newcomer (r2_far_said), just back at the front of the line)
 	const t = r.t;
 	if (t.a && t.b && R2_MATCH.has(t.phase)) {
 		// (a play-on (r2_rematch) neither of the two has said started for, and a READY member in line now (entered, READY
@@ -1221,23 +1223,29 @@ function r2_advance(r, now) {
 	t.phase = 'SOLO';
 	const two = r2_next(r);
 	if (two) { r2_take(r, two, now); return; }   // (the table waiting: the first ready one plays it at once, no countdown)
-	// (nobody READY in line whom the one at the table may play (Max ping, or kept apart a while), and two there who can play
-	// each other: the table is theirs, the first of them its holder, and the one who was at it goes to the front of the
-	// line, READY as they were, the streak over (nobody there to play it against): a room isn't held by one player too
-	// far from everyone. Two only: with one in line, the one at the table stays, both told)
-	const pair = r2_line_pair(r);
+	// (nobody READY in line whom the one at the table may play, each too far (Max ping), and the newcomer just sent off can
+	// play another there: the table is theirs, the newcomer its holder, and the one who was at it goes to the front of
+	// the line, READY as they were, the streak over (nobody there to play it against): a room isn't held by one player
+	// too far from everyone. Only as a no-match's next step, the newcomer still at the table for its game: it takes itself
+	// for the one who stays and the other for a challenger from the line, as any seat. Two both come from the line each
+	// took the other for the one who stays, and neither game was pressed in (the second review, 19 Dec: seen with real
+	// games). So a member READY again, or one who enters, takes the table this way at its own no-match, not before.
+	// Two only: with one in line, the one at the table stays, both told)
+	const pair = sent_off ? r2_line_pair(r, sent_off, one) : null;
 	if (!pair) return;
 	r.line = [one, ...r.line.filter((x) => x !== one && x !== pair[0] && x !== pair[1])];
 	t.a = pair[0]; t.b = null; t.holder = pair[0]; t.streak = 0;
 	r2_take(r, pair[1], now);
 }
 // (the first two READY members in line, in its order, who may play each other: not a pair too far (Max ping), versions that play)
-function r2_line_pair(r) {
+// (first: the newcomer a no-match sent off, at the front of the line. With the first READY one there it can play; none
+// while anyone READY there is only kept apart a while from the one at the table (the bar ends by itself, and the table
+// isn't lost to it))
+function r2_line_pair(r, first, stays) {
 	const ok = r.line.filter((x) => r.members[x] && !r.members[x].away);
-	for (let i = 0; i < ok.length; i++) for (let j = i + 1; j < ok.length; j++) {
-		if (!r2_far_pair(r, ok[i], ok[j]) && terms(r.members[ok[j]].who, r.members[ok[i]].who) !== null) return [ok[i], ok[j]];
-	}
-	return null;
+	if (ok[0] !== first || ok.some((x) => !r2_far_pair(r, x, stays) && r2_barred(r, x))) return null;
+	const other = ok.find((x) => x !== first && !r2_far_pair(r, first, x) && terms(r.members[x].who, r.members[first].who) !== null);
+	return other ? [first, other] : null;
 }
 function r2_enter(r, m, now) {
 	r.members[m.mid] = m;
@@ -1347,6 +1355,10 @@ function r2_ready(r, mid, now) {
 function r2_out(r, mid, now, out_n) {
 	const t = r.t, side = r2_side(r, mid);
 	if (!side || t.phase !== 'PLAYING' || !t.po || !Number.isInteger(out_n) || out_n !== t.n - 1 || !t.holder || t.holder === mid) return null;
+	// (nobody READY the winner may play: nothing, and nothing kept. The loser's game went by a line it saw before the
+	// result (one READY there too far from the winner, Max ping): kept, its word unseated the loser mid-rematch as
+	// soon as anyone entered, 3 s on (the second review, 19 Dec). A game still out says it again, 3 times 5 s apart)
+	if (!r2_next(r)) return null;
 	t.out_lost = true;
 	r2_advance(r, now);
 	return null;

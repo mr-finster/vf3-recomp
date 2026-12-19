@@ -211,14 +211,64 @@ const won = async (code, w, ...ms) => { const n = rec(code).t.n; for (const m of
 	const Y = await member('/v2/room/enter', 'YY3', { code });
 	await act(Y, 'far', { n: rec(code).t.n, ms: 150 });
 	check('the other in line AWAY: the one at the table stays', show(code), 'SOLO HH3/- [YY3,XX3*] s0');
+	// (the second review, 19 Dec: two both come from the line each took the other for the one who stays, and neither game
+	// was pressed in. The table changes hands only as a no-match's next step, its newcomer the one who stays)
 	await act(X, 'ready');
-	check('READY again: the two take the table', show(code), 'CONNECTING YY3/XX3 [HH3] s0');
-	await act(X, 'far', { n: rec(code).t.n, ms: 150 });
-	check('too far from each other too: one at the table, two in line, nothing seated again', show(code), 'SOLO YY3/- [XX3,HH3] s0');
+	check('READY again: two both from the line are NOT seated together (their games would wait on each other)', show(code), 'SOLO HH3/- [YY3,XX3] s0');
 	const n3 = rec(code).t.n;
 	for (let i = 0; i < 3; i++) { advance(10000); await act(H, 'poll'); await act(X, 'poll'); await act(Y, 'poll'); await alarm(code); }
-	check('... 30 s on: as it was (no loop)', [show(code), rec(code).t.n], ['SOLO YY3/- [XX3,HH3] s0', n3]);
+	check('... 30 s on: as it was (no loop)', [show(code), rec(code).t.n], ['SOLO HH3/- [YY3,XX3] s0', n3]);
+	// one more enters, is measured against the one at the table and turned away: THEN the table changes hands, to it and the first it can play
+	const Z = await member('/v2/room/enter', 'ZZ3', { code });
+	check('one more enters: seated against the one at the table', show(code), 'CONNECTING HH3/ZZ3 [YY3,XX3] s0');
+	await act(Z, 'far', { n: rec(code).t.n, ms: 150 });
+	check('... turned away too: the table is its and the first in line it can play, the one who was there to the front of the line', show(code), 'CONNECTING ZZ3/YY3 [HH3,XX3] s0');
+	await act(Y, 'far', { n: rec(code).t.n, ms: 150 });
+	check('... those two too far as well: the one who stays (the newcomer before) and the next it can play', show(code), 'CONNECTING ZZ3/XX3 [YY3,HH3] s0');
+	await act(X, 'far', { n: rec(code).t.n, ms: 150 });
+	check('... and those: the one sent off and the next it can play (never measured against each other)', show(code), 'CONNECTING XX3/YY3 [ZZ3,HH3] s0');
+	await act(Y, 'far', { n: rec(code).t.n, ms: 150 });
+	check('... everyone too far from everyone: the one who stays keeps the table, the rest wait', show(code), 'SOLO XX3/- [YY3,ZZ3,HH3] s0');
+	const n4 = rec(code).t.n;
+	for (let i = 0; i < 3; i++) { advance(10000); await act(H, 'poll'); await act(X, 'poll'); await act(Y, 'poll'); await act(Z, 'poll'); await alarm(code); }
+	check('... 30 s on: as it was (no loop)', [show(code), rec(code).t.n], ['SOLO XX3/- [YY3,ZZ3,HH3] s0', n4]);
 }
+{   // the table isn't lost to a bar: one READY in line only kept apart a while from the one at the table, another too far
+	const H = await member('/v2/room/create', 'HH4', { rules: { ping: 100 } }), code = H.code;
+	const X = await member('/v2/room/enter', 'XX4', { code });
+	for (let i = 0; i < 2; i++) {   // (the same two, a seat that never starts, twice: kept apart a while)
+		await act(H, 'connecting', { n: rec(code).t.n });
+		advance(26000); await alarm(code);
+		await act(X, 'ready');
+	}
+	check('the two kept apart a while (the bar), the one barred READY in line', [show(code), !!rec(code).bar], ['SOLO HH4/- [XX4] s0', true]);
+	const Z = await member('/v2/room/enter', 'ZZ4', { code });
+	check('one more enters: seated against the one at the table (the barred one passed over)', show(code), 'CONNECTING HH4/ZZ4 [XX4] s0');
+	await act(Z, 'far', { n: rec(code).t.n, ms: 150 });
+	check('... too far: back in the line, the one at the table keeps it (the other there is only kept apart a while)', show(code), 'SOLO HH4/- [ZZ4,XX4] s0');
+}
+
+{   // a play-on's loser made way (out) for one READY in line who is too far from the winner: the two play on, and one who enters mid-match waits
+	const B = await member('/v2/room/create', 'BB5', { rules: { ping: 100 } }), code = B.code;
+	const C5 = await member('/v2/room/enter', 'CC5', { code });
+	await act(C5, 'far', { n: rec(code).t.n, ms: 150 });   // (CC5 too far from BB5 only)
+	await act(C5, 'away');
+	const A = await member('/v2/room/enter', 'AA5', { code });
+	await started(code, B, A); await won(code, 'b', B, A);
+	check('AA5 wins, nobody READY: the two play on', show(code), 'PLAYING BB5/AA5 [CC5*] s1');
+	await started(code, B, A);
+	await act(C5, 'ready');
+	const n1 = rec(code).t.n;
+	check('CC5 READY mid-match: waits', show(code), 'PLAYING BB5/AA5 [CC5] s1');
+	await won(code, 'a', B, A);
+	check('BB5 wins, the one in line too far from it: the two play on', [show(code), rec(code).t.n], ['PLAYING BB5/AA5 [CC5] s1', n1 + 1]);
+	await act(A, 'out', { out: n1 });   // (the loser's game saw CC5 READY as the match ended, and made way)
+	await started(code, B, A);
+	await member('/v2/room/enter', 'DD5', { code });
+	advance(5000); await act(A, 'poll'); await act(B, 'poll'); await alarm(code);
+	check('one enters mid-match: the two play it through (the loser not unseated), the newcomer waits', show(code), 'PLAYING BB5/AA5 [CC5,DD5] s1');
+}
+
 
 console.log(`\nroom2-far: ${checks - fails} of ${checks} checks passed`);
 Date.now = real_now;
