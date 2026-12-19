@@ -1044,6 +1044,13 @@ void Online::room2_react()
 	if (m.in_seat && (m.banner == 1 || m.banner == 4) && !room2_moving_on()) m.banner = 0;   // (the line not moving on after all: the two play on)
 	if (!r2) return;
 	// (a match there to watch: two at the table; a lone one waiting for the first in line has none yet)
+	// (a watch begun for a seat that came to no match (no connection, or too far for the room's max ping): nothing of it at
+	// the lobby to get, and the table down to one: the room's own screen again, which says who's too far, never the game's
+	// own under a watch of nothing; the next match watched as it's seated, the line below)
+	if (ph == Phase::watching && !spec && m.have_state && !(m.has_a && m.has_b)) {
+		log("Rooms 2: nothing to watch at the table (that seat came to no match): the room's screen again");
+		stop_activity();
+	}
 	if ((m.pos > 0 || m.watcher) && m.want_watch && !m.wid.empty() && m.has_a && m.has_b && ph == Phase::off && now >= m.watch_retry_at) watch_begin(m.wid);
 	// called: the chime and the window flashed (main), the banner's countdown; tests press Start by the ROOM2_READY hook
 	if (m.ready_you && !m.was_called) {
