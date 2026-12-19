@@ -64,7 +64,7 @@ constexpr double STUCK_AGAIN_MS = 30000; // (the same seat stuck again (the lobb
 
 bool truthy(const Value &v) { return v.kind == Value::boolean && v.b; }
 int num(const Value &v, int lo, int hi, int none = 0) { return v.kind == Value::number ? int(std::clamp(v.n, double(lo), double(hi))) : none; }
-RoomMember::Who who_of(const Value &v) { return { online_menu::clean_name(v["name"].str()), v["country"].str().size() == 2 ? v["country"].str() : "", !(v["ready"].kind == Value::boolean && !v["ready"].b) }; }
+RoomMember::Who who_of(const Value &v) { return { online_menu::clean_name(v["name"].str()), v["country"].str().size() == 2 ? v["country"].str() : "", !(v["ready"].kind == Value::boolean && !v["ready"].b), v["far"].kind == Value::boolean && v["far"].b }; }
 double wall_ms() { return double(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::system_clock::now().time_since_epoch()).count()); }
 
 // The room page made again only when something it shows has changed (its version counted up): a state that changes
@@ -72,7 +72,7 @@ double wall_ms() { return double(std::chrono::duration_cast<std::chrono::millise
 void bump_shown(RoomMember &m)
 {
 	std::string k = m.room_name + "|" + (m.owner_key.empty() ? "" : "o") + (m.listed ? "l" : "") + "|" + m.wid + "|";
-	auto who = [&](const RoomMember::Who &w) { k += w.name + "/" + w.country + (w.ready ? "/r|" : "/a|"); };
+	auto who = [&](const RoomMember::Who &w) { k += w.name + "/" + w.country + (w.ready ? "/r|" : w.far ? "/f|" : "/a|"); };
 	if (m.has_a) who(m.a); else k += "-|";
 	if (m.has_b) who(m.b); else k += "-|";
 	k += m.holder + "|" + std::to_string(m.streak) + "|" + std::to_string(m.pos) + (m.watcher ? "w" : "") + (m.me_ready ? "R" : "A") + "|" +
@@ -473,7 +473,8 @@ void Online::room2_state(const Value &st)
 	// where they were and the rule's the same)
 	if (!m.them_far.empty() && (m.pos != 0 || m.rule_ping != m.them_far_limit ||
 	                            std::none_of(m.line.begin(), m.line.end(), [&](const RoomMember::Who &w) { return w.name == m.them_far; }))) m.them_far.clear();
-	if (had_state && new_last && was_pos == 0 && m.last_result == "void" && m.last_why == "far") {
+	// (only the two of that seat: one who lost the match before, its states late, was at the table when it last looked too)
+	if (had_state && new_last && was_pos == 0 && (m.test || m.seat_n == last_n) && m.last_result == "void" && m.last_why == "far") {
 		// (the other's name the lobby's: the newcomer's with the result, the one who stays with "far"; this game's own of the
 		// session it left only where an older lobby's word lacks them)
 		const std::string theirs = m.pos != 0 ? m.far_name : m.last_name;

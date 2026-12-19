@@ -2527,8 +2527,11 @@ void Online::poll(double t)
 		if (session->stats().rtt_samples >= 30 || now - check_from >= 10000 || (seat && now - step_at >= 17000)) {
 			checking = false;
 			const std::string who = opponent();
-			if (seat && ms > check_limit) { room2_far(ms); return; }
-			if (ms > check_limit) {
+			// (a room's: the rule as it is now (raised or taken off while this was measured: not turned away for the old one, the
+			// lobby would refuse it and the seat wait out its time), and the whole ms the lobby is told (100.3 of 100 is within))
+			if (seat) check_limit = r2->rule_ping;
+			if (seat && check_limit > 0 && int(ms + 0.5) > check_limit) { room2_far(ms); return; }
+			if (!seat && ms > check_limit) {
 				const std::string n = std::to_string(int(ms + 0.5)), limit = std::to_string(check_limit);
 				log_line("the ping to " + who + " " + n + " ms, over the " + limit + " ms allowed (Online settings): searching again");
 				session->quit(vfnet::QUIT_TOO_FAR);
@@ -2536,7 +2539,7 @@ void Online::poll(double t)
 				search_again(tr::line(tr::TOO_FAR_FOR_YOU, { { "name", who }, { "ms", n }, { "limit", limit } }));
 				return;
 			}
-			log_line("the ping to " + who + " " + std::to_string(int(ms + 0.5)) + " ms: within the " + std::to_string(check_limit) + " ms allowed");
+			log_line("the ping to " + who + " " + std::to_string(int(ms + 0.5)) + " ms: " + (check_limit > 0 ? "within the " + std::to_string(check_limit) + " ms allowed" : std::string("the room's max ping taken off meanwhile")));
 			begin_match(check_who);
 		}
 	}
@@ -3833,7 +3836,9 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 				     "<div class=\"r2nm\">" + E(w.name) + "</div>";
 				if (me) r += "<div class=\"r2t you\">" + E(tr::ROOM2_TAG_YOU) + "</div>";
 				if (i == next) r += "<div class=\"r2t next\">" + E(tr::ROOM2_TAG_NEXT) + "</div>";
-				r += "<div class=\"r2t" + std::string(w.ready ? " ready" : " away") + "\">" + E(w.ready ? tr::ROOM2_TAG_READY : tr::ROOM2_TAG_AWAY) + "</div></div>";
+				// (passed over for Max ping, too far from the one who stays at the table: the rule in place of AWAY)
+				r += "<div class=\"r2t" + std::string(w.ready ? " ready" : " away") + "\">" +
+				     E(w.ready ? std::string(tr::ROOM2_TAG_READY) : w.far && m->rule_ping > 0 ? tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(m->rule_ping) } }) : std::string(tr::ROOM2_TAG_AWAY)) + "</div></div>";
 			}
 			r += "</div>";
 			if (m->watchers > 0) r += "<div class=\"r2watch\">" + E(tr::fill(tr::N_WATCHING, { { "n", std::to_string(m->watchers) } })) + "</div>";

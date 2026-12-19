@@ -1941,7 +1941,7 @@ int main(int argc, char **argv)
 			const std::string head = R"({"code":"KXQ4M7","room":{"name":"FRIDAY FIGHTS","listed":true,"locked":false,"ready_ms":15000,"owner":false,"rules":{"ping":150}},)";
 			const std::string want = tr::fill(tr::ROOM2_FAR_LINE, { { "name", "WWWWWWWWWW" }, { "ms", "181" }, { "limit", "150" } });
 			// passed over in the line (the lobby's you.far)
-			o.set_room2_test(head + R"("table":{"a":{"name":"WWWWWWWWWW","country":"AU"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":null},"line":[{"name":"MRFINSTER","country":"GB","ready":true},{"name":"JACKYB","country":"FR","ready":true}],"you":{"mid":"x","pos":1,"ready":true,"far":{"name":"WWWWWWWWWW","ms":181,"limit":150}},"ready":null,"watch":"KXQ4M7"})");
+			o.set_room2_test(head + R"("table":{"a":{"name":"WWWWWWWWWW","country":"AU"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":null},"line":[{"name":"MRFINSTER","country":"GB","ready":false,"far":true},{"name":"JACKYB","country":"FR","ready":true}],"you":{"mid":"x","pos":1,"ready":true,"far":{"name":"WWWWWWWWWW","ms":181,"limit":150}},"ready":null,"watch":"KXQ4M7"})");
 			again();
 			check(o.room2_far_line() == want, ("Max ping: passed over in the line, the room's page says who's too far (" + o.room2_far_line() + ")").c_str());
 			shot("room2_far_you.png", w, h);
@@ -1951,7 +1951,7 @@ int main(int argc, char **argv)
 			o.set_room2_test(head + R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":{"name":"WWWWWWWWWW","country":"AU"},"phase":"CONNECTING","streak":1,"holder":"a","n":6,"last":null},"line":[],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
 			check(o.room2_far_line().empty(), "Max ping: two at the table, nothing said of it");
 			const std::string stays = R"("table":{"a":{"name":"MRFINSTER","country":"GB"},"b":null,"phase":"SOLO","streak":1,"holder":"a","n":7,"last":{"n":6,"result":"void","why":"far","ms":181,"limit":150,"name":"WWWWWWWWWW"}},)";
-			o.set_room2_test(head + stays + R"("line":[{"name":"WWWWWWWWWW","country":"AU","ready":true}],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
+			o.set_room2_test(head + stays + R"("line":[{"name":"WWWWWWWWWW","country":"AU","ready":false,"far":true}],"you":{"mid":"x","pos":0,"side":"a","ready":true},"ready":null,"watch":"KXQ4M7"})");
 			again();
 			check(o.room2_far_line() == want, ("Max ping: at the table, the one too far in the line: the room's page says who (" + o.room2_far_line() + ")").c_str());
 			shot("room2_far_them.png", w, h);
