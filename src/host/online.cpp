@@ -3798,8 +3798,8 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 			if (m->has_b) r += seat(m->b, m->holder == "b");
 			if (!m->has_a && !m->has_b) r += "<div class=\"r2seat\"><div class=\"r2sn\">\xE2\x80\x94</div></div>";
 			if (!(m->has_a && m->has_b)) {   // (nobody to play: why, where Max ping keeps the next in line from the one there)
-				const std::string far = o.room2_far_line();
-				r += "<div class=\"pq r2wait\">" + E(!far.empty() ? far : m->pos == 0 ? std::string(tr::ROOM2_FIRST_PLAYS) : std::string(tr::ROOM2_WAITING)) + "</div>";
+				const std::string too_far = o.room2_far_line();
+				r += "<div class=\"pq r2wait\">" + E(!too_far.empty() ? too_far : m->pos == 0 ? std::string(tr::ROOM2_FIRST_PLAYS) : std::string(tr::ROOM2_WAITING)) + "</div>";
 			}
 			r += "</div>";
 		}
@@ -3838,7 +3838,7 @@ menu_page room2_page(Online &o, OnlineSettings &s, game_menu &menu, std::functio
 				if (i == next) r += "<div class=\"r2t next\">" + E(tr::ROOM2_TAG_NEXT) + "</div>";
 				// (passed over for Max ping, too far from the one who stays at the table: the rule in place of AWAY)
 				r += "<div class=\"r2t" + std::string(w.ready ? " ready" : " away") + "\">" +
-				     E(w.ready ? std::string(tr::ROOM2_TAG_READY) : w.far && m->rule_ping > 0 ? tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(m->rule_ping) } }) : std::string(tr::ROOM2_TAG_AWAY)) + "</div></div>";
+				     E(w.ready ? std::string(tr::ROOM2_TAG_READY) : w.too_far && m->rule_ping > 0 ? tr::fill(tr::ROOM_MAX_PING, { { "n", std::to_string(m->rule_ping) } }) : std::string(tr::ROOM2_TAG_AWAY)) + "</div></div>";
 			}
 			r += "</div>";
 			if (m->watchers > 0) r += "<div class=\"r2watch\">" + E(tr::fill(tr::N_WATCHING, { { "n", std::to_string(m->watchers) } })) + "</div>";

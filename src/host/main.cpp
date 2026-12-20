@@ -5924,7 +5924,7 @@ int main(int argc, char **argv)
 			}
 			if (n.kind == Online::Notice::tip && online.in_room2()) {
 				menu.toast(n.text.str(), 6);
-				room2_far_note = n.far ? n.text.str() : std::string();
+				room2_far_note = n.too_far ? n.text.str() : std::string();
 				fprintf(stderr, "online: %s\n", Online::log_masked(n.text.en()).c_str());
 				continue;
 			}
@@ -6026,15 +6026,15 @@ int main(int argc, char **argv)
 					// "Waiting for a challenger" (they are one), the one at the table under it, where the room's code is. Its
 					// note is held back while this screen's up: after a while of this screen saying it, not kept for the next
 					// match, where it would come up late)
-					const std::string far = online.room2_far_line(true);
-					if (!far.empty() && !room2_far_note.empty() && SDL_GetTicks() - idle_since > 8000) {
+					const std::string too_far = online.room2_far_line(true);
+					if (!too_far.empty() && !room2_far_note.empty() && SDL_GetTicks() - idle_since > 8000) {
 						if (menu.toast_text() == room2_far_note) menu.toast("");
 						room2_far_note.clear();
 					}
 					menu.show_versus({ tr::VS_PLAYER_1, left, tr::VS_PLAYER_2, right,
 					                   seated ? std::string(tr::ROOM2_CHIP_YOUR_TURN) + " \xC2\xB7 " + std::string(tr::ST_CONNECTING_OPPONENT) :
-					                   !far.empty() && im->pos != 0 ? far : two ? std::string() : std::string(tr::ROOM2_WAITING),
-					                   (!far.empty() && im->pos == 0 ? far : tr::fill(tr::ROOM2_CODE, { { "code", online.room_code() } })) + "  \xC2\xB7  " + std::string(tr::ROOM2_IDLE_HINT), false,
+					                   !too_far.empty() && im->pos != 0 ? too_far : two ? std::string() : std::string(tr::ROOM2_WAITING),
+					                   (!too_far.empty() && im->pos == 0 ? too_far : tr::fill(tr::ROOM2_CODE, { { "code", online.room_code() } })) + "  \xC2\xB7  " + std::string(tr::ROOM2_IDLE_HINT), false,
 					                   im->has_a ? im->a.country : std::string(), im->has_b ? im->b.country : std::string() }, 1.0);
 				}
 			}

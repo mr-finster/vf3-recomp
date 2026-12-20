@@ -72,7 +72,7 @@ double wall_ms() { return double(std::chrono::duration_cast<std::chrono::millise
 void bump_shown(RoomMember &m)
 {
 	std::string k = m.room_name + "|" + (m.owner_key.empty() ? "" : "o") + (m.listed ? "l" : "") + "|" + m.wid + "|";
-	auto who = [&](const RoomMember::Who &w) { k += w.name + "/" + w.country + (w.ready ? "/r|" : w.far ? "/f|" : "/a|"); };
+	auto who = [&](const RoomMember::Who &w) { k += w.name + "/" + w.country + (w.ready ? "/r|" : w.too_far ? "/f|" : "/a|"); };
 	if (m.has_a) who(m.a); else k += "-|";
 	if (m.has_b) who(m.b); else k += "-|";
 	k += m.holder + "|" + std::to_string(m.streak) + "|" + std::to_string(m.pos) + (m.watcher ? "w" : "") + (m.me_ready ? "R" : "A") + "|" +
@@ -351,14 +351,14 @@ void Online::room2_state(const Value &st)
 	m.last_limit = num(last_v["limit"], 0, 1000, 0);
 	m.last_name = online_menu::clean_name(last_v["name"].str());
 	{   // (Max ping: too far from the one at the table: passed over in the line while they stay; said in the log each time it starts)
-		const Value &far = you["far"];
-		const std::string name = far.kind == Value::object ? online_menu::clean_name(far["name"].str()) : std::string();
+		const Value &too_far = you["far"];
+		const std::string name = too_far.kind == Value::object ? online_menu::clean_name(too_far["name"].str()) : std::string();
 		if (name != m.far_name && !name.empty())
-			log("Rooms 2: passed over in the line while " + name + " is at the table: the ping between the two (" + std::to_string(num(far["ms"], 0, 9999, 0)) +
-			    " ms) is over the room's max ping (" + std::to_string(num(far["limit"], 0, 1000, 0)) + " ms)");
+			log("Rooms 2: passed over in the line while " + name + " is at the table: the ping between the two (" + std::to_string(num(too_far["ms"], 0, 9999, 0)) +
+			    " ms) is over the room's max ping (" + std::to_string(num(too_far["limit"], 0, 1000, 0)) + " ms)");
 		m.far_name = name;
-		m.far_ms = name.empty() ? 0 : num(far["ms"], 0, 9999, 0);
-		m.far_limit = name.empty() ? 0 : num(far["limit"], 0, 1000, 0);
+		m.far_ms = name.empty() ? 0 : num(too_far["ms"], 0, 9999, 0);
+		m.far_limit = name.empty() ? 0 : num(too_far["limit"], 0, 1000, 0);
 	}
 	{   // (6h: kept from the one at the table a while (the two never connected, twice): said once in the log, each time it starts)
 		const std::string bar = you["bar"].kind == Value::object ? online_menu::clean_name(you["bar"]["name"].str()) : std::string();
@@ -1279,7 +1279,7 @@ std::string Online::room2_far_line(bool with_two) const
 	if (m->pos > 0 && !m->far_name.empty()) return said(m->far_name, m->far_ms, m->far_limit);
 	// (the one at the table: while the lobby passes that one over (READY in the line and marked far: AWAY, they're just away))
 	if (m->pos == 0 && !two && !m->them_far.empty() &&
-	    std::any_of(m->line.begin(), m->line.end(), [&](const RoomMember::Who &w) { return w.far && w.name == m->them_far; })) return said(m->them_far, m->them_far_ms, m->them_far_limit);
+	    std::any_of(m->line.begin(), m->line.end(), [&](const RoomMember::Who &w) { return w.too_far && w.name == m->them_far; })) return said(m->them_far, m->them_far_ms, m->them_far_limit);
 	return std::string();
 }
 

@@ -37,7 +37,7 @@ struct RoomMember
 	bool play_next = false;         // (entered by Play next: a room as before's code joined in its line, not as Enter code)
 	bool back = false;              // (the lobby took back a membership from before: a rejoin)
 	// The room as the lobby last said (its state)
-	struct Who { std::string name, country; bool ready = true, far = false; };   // (ready: in the line, READY (played when it's their turn) or AWAY (passed over); far: not READY for Max ping, too far from the one who stays at the table (the lobby's word))
+	struct Who { std::string name, country; bool ready = true, too_far = false; };   // (ready: in the line, READY (played when it's their turn) or AWAY (passed over); far: not READY for Max ping, too far from the one who stays at the table (the lobby's word))
 	struct Seat
 	{
 		std::string role, side, token, as, them, wkey;

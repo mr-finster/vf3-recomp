@@ -68,7 +68,7 @@ public:
 	enum class Step { none, getting_ready, opening, waiting, finding, searching, connecting };   // (searching: a random opponent)
 	// (tip: a toast, nothing more; watching: a watched match's first picture; called: a room's line has this player next,
 	// their ready check on: the match found chime and the window flashed, nothing shown)
-	struct Notice { enum Kind { joined, ended, refused, tip, watching, called, left_room, watch_failed } kind; tr::line text; bool far = false; };   // (left_room: a Rooms 2 room let this player go, or closed: said over whatever's on)
+	struct Notice { enum Kind { joined, ended, refused, tip, watching, called, left_room, watch_failed } kind; tr::line text; bool too_far = false; };   // (left_room: a Rooms 2 room let this player go, or closed: said over whatever's on)
 	// The match that ended last: what ended it, who and how long, for the Online page to show after it (and offer
 	// the same again)
 	struct LastMatch
