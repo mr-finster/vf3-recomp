@@ -177,7 +177,9 @@ struct DummyInput {
 // above the floor all the while) it goes on; once it's free (0), in a move of its own or guarding (1), down (4) or
 // getting up (5, 6) it's over, and the next hit (a jab after a gap, a down attack, a hit while rising) starts a new
 // one. A hit's own first 2 frames show it free or in a move still (logged: 0, then 1, then the stun), so 0 and 1
-// count from the third. Its phase not known: a gap in time
+// count from the third. Down (4) doesn't end it either: a hit before the fighter starts to rise (a low kick on the
+// bounce after a heel kick, a down attack; the game's own air rule often still on) is the combo's, and it lies there
+// only some 24 frames before it's up. Getting up (5, 6) ends it. Its phase not known: a gap in time
 struct Damage {
 	static constexpr int COMBO_GAP = 24, SHOW = 144, SETTLE = 2;   // (frames at 57.5 Hz: 0.4 s between a combo's hits when the phase isn't known; shown 2.5 s after the last; a hit's first frames)
 	int last = -1;              // (the energy last frame; -1 not known yet)
@@ -185,7 +187,7 @@ struct Damage {
 	uint64_t at = 0;            // (the frame of the last hit)
 	std::string tag;            // (the last hit's rules, Rule::tags: "" none or not known)
 	bool any = false;
-	bool over = true;           // (the combo over: the fighter free, down or rising at some frame since the last hit)
+	bool over = true;           // (the combo over: the fighter free or rising at some frame since the last hit)
 	// a frame's energy: a fall is a hit. phase: the fighter's (View::phase; -1 not known)
 	void frame(int energy, uint64_t now, int phase = -1)
 	{
@@ -197,7 +199,7 @@ struct Damage {
 			hit = d; at = now; any = true; all += d;
 			if (total > best) best = total;
 			over = false;
-		} else if (phase >= 4 || ((phase == 0 || phase == 1) && now - at > uint64_t(SETTLE))) over = true;
+		} else if (phase >= 5 || ((phase == 0 || phase == 1) && now - at > uint64_t(SETTLE))) over = true;
 		last = energy;
 	}
 	void refilled(int energy) { last = energy; }   // (put back full: not a hit)
@@ -407,6 +409,7 @@ struct Ram {
 	// the bar's last few up to the energy (its easing up stops 3 short)
 	void settle_bar(int p, int e) { if (const uint32_t r = record(p); r && s16(r + a.bar) < e && s16(r + a.bar) >= e - 3) set16(r + a.bar, e); }
 	int phase(int p) const { const uint32_t r = record(p); return r ? u8(r + a.phase) : -1; }
+	bool in_air(int p) const { const uint32_t r = record(p); return r && (u8(r + a.state) & 0x08); }   // (the state's 0x08000000, as the damage routine reads it)
 	int impact(int p) const { const uint32_t r = record(p); return r ? u8(r + a.impact) : 0; }
 	bool facing_right(int p) const { const uint32_t r = record(p); return r && !(u8(r + a.facing) & 0x40); }
 	// What the damage routine reads of a hit on fighter p, sampled by the host: `before` as the frame of the hit began

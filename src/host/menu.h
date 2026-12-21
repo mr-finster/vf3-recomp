@@ -24,6 +24,8 @@ struct menu_item
 	bool big = false;                     // (info: big, to be read out: a host's address)
 	std::string id;                       // (a screen's button: who it is, kept selected when the page is made again (replace with
 	                                      // no row given) though rows come and go before it; "" none)
+	bool opens = false;                   // (a row that opens a page of its own, Display's Screen, Practice's Fighters: a ">" after its
+	                                      // value, and Right opens it as Enter does)
 };
 
 struct menu_page

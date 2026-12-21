@@ -939,6 +939,9 @@ void game_menu::build_now()
 			if (arrows) rml += "<span class=\"arrow back\">&lt;&nbsp;&nbsp;</span>";
 			rml += escape(it.value());
 			if (arrows) rml += "<span class=\"arrow\">&nbsp;&nbsp;&gt;</span>";
+			// (a row that opens a page of its own, Practice's Fighters: a ">" says so, and Right opens it as Enter does.
+			// foops' report: "Normal / Akira" read as a value that couldn't be changed)
+			else if (it.opens && !it.change && it.activate) rml += "<span class=\"arrow\">&nbsp;&nbsp;&gt;</span>";
 			rml += "</span>";
 		}
 		rml += "</div>";
@@ -1085,6 +1088,7 @@ void game_menu::change(int d)
 	if (m_stack.empty() || size_t(m_sel) >= m_stack.back().items.size()) return;   // (closed by a change before)
 	auto f = m_stack.back().items[m_sel].change;   // a copy: it may rebuild the pages
 	if (!f && on_screen()) { move2d(d, 0); return; }   // (a screen: Left / Right go across it)
+	if (const menu_item &it = m_stack.back().items[m_sel]; !f && d > 0 && it.opens && !it.change && it.activate) { activate(); return; }   // (a row that opens a page: Right goes in)
 	if (!f) return;
 	f(d);
 	refresh();

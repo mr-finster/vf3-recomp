@@ -4058,7 +4058,7 @@ int main(int argc, char **argv)
 			[&] {
 				const tr::text names[] = { tr::OFF, tr::D_SCANLINES, tr::D_CRT };
 				return listed({ std::string(names[cfg.filter]), cfg.crt_colours ? std::string(tr::D_CRT_COLOURS) : std::string() });
-			}, {}, [&] { menu.push(screen_page()); } });
+			}, {}, [&] { menu.push(screen_page()); } }); p.items.back().opens = true;
 		p.items.push_back({ tr::D_FREECAM, tr::D_FREECAM_HELP,
 			[&] { return own_match() ? std::string(tr::D_FREECAM_NOT_ONLINE) : on_off(fc_menu >= 0 ? fc_menu == 1 : fc.on); },
 			[&](int) {
@@ -5059,9 +5059,9 @@ int main(int argc, char **argv)
 	auto controls_page = [&] {
 		menu_page pg{ tr::P_CONTROLS, "", {} };
 		pg.items.push_back({ tr::P_PLAYER_1, tr::CTL_P1_HELP, [&] { return pad_name(0); }, {},
-							 [&] { menu.push(player_page(0)); } });
+							 [&] { menu.push(player_page(0)); } }); pg.items.back().opens = true;
 		pg.items.push_back({ tr::P_PLAYER_2, tr::CTL_P2_HELP, [&] { return pad_name(1); }, {},
-							 [&] { menu.push(player_page(1)); } });
+							 [&] { menu.push(player_page(1)); } }); pg.items.back().opens = true;
 		pg.items.push_back({ tr::CTL_SWAP, tr::CTL_SWAP_HELP, {}, {},
 							 [&] {
 								 auto choice = [&](int p) { return pads[p] ? guid_of(SDL_GetGamepadID(pads[p])) : std::string("none"); };
@@ -5240,6 +5240,8 @@ int main(int argc, char **argv)
 				menu.toast(tr::fill(tr::PR_RECORDING, { { "n", std::to_string(prac.rec_into + 1) } }), 3);
 			} });
 			p.items.push_back({ tr::PR_RESET, tr::PR_RESET_HELP, {}, {}, [&] { prac.reset = true; menu.close(); } });
+			// (the select again without ending Practice, to change who you play: foops' ask. It was only reached by changing a Fighters row)
+			p.items.push_back({ tr::PR_CHANGE, tr::PR_CHANGE_HELP, {}, {}, [&] { prac.redo = true; menu.close(); } });
 		}
 		p.items.push_back({ tr::PR_COUNTER_HIT, tr::PR_COUNTER_HIT_HELP,
 			[&] { return on_off(cfg.practice_counter_hit); },
@@ -5726,7 +5728,7 @@ int main(int argc, char **argv)
 					        rule, prac.dmg[p].tag.empty() ? "" : ": ", prac.dmg[p].tag.c_str());
 				}
 			}
-			if (static int was_ph = -1; getenv("VF3_TEST_PRACTICE_LOG") && ram.phase(1) != was_ph) { was_ph = ram.phase(1); fprintf(stderr, "practice: frame %llu the dummy's phase %d\n", (unsigned long long)prac.frame, was_ph); }
+			if (static int was_ph = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.phase(1) | int(ram.in_air(1)) << 8) != was_ph) { was_ph = ram.phase(1) | int(ram.in_air(1)) << 8; fprintf(stderr, "practice: frame %llu the dummy's phase %d%s\n", (unsigned long long)prac.frame, was_ph & 0xff, was_ph >> 8 ? ", in the air" : ""); }
 			if (static int was_f = -1; getenv("VF3_TEST_PRACTICE_LOG") && (ram.facing_right(0) << 1 | ram.facing_right(1)) != was_f) {   // (tests: each change of sides)
 				was_f = ram.facing_right(0) << 1 | ram.facing_right(1);
 				fprintf(stderr, "practice: frame %llu facing: player 1 %s, the dummy %s (its phase %d)\n", (unsigned long long)prac.frame,
