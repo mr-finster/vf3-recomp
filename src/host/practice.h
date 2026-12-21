@@ -182,7 +182,11 @@ struct DummyInput {
 // only some 24 frames before it's up. Getting up (5, 6) ends it. Its phase not known: a gap in time
 struct Damage {
 	static constexpr int COMBO_GAP = 24, SHOW = 144, SETTLE = 2;   // (frames at 57.5 Hz: 0.4 s between a combo's hits when the phase isn't known; shown 2.5 s after the last; a hit's first frames)
+	// The bar put back early (before it's hidden, SHOW after the last hit) only once the fighter's been able to act this
+	// long: it filled at once as it could, and a late hit after a knee combo found it full (foops' and Gazuaaa's report)
+	static constexpr int REFILL_WAIT = 60;   // (frames, about a second)
 	int last = -1;              // (the energy last frame; -1 not known yet)
+	int over_for = 0;           // (frames the combo's been over)
 	int hit = 0, hits = 0, total = 0, all = 0, best = 0;
 	uint64_t at = 0;            // (the frame of the last hit)
 	std::string tag;            // (the last hit's rules, Rule::tags: "" none or not known)
@@ -198,8 +202,9 @@ struct Damage {
 			else { hits = 1; total = d; }
 			hit = d; at = now; any = true; all += d;
 			if (total > best) best = total;
-			over = false;
+			over = false; over_for = 0;
 		} else if (phase >= 5 || ((phase == 0 || phase == 1) && now - at > uint64_t(SETTLE))) over = true;
+		if (over) over_for++;
 		last = energy;
 	}
 	void refilled(int energy) { last = energy; }   // (put back full: not a hit)

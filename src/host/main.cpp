@@ -5766,7 +5766,7 @@ int main(int argc, char **argv)
 			for (int p = 0; p < 2; p++) {
 				int e;
 				if (!ram.energy(p, e) || prac.full[p] <= 0) continue;
-				if (e < prac.full[p] && (e * 3 < prac.full[p] || prac.dmg[p].over || !prac.dmg[p].shown(prac.frame))) { ram.set_energy(p, prac.full[p]); e = prac.full[p]; }
+				if (e < prac.full[p] && (e * 3 < prac.full[p] || (prac.dmg[p].over && (e * 5 < prac.full[p] * 2 || prac.dmg[p].over_for >= practice::Damage::REFILL_WAIT)) || !prac.dmg[p].shown(prac.frame))) { ram.set_energy(p, prac.full[p]); e = prac.full[p]; }
 				prac.dmg[p].refilled(e);
 				if (e == prac.full[p]) ram.settle_bar(p, e);
 			}
