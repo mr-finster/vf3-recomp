@@ -492,6 +492,31 @@ int main(int argc, char **argv)
 		      "Team Battle 3 vs 3: a host's one round sent as ONLINE_VS_ROUNDS (1 vs 1's 1 and others as before)");
 	}
 	auto top = [&] { return gm.top_name(); };
+	{   // a row's "<" clicked over and over on the same spot, the value growing and shrinking under it: always down (the row's
+		// value is kept to the right, so its "<" moves: the next click landed on the value, and stepped back up: foops' report)
+		static int vol = 101;
+		menu_page p{ "Arrows", "", {} };
+		p.items.push_back({ "Volume", "", [] { return std::to_string(vol) + "%"; }, [](int d) { vol += d; }, {} });
+		gm.push(p);
+		for (int i = 0; i < 3; i++) shot("", w, h);
+		const auto back = gm.boxes("back"), val = gm.boxes("value"), arrow = gm.boxes("arrow");
+		check(!back.empty() && !val.empty() && arrow.size() >= 2, "a row's arrows: there to click");
+		if (!back.empty() && !val.empty() && arrow.size() >= 2) {
+			auto click = [&](float x, float y) { mouse(x, y); button(true, x, y); button(false, x, y); for (int i = 0; i < 2; i++) shot("", w, h); };
+			const float y = (back[0].y0 + back[0].y1) / 2, xs[] = { back[0].x0 + 1, (back[0].x0 + back[0].x1) / 2 };
+			for (float x : xs) {
+				vol = 101; gm.refresh(); shot("", w, h);
+				for (int i = 0; i < 100; i++) click(x, y);
+				check(vol == 1, ("a row's \"<\" clicked 100 times on one spot: 100 down (" + std::to_string(vol) + ", from 101)").c_str());
+			}
+			vol = 0; gm.refresh(); shot("", w, h);
+			const auto a2 = gm.boxes("arrow");
+			const float rx = (a2.back().x0 + a2.back().x1) / 2;
+			for (int i = 0; i < 100; i++) click(rx, y);
+			check(vol == 100, ("its \">\" 100 times: 100 up (" + std::to_string(vol) + ")").c_str());
+		}
+		gm.pop();
+	}
 	// (a picture's words not drawn over each other: the page's, the note's, a banner's, the versus screen's)
 	auto room2_clear = [&](const char *name) {
 		const std::vector<std::string> c = gm.clashes();

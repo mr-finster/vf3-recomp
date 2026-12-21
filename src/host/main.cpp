@@ -1831,6 +1831,21 @@ struct Game
 
 } // namespace
 
+// log.txt kept from the last three runs, as log.1.txt (the newest) to log.3.txt, so a report's log survives the game being
+// opened again (VF4 Recomp's). A log another copy still has open stays as it is.
+static void keep_logs(const std::string &folder)
+{
+	std::error_code ec;
+	const std::filesystem::path d(folder);
+	if (!std::filesystem::exists(d / "log.txt", ec)) return;
+	for (int i = 3; i >= 1; i--) {
+		const std::filesystem::path from = d / (i == 1 ? std::string("log.txt") : "log." + std::to_string(i - 1) + ".txt"), to = d / ("log." + std::to_string(i) + ".txt");
+		if (!std::filesystem::exists(from, ec)) continue;
+		std::filesystem::remove(to, ec);
+		std::filesystem::rename(from, to, ec);
+	}
+}
+
 int main(int argc, char **argv)
 {
 	if (getenv("VF3_HIDDEN")) SDL_SetHint(SDL_HINT_MAC_BACKGROUND_APP, "1");
@@ -1963,6 +1978,7 @@ int main(int argc, char **argv)
 			std::filesystem::remove(to, ec);
 			std::filesystem::rename(from, to, ec);
 		}
+		keep_logs(data);
 		if (freopen((data + "/log.txt").c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IONBF, 0);
 	}
 	sysinfo::tune();
@@ -3617,6 +3633,7 @@ int main(int argc, char **argv)
 	// P pressed with a frame's first half run (smooth motion: half, below): the pause taken once that frame is done, so a
 	// paused game is always between two frames (the free camera builds the frame on show again from the board then)
 	bool pause_pending = false;
+	uint64_t repause_at = 0;   // (the free camera turned on in a paused game: paused again at this frame, the stage sent whole; 0: none)
 	bool restart = false;   // (Game > Version: started again as it quits, the other program)
 	// Game > Add Team Battle's file picker (it answers on its own thread: what it wrote is read once done is set)
 	struct zip_pick { std::atomic<bool> done{ false }; bool failed = false; std::vector<std::string> files; };
@@ -3822,6 +3839,7 @@ int main(int argc, char **argv)
 		if (practice_restarted) practice_restarted();
 	};
 	auto toggle_pause = [&] {
+		repause_at = 0;   // (the player's own choice)
 		if (paused) paused = false;
 		else if (half) pause_pending = !pause_pending;
 		else paused = true;
@@ -3861,6 +3879,10 @@ int main(int argc, char **argv)
 				if (game.emu_thread.joinable()) game.job_wait();
 				game.rebuild_view();
 				fprintf(stderr, "the free camera: the paused frame built again, nothing culled\n");
+				// (and three frames run: the game picks its stage's pieces for its own camera each frame (Model3::whole_stage),
+				// so a paused one had only those: Pai's street gone, till it ran again)
+				repause_at = game_frame + 3;
+				paused = false;
 			} else if (paused) fprintf(stderr, "the free camera: paused part way into a frame: the frame on show as culled for the game's camera\n");
 		}
 	};
@@ -7073,6 +7095,8 @@ int main(int argc, char **argv)
 			pass_kind = std::max(pass_kind, 1);
 			half_ns = SDL_GetTicksNS() - th;
 		}
+		if (repause_at && (online.playing() || !fc.on)) repause_at = 0;
+		if (repause_at && game_frame >= repause_at) { repause_at = 0; if (!paused) { if (half) pause_pending = true; else paused = true; } }
 		if (pause_pending && !half) {   // (P: the frame it came in done)
 			pause_pending = false;
 			paused = true;

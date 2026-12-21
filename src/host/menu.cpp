@@ -108,7 +108,18 @@ struct menu_listener : Rml::EventListener
 			while (a && a != e && !a->IsClassSet("tri") && !a->IsClassSet("arrow")) a = a->GetParentNode();
 			const bool on_arrow = a && a != e;
 			const bool arrow = on_arrow && a->IsClassSet("tri");
-			const int dir = on_arrow && a->IsClassSet("back") ? -1 : +1;   // (the "<": down)
+			int dir = on_arrow && a->IsClassSet("back") ? -1 : +1;   // (the "<": down)
+			// (a plain row, "<  100%  >", kept to the right: its "<" moves as the value grows or shrinks, from under a
+			// pointer that hasn't moved, and the next click on the same spot landed on the value or just left of it and
+			// stepped back up (foops' report). The value's left half, and a little left of it, are its "<" too)
+			if (it.change && it.value && !it.activate && !on_arrow) {
+				Rml::ElementList vs;
+				e->GetElementsByClassName(vs, "value");
+				if (!vs.empty()) {
+					const float x = ev.GetParameter<float>("mouse_x", -1.0f), left = vs[0]->GetAbsoluteLeft(), w = vs[0]->GetOffsetWidth();
+					if (x >= left - 3 * vs[0]->GetComputedValues().font_size() && x < left + w / 2) dir = -1;
+				}
+			}
 			if (it.change && (arrow || !it.activate)) {
 				if (it.value) menu->click_change(dir);
 				else menu->change(dir);
