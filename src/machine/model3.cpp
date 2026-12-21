@@ -1431,31 +1431,40 @@ void Model3::write64(uint32_t a, uint64_t d)
 	write32(a + 4, uint32_t(d));
 }
 
-// The stage's pieces as the game picks them each frame (Revision D and Team Battle, the same code at the same
-// places), and what whole_stage puts there:
-//   0x168B8  the piece table's queue (0x1679C): a piece whose map cell has no corner within 45 degrees of the
-//            camera's heading is skipped (beq+): never
-//   0x1B324  "is this area hidden from the camera" (0x1B2D0; its callers leave a hidden piece out, or draw it cut
-//            away): area 0's answer, seen, for every area (beq to b)
-//   0x56048..0x56770  six stage routines' own test (Kage's castle and its bridge among them): a piece with none of its
-//            four corners in view is skipped (beq): never
+// The stage's pieces as the game picks them each frame, and what whole_stage puts there (Revision D's places; Team
+// Battle has the same code elsewhere, found by matching the instructions round each: its places beside them):
+//   0x168B8 (TB 0x18B08)  the piece table's queue (0x1679C): a piece whose map cell has no corner within 45 degrees
+//            of the camera's heading is skipped (beq+): never
+//   0x1B324 (TB 0x1D35C)  "is this area hidden from the camera" (0x1B2D0; its callers leave a hidden piece out, or
+//            draw it cut away): area 0's answer, seen, for every area (beq to b)
+//   0x56048..0x56770 (TB 0x5B150..0x5B878, each 0x5108 on)  six stage routines' own test (Kage's castle and its
+//            bridge among them): a piece with none of its four corners in view is skipped (beq): never
+// (Team Battle had Revision D's places till 21 Dec: none of its words matched, so nothing was switched there and the
+// free camera's stage stayed cut to the game's camera)
 int Model3::whole_stage(bool on)
 {
 	struct Word { uint32_t at, game, whole; };
-	static constexpr Word words[] = {
-		{ 0x168B8, 0x41A20080, 0x60000000 }, { 0x1B324, 0x41820030, 0x48000030 },
-		{ 0x56048, 0x4182000C, 0x60000000 }, { 0x5620C, 0x4182000C, 0x60000000 }, { 0x56358, 0x4182000C, 0x60000000 },
-		{ 0x5648C, 0x4182000C, 0x60000000 }, { 0x56614, 0x4182000C, 0x60000000 }, { 0x56770, 0x4182000C, 0x60000000 },
+	static constexpr int N = 8;
+	static constexpr Word sets[2][N] = {
+		{ { 0x168B8, 0x41A20080, 0x60000000 }, { 0x1B324, 0x41820030, 0x48000030 },
+		  { 0x56048, 0x4182000C, 0x60000000 }, { 0x5620C, 0x4182000C, 0x60000000 }, { 0x56358, 0x4182000C, 0x60000000 },
+		  { 0x5648C, 0x4182000C, 0x60000000 }, { 0x56614, 0x4182000C, 0x60000000 }, { 0x56770, 0x4182000C, 0x60000000 } },
+		{ { 0x18B08, 0x41A20080, 0x60000000 }, { 0x1D35C, 0x41820030, 0x48000030 },
+		  { 0x5B150, 0x4182000C, 0x60000000 }, { 0x5B314, 0x4182000C, 0x60000000 }, { 0x5B460, 0x4182000C, 0x60000000 },
+		  { 0x5B594, 0x4182000C, 0x60000000 }, { 0x5B71C, 0x4182000C, 0x60000000 }, { 0x5B878, 0x4182000C, 0x60000000 } },
 	};
-	bool any = false;
-	for (const Word &w : words) {
-		const uint32_t now = peek32(w.at);
-		if (now != w.game && now != w.whole) return 0;
-		any |= now != (on ? w.whole : w.game);
+	// (the program in RAM now: the set all of whose words are there, as the game's or as switched; neither: not
+	// loaded yet, or a program not known, and nothing is touched)
+	const Word *words = nullptr;
+	for (const auto &set : sets) {
+		bool all = true;
+		for (const Word &w : set) { const uint32_t now = peek32(w.at); if (now != w.game && now != w.whole) { all = false; break; } }
+		if (all) { words = set; break; }
 	}
-	if (!any) return 0;
+	if (!words) return 0;
 	int n = 0;
-	for (const Word &w : words) {
+	for (int k = 0; k < N; k++) {
+		const Word &w = words[k];
 		const uint32_t to = on ? w.whole : w.game;
 		if (peek32(w.at) == to) continue;
 		uint32_t v = to;
