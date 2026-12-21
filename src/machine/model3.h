@@ -183,6 +183,11 @@ public:
 	// the program from (so from the next boot). Checked against the known data around them first; returns how many
 	// it changed (2; 0: not the data known). show_free_play_text puts them back.
 	int hide_free_play_text();
+	// The whole stage sent to the video board, whatever the game's camera sees (the free camera's: the game itself
+	// leaves out the pieces of a stage its own camera can't see, and draws a wall the camera is behind cut away).
+	// The program's words in RAM changed, or put back; nothing when they are neither (another program, or the boot
+	// hasn't copied it yet). Only between frames; the fight itself is the same with it. Returns the words changed.
+	int whole_stage(bool on);
 	void show_free_play_text();
 	// Play as Dural (Game > Play as Dural, offline only; issue #12): the patches she needs to the program
 	// (src/machine/dural.cpp, the profile's DuralPatch), in the fixed CROM the boot copies from (so from the next boot),

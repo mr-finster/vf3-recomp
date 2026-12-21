@@ -6860,6 +6860,9 @@ int main(int argc, char **argv)
 				if (test_frames > 0) { c.test[0] = true; test_frames--; }
 				game.builder.widen = std::max(1.0f, float(picture_aspect()) * 0.75f) * 1.05f;   // (a little more: smooth motion)
 				game.builder.cull_off = fc.on;
+				// (the free camera: all of the stage from the game too, not only what its own camera sees; never online)
+				if (const int n = board.whole_stage(fc.on && online.phase() == Online::Phase::off); n)
+					fprintf(stderr, "the free camera: the game's stage culling %s (%d words, frame %llu)\n", fc.on ? "off" : "back on", n, (unsigned long long)board.frame);
 		};
 		if (online.playing()) {
 			// A match: each frame through the session, with this player's input (whichever player's controls they
@@ -6914,6 +6917,7 @@ int main(int argc, char **argv)
 				} else stage_pick_left = -1;
 				game.builder.widen = std::max(1.0f, float(picture_aspect()) * 0.75f) * 1.05f;
 				game.builder.cull_off = fc.on;
+				board.whole_stage(false);   // (a match or a watched one: the game as it is)
 				const uint64_t te = SDL_GetTicksNS();
 				online.poll(double(te) / 1e6);
 				if (hk == hotkey::menu) open_menu();
