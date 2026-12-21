@@ -1620,11 +1620,11 @@ function r2_view(r, mid, now, watch_on) {
 		watch: watch_on ? r.wid : '' };
 }
 // (a room's rules, as the creator set them: each known one checked, the rest as they were (or the defaults))
-const R2_RULES = { side: false, dural: false, custom: false, max: 0, stage: true, random: false, change: false, ranking: 2, time: 45, ping: 0 };
+const R2_RULES = { side: false, dural: false, custom: false, max: 0, stage: true, random: false, change: false, four3: false, ranking: 2, time: 45, ping: 0 };
 function r2_rules(x, was) {
 	if (!x || typeof x !== 'object' || Array.isArray(x)) return was;
 	const r = { ...(was || R2_RULES) };
-	for (const k of ['side', 'dural', 'custom', 'stage', 'random', 'change']) if (typeof x[k] === 'boolean') r[k] = x[k];   // (change: the winner may change character; off, their game keeps the fighter they won with)
+	for (const k of ['side', 'dural', 'custom', 'stage', 'random', 'change', 'four3']) if (typeof x[k] === 'boolean') r[k] = x[k];   // (change: the winner may change character; off, their game keeps the fighter they won with)
 	if (Number.isInteger(x.ranking) && x.ranking >= 0 && x.ranking <= 2) r.ranking = x.ranking;   // (VF4's: 0 off, 1 only when a win ranks someone up, 2 always, the arcade's; VF1-3 never send or read it)
 	if (x.time === 30 || x.time === 45 || x.time === 60) r.time = x.time;   // (VF4's: a round's seconds; VF1-3 never send or read it)
 	if (Number.isFinite(x.max)) r.max = Math.min(Math.max(Math.round(x.max), 0), R2.MEMBERS_MAX);
@@ -2455,7 +2455,7 @@ const ONLINE_FRESH_MS = 15000, ONLINE_PLAYING_MS = 600000, ONLINE_HOST_MS = 1000
 // counts each of its versions as current (10 Dec: vf4-online-28, the boot kept between sessions, added; 11 Dec:
 // vf4-online-29, rc2's (28's builds since 10 Dec drifted apart), added; 12 Dec: vf4-online-30, rc3's (the card
 // readers in an online match's boot), added)
-const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28', 'vf4-online-29', 'vf4-online-30', 'vf4-online-31'];
+const VF4_POOL = ['vf4-online-26', 'vf4-online-27', 'vf4-online-28', 'vf4-online-29', 'vf4-online-30', 'vf4-online-31', 'vf4-online-32', 'vf4-online-33', 'vf4-online-34', 'vf4-online-35', 'vf4-online-36'];
 const POOLS = { vf1: null, vf2: 'v0.1.16+mix1', vf3: 'v0.1.7-online-preview+host1', vf3tb: 'v0.1.7-online-preview+host1', ...Object.fromEntries(VF4_SETS.map((g) => [g, VF4_POOL])) };
 const VF1_BASES = ['v1.5.0'];
 function variant_of(game, version) {
