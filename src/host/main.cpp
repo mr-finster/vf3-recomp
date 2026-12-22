@@ -3591,8 +3591,8 @@ int main(int argc, char **argv)
 	pad_seats seats;                     // (who holds which: pad_seats.h)
 	bool pads_looked = false;
 	auto seat_pressed = [&](const SDL_Event &e) {   // (a pad being played on is never taken for another player; a stick from where read_inputs has it moving)
-		if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) seats.pressed(e.gbutton.which);
-		else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(int(e.gaxis.value)) > 12000) seats.pressed(e.gaxis.which);
+		if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) seats.pressed(e.gbutton.which, SDL_GetTicks());
+		else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION && std::abs(int(e.gaxis.value)) > 12000) seats.pressed(e.gaxis.which, SDL_GetTicks());
 	};
 	auto open_pads = [&](bool afresh = true) {   // (afresh: the player's choice in the menu, all dealt out and opened again; else pads came or went: only those)
 		if (afresh) {
@@ -3608,7 +3608,7 @@ int main(int argc, char **argv)
 		SDL_free(ids);
 		const uint32_t was[2] = { seats.held[0], seats.held[1] };
 		const std::string choice[2] = { cfg.ctl[0].pad_choice, cfg.ctl[1].pad_choice };
-		seats.deal(there, choice);
+		seats.deal(there, choice, SDL_GetTicks());
 		if (afresh && pads_swapped && seats.held[0] && seats.held[1]) seats.swap();
 		SDL_Gamepad *const old[2] = { pads[0], pads[1] };
 		for (int p = 0; p < 2; p++) {   // (one still held is kept open, whoever's it is now: closing and opening it lets its buttons go)
