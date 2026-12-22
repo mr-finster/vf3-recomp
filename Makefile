@@ -172,6 +172,14 @@ test: datafolder-test
 datafolder-test: $(BIN)/datafoldertest
 	$(BIN)/datafoldertest
 .PHONY: datafolder-test
+# which player holds which pad as pads come and go (src/host/pad_seats.h)
+$(BIN)/padseatstest: tools/padseatstest.cpp src/host/pad_seats.h
+	@mkdir -p $(BIN)
+	$(CXX) -std=c++20 -O1 -o $@ $<
+test: padseats-test
+padseats-test: $(BIN)/padseatstest
+	$(BIN)/padseatstest
+.PHONY: padseats-test
 
 # shadertest: the CRT colours shader's DXIL inputs named as SDL's GPU renderer's vertex shader gives them (Direct3D 12)
 $(BIN)/shadertest: $(call objs,tools/shadertest.cpp)
