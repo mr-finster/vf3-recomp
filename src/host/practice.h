@@ -208,6 +208,13 @@ struct Damage {
 		last = energy;
 	}
 	void refilled(int energy) { last = energy; }   // (put back full: not a hit)
+	// What the energy's to be this frame, of `full` (the note at its use)
+	int bar(int e, int full, uint64_t now) const
+	{
+		const int low = (full * 2 + 4) / 5;
+		if (any && !over) return e < low ? low : e;
+		return e <= low || over_for >= REFILL_WAIT || !shown(now) ? full : e;
+	}
 	void reset() { *this = Damage(); }
 	bool shown(uint64_t now) const { return any && now - at <= uint64_t(SHOW); }
 	std::string text() const

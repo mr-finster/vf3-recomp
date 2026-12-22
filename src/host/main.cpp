@@ -5771,12 +5771,16 @@ int main(int argc, char **argv)
 			View v;
 			v.phase = ram.phase(1); v.impact = ram.impact(1); v.facing_right = prac.face_right;
 			v.hurt = prac.dmg[1].any && prac.dmg[1].at == prac.frame;
-			// (the energy bars show the damage: a fighter's refilled once not hit for SHOW frames, or at once when low,
-			// under a third, so no hit or combo ever knocks them out)
+			// (the energy bars show the damage: nothing put back while a combo's on (the fighter in it till it can act again,
+			// however long: a high pounce lands over 2.5 s after the throw before it). The bar held at two fifths instead when a hit
+			// takes it lower, more than any one hit of a combo, so none ever knocks them out. It was put back full there, in the
+			// middle: at the hit that took it under a third (foops' report). The combo over: full at once from under two fifths,
+			// else once it's been able to act REFILL_WAIT frames or SHOW after the last hit)
 			for (int p = 0; p < 2; p++) {
 				int e;
 				if (!ram.energy(p, e) || prac.full[p] <= 0) continue;
-				if (e < prac.full[p] && (e * 3 < prac.full[p] || (prac.dmg[p].over && (e * 5 < prac.full[p] * 2 || prac.dmg[p].over_for >= practice::Damage::REFILL_WAIT)) || !prac.dmg[p].shown(prac.frame))) { ram.set_energy(p, prac.full[p]); e = prac.full[p]; }
+				if (e < prac.full[p])
+					if (const int to = prac.dmg[p].bar(e, prac.full[p], prac.frame); to != e) { ram.set_energy(p, to); e = to; }
 				prac.dmg[p].refilled(e);
 				if (e == prac.full[p]) ram.settle_bar(p, e);
 			}
