@@ -178,6 +178,7 @@
 //                        world up, forward as it looks, in view units), reset@F, pause@F (P), shot@F=name (the window
 //                        to build/host_freecam_name.png), log@F (the game camera, the models' place, the sky's map), trace@F (each frame's camera and backdrop place), quit@F; F a game frame, counted on by the passes while the
 //                        game is stopped (paused), so a paused game's camera can be flown and shot
+#include "log_thread.h"
 #include "pad_seats.h"
 #include "version.h"      // VF3_VERSION, VF3_DATE (made by the Makefile from git)
 #include "update_check.h"
@@ -1980,7 +1981,7 @@ int main(int argc, char **argv)
 			std::filesystem::rename(from, to, ec);
 		}
 		keep_logs(data);
-		if (freopen((data + "/log.txt").c_str(), "w", stderr)) setvbuf(stderr, nullptr, _IONBF, 0);
+		if (freopen((data + "/log.txt").c_str(), "w", stderr)) { setvbuf(stderr, nullptr, _IONBF, 0); log_thread::start(); }
 	}
 	sysinfo::tune();
 	fast_thread();
