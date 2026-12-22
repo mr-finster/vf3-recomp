@@ -197,16 +197,23 @@ void TileGen::place_seen(const m3::Model3 &board)
 		if (m.empty || m.last_sx < 0) { m.x = sx; m.y = sy; m.last_sx = sx; m.last_sy = sy; continue; }
 		const int32_t bx = m.x + (((sx - m.last_sx + 256) & 511) - 256), by = m.y + (((sy - m.last_sy + 256) & 511) - 256);
 		// How well the screen (a sample of it) agrees with what's remembered, the screen moved kx, ky whole tiles
-		auto agreement = [&](int kx, int ky, int step, int &cmp) {
+		// (only where the two meet; given up, -1, once more than most_missed differ. A layer now of other things, the
+		// ranking's text where a room's walls were, was looked for all through what's remembered every frame, a third
+		// to two thirds of a frame's time: issue #59)
+		auto agreement = [&](int kx, int ky, int step, int &cmp, int most_missed = INT32_MAX) {
 			cmp = 0;
 			int agree = 0;
+			const int32_t left = bx + 8 * kx, top = by + 8 * ky;
+			if (m.x_min > m.x_max || left + W <= m.x_min || left > m.x_max || top + H <= m.y_min || top > m.y_max) return 0;
+			const int x0 = m.x_min - left > 2 ? 2 + (m.x_min - left - 2 + step - 1) / step * step : 2, x1 = std::min(W, m.x_max - left + 1);
 			for (int y = 1; y < H; y += step) {
+				if (cmp - agree > most_missed) return -1;
 				const int row = (y + sy) & 511;
 				const int32_t ay = by + 8 * ky + y;
 				const uint32_t *nr = names + (row / 8) * 32;
 				const size_t line = size_t(ay & 511) * R;
-				for (int x = 2; x < W; x += step) {
-					const int32_t ax = bx + 8 * kx + x;
+				for (int x = x0; x < x1; x += step) {
+					const int32_t ax = left + x;
 					const size_t i = line + size_t(ax & (R - 1));
 					if (m.at_x[i] != ax || m.at_y[i] != ay) continue;
 					const int px = (x + sx) & 511;
@@ -217,6 +224,9 @@ void TileGen::place_seen(const m3::Model3 &board)
 			}
 			return agree;
 		};
+		static const bool no_global = getenv("VF3_NO_GLOBAL") != nullptr;   // (tests: forgotten at a cut)
+		// (the most that can differ of a sample at a step, for in_100 of all of it to agree)
+		auto may_miss = [](int step, int in_100) { return ((H - 1 + step - 1) / step) * ((W - 2 + step - 1) / step) * (100 - in_100) / 100; };
 		// the best agreeing in proportion (of enough compared), nearest the last frame's move of those as good: near
 		// it first, then anywhere
 		int best_x = 0, best_y = 0, best_a = -1, best_c = 0;
@@ -239,8 +249,9 @@ void TileGen::place_seen(const m3::Model3 &board)
 				const int kx = rk[0], ky = rk[1];
 				{
 					int c;
-					const int a = agreement(kx, ky, step, c);
-					if (c < 150) continue;
+					// (under 85 in 100 isn't it, nor near enough the one that is, 90 or more, to leave that unsure)
+					const int a = agreement(kx, ky, step, c, no_global ? INT32_MAX : may_miss(step, 85));
+					if (a < 0 || c < 150) continue;
 					tried.push_back({ kx, ky, a, c });
 					const int64_t l = int64_t(a) * best_c, r = int64_t(best_a) * c;
 					const bool nearer = std::abs(kx - m.kx) + std::abs(ky - m.ky) < std::abs(best_x - m.kx) + std::abs(best_y - m.ky);
@@ -273,7 +284,6 @@ void TileGen::place_seen(const m3::Model3 &board)
 		}
 		if (!done) search(m.kx - 3, m.kx + 3, m.ky - 2, m.ky + 2, 6);
 		if (best_a < 0 || best_a * 10 < best_c * 9) { best_a = -1; search(-12, 12, -8, 8, 12); }
-		static const bool no_global = getenv("VF3_NO_GLOBAL") != nullptr;   // (tests: forgotten at a cut)
 		if (!no_global && (best_a < 0 || best_a * 10 < best_c * 9)) {
 			// A cut (a round's start, a replay): the screen looked for all along what's remembered (roughly, then the
 			// likeliest closely)
@@ -281,7 +291,7 @@ void TileGen::place_seen(const m3::Model3 &board)
 			for (int ky = -16; ky <= 16; ky++)
 				for (int kx = -R / 16; kx < R / 16; kx++) {
 					int c;
-					const int a = agreement(kx, ky, 24, c);
+					const int a = agreement(kx, ky, 24, c, may_miss(24, 90));
 					if (c >= 40 && a * 10 >= c * 9) rough.push_back({ a * 1000 / c, kx, ky });
 				}
 			std::sort(rough.begin(), rough.end(), [](const auto &a, const auto &b) { return a[0] > b[0]; });
@@ -896,6 +906,10 @@ void TileGen::line(const m3::Model3 &board, unsigned y, const uint32_t *line_reg
 				mem.empty = false;
 				const uint32_t *names_row = l.names + (mem_row / 8) * 32;
 				const size_t line_i = size_t(ay & 511) * R;
+				if (!mem.unsure) {
+					mem.x_min = std::min(mem.x_min, ax0 + 16); mem.x_max = std::max(mem.x_max, ax0 + W - 17);
+					mem.y_min = std::min(mem.y_min, ay); mem.y_max = std::max(mem.y_max, ay);
+				}
 				// (but its outer tiles: the game may not have written them yet)
 				for (int x = 16; x < W - 16 && !mem.unsure; x++) {
 					const int px = (x + sx) & 511;

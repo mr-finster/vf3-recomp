@@ -142,7 +142,9 @@ private:
 		bool empty = true;
 		bool unsure = false;   // (this frame's place not certain: nothing remembered from it)
 		long compared = 0, differed = 0;   // (this frame's)
-		void forget() { std::fill(at_x.begin(), at_x.end(), INT32_MIN); empty = true; kx = ky = 0; }
+		// (all the places remembered since it was forgotten are within these)
+		int32_t x_min = INT32_MAX, x_max = INT32_MIN, y_min = INT32_MAX, y_max = INT32_MIN;
+		void forget() { std::fill(at_x.begin(), at_x.end(), INT32_MIN); empty = true; kx = ky = 0; x_min = y_min = INT32_MAX; x_max = y_max = INT32_MIN; }
 	};
 	Seen seen[4];
 public:
