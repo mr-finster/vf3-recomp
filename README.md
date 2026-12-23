@@ -99,6 +99,25 @@ Practice is offline only.
 
 ## Play
 
+### What you need
+
+| System | Minimum | Recommended |
+| --- | --- | --- |
+| Windows 10 or 11 (64-bit) | A 4-core processor (a Ryzen 3 3200G), a GeForce GTX 1050 or similar | A 6-core processor from 2018 or later, a GeForce GTX 1060 or Radeon RX 570 |
+| Linux (x86-64) | The same, with a Vulkan driver | The same, with a Vulkan driver |
+| Mac (Apple silicon) | Any M1 | Any M1 or newer |
+| Mac (Intel), macOS 11+ | A quad-core Core i5 or i7 | A 6-core Core i5 or i7 with Radeon graphics |
+| Steam Deck | Any model, Render scale 1x or 2x | Any model, Render scale 2x, antialiasing off |
+| Linux on ARM (ARM64) | Faster than a Raspberry Pi 5, which is likely to run below full speed | An 8-core board with a Vulkan driver |
+
+**Minimum** plays at full speed most of the time at 1x, and can dip on the heaviest stages. **Recommended** is for a steady 60 at 4x (2x on the Steam Deck). Every system needs 4 GB of memory and about 500 MB of free space with Team Battle.
+
+The graphics card needs Vulkan or Direct3D 12 (Metal on a Mac). Without them the processor draws the 3D (Display > Quality > 3D renderer: CPU), which is much slower.
+
+The Ryzen 3 3200G comes from a player's logs and the Steam Deck from our own tests. The rest are estimates, so please tell us how yours runs.
+
+### Download
+
 | System | Download |
 | --- | --- |
 | macOS 11+ (Apple silicon and Intel) | `VirtuaFighter3Recomp-mac.zip` |
