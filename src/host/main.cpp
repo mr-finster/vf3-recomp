@@ -2822,13 +2822,50 @@ int main(int argc, char **argv)
 	constexpr long long GPU_ROUNDING_PX = 64;
 	constexpr int GPU_ROUNDING_COLOUR = 8;
 	constexpr double GPU_WRONG_COLOUR = 0.01, GPU_WRONG_COVER = 0.05, GPU_WRONG_COLOUR_CHOSEN = 0.10, GPU_WRONG_COVER_CHOSEN = 0.25;
-	auto g3_check = [&](const video::Scene &s) -> bool {
+	// The CPU's picture drawn and compared on a thread of its own, the game going on with the GPU's meanwhile (the scene
+	// and its textures copied, its own Raster, the drawing's threads left alone): drawn here it held the game up a
+	// quarter of a second on an ordinary PC, at every start, on the first 3D after the SEGA screen, the picture stopped
+	// and the sound with it (issue #59). The answer taken at a later picture (g3_checked).
+	struct Checked { std::vector<uint32_t> cp, gp; int w = 0, h = 0; double ms = 0; };
+	std::future<Checked> g3_checking;
+	struct { bool on = false; video::Scene scene; std::vector<uint16_t> tex; int k = 1, w = 0, h = 0, gw = 0, asked = 0; } g3_asked;   // (what the check's picture is of)
+	auto g3_check = [&](const video::Scene &s) {
+		const uint64_t t0 = SDL_GetTicksNS();
+		if (!gpu3d.ask_output()) { g3_fail("its picture couldn't be read back"); return; }
+		g3_asked = { true, s, game.view.tex, aa_now(), raster.width(), raster.height(), raster.game_width(), 0 };
+		fprintf(stderr, "the 3D on the GPU: its check begun, the game going on (held %.1f ms)\n", double(SDL_GetTicksNS() - t0) / 1e6);
+	};
+	// (the GPU's picture in: the CPU's of the same scene drawn)
+	auto g3_check_cpu = [&] {
 		std::vector<uint32_t> gp;
-		if (!gpu3d.read_output(gp)) { g3_fail("its picture couldn't be read back"); return false; }
-		raster.render(s, game.view.tex.data());
-		const int k = aa_now(), cw = raster.width() / k, ch = raster.height() / k;
-		std::vector<uint32_t> cp(size_t(cw) * ch);
-		raster.to_premultiplied(reinterpret_cast<uint8_t *>(cp.data()), size_t(cw) * 4, k);
+		const int got = gpu3d.take_output(gp);
+		if (got == 0 && ++g3_asked.asked < 600) return;   // (not yet; ten seconds of it: never)
+		g3_asked.on = false;
+		if (got != 1) { g3_fail("its picture couldn't be read back"); return; }
+		g3_checking = std::async(std::launch::async, [scene = std::move(g3_asked.scene), tex = std::move(g3_asked.tex), gp = std::move(gp), k = g3_asked.k, rw = g3_asked.w, rh = g3_asked.h, rg = g3_asked.gw]() mutable {
+			const uint64_t t1 = SDL_GetTicksNS();
+			row_pool::alone own;
+			Checked c;
+			video::Raster cpu;
+			cpu.resize(rw, rh, rg);
+			cpu.render(scene, tex.data());
+			c.w = rw / k; c.h = rh / k;
+			c.cp.resize(size_t(c.w) * c.h);
+			cpu.to_premultiplied(reinterpret_cast<uint8_t *>(c.cp.data()), size_t(c.w) * 4, k);
+			c.gp = std::move(gp);
+			c.ms = double(SDL_GetTicksNS() - t1) / 1e6;
+			return c;
+		});
+	};
+	// (a check's answer, if one's in: false, the GPU's 3D let go or its picture missed)
+	auto g3_checked = [&]() -> bool {
+		if (g3_asked.on) { g3_check_cpu(); return g3.on; }
+		if (!g3_checking.valid() || g3_checking.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return true;
+		const Checked done = g3_checking.get();
+		if (!g3.on) return false;
+		const std::vector<uint32_t> &cp = done.cp, &gp = done.gp;
+		const int cw = done.w, ch = done.h;
+		if (gp.size() != cp.size()) { g3_fail("its picture couldn't be read back"); return false; }
 		long long n = 0, drawn = 0, cover = 0, big = 0;
 		int most = 0;
 		for (size_t i = 0; i < cp.size(); i++) {
@@ -2847,8 +2884,8 @@ int main(int argc, char **argv)
 		const long long ok_cover = std::max(GPU_ROUNDING_PX, (long long)(px * (chosen ? GPU_WRONG_COVER_CHOSEN : GPU_WRONG_COVER)));
 		static int forced_misses = getenv("VF3_GPU_CHECK_MISS") ? atoi(getenv("VF3_GPU_CHECK_MISS")) : 0;   // (tests: checks taken as missed)
 		const bool keep = big <= ok && cover <= ok_cover && forced_misses-- <= 0;
-		fprintf(stderr, "the 3D on the GPU: its picture (%d x %d, %lld pixels of 3D) against the CPU's: %lld pixels differ (%lld drawn on one only, %lld by more than %d, colours by %d at most; up to %lld and %lld kept): %s\n",
-				cw, ch, drawn, n, cover, big, GPU_ROUNDING_COLOUR, most, ok_cover, ok, keep ? "the GPU's" : "the CPU's");
+		fprintf(stderr, "the 3D on the GPU: its picture (%d x %d, %lld pixels of 3D) against the CPU's: %lld pixels differ (%lld drawn on one only, %lld by more than %d, colours by %d at most; up to %lld and %lld kept; %.0f ms behind the game): %s\n",
+				cw, ch, drawn, n, cover, big, GPU_ROUNDING_COLOUR, most, ok_cover, ok, done.ms, keep ? "the GPU's" : "the CPU's");
 		if (getenv("VF3_GPU_CHECK_DIR")) {
 			const std::string d = getenv("VF3_GPU_CHECK_DIR");
 			write_png((d + "/gpu.png").c_str(), gp.data(), cw, ch);
@@ -2862,7 +2899,7 @@ int main(int argc, char **argv)
 			fprintf(stderr, "the 3D on the GPU: checked again on another scene in 5 s (%d of 3)\n", g3.misses + 1);
 			g3.checked = false;
 			g3.check_from = game_frame + 300;
-			return false;   // (this picture the CPU's)
+			return true;
 		}
 		if (!keep) { g3_fail("its pictures aren't the CPU's"); return false; }
 		return true;
@@ -2947,8 +2984,8 @@ int main(int argc, char **argv)
 		bool on_gpu = false;
 		// (not before the first frame's copy: with no sound to wait on, the first picture can come before any frame,
 		// and the GPU's first upload is the whole texture memory, read from that copy)
-		// (a check missed: the GPU's pictures still, till the next check 5 s on; only the missed check's own picture is
-		// the CPU's. The CPU's 3D in between, at 2x, was too slow for 60 frames a second: the title's first seconds
+		// (a check missed: the GPU's pictures still, till the next check 5 s on; only a check
+		// that fails for good leaves the CPU's. The CPU's 3D in between, at 2x, was too slow for 60 frames a second: the title's first seconds
 		// stuttered on an RX 9060 XT whose first check missed by a hair, issue #15)
 		bool gpu_drew = false;   // (the GPU drew this picture, its texture memory up to date, whether or not it's shown)
 		if (hidden_3d) on_gpu = g3_shown;   // (the picture shown before, all under the 2D)
@@ -2966,7 +3003,8 @@ int main(int argc, char **argv)
 				g3.gpu_ms += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - tg).count();
 				// checked once, on a scene with enough in it
 				size_t polys = raster.tris.size();
-				if (!g3.checked && polys > 500 && game_frame >= g3.check_from) { g3.checked = true; on_gpu = g3_check(*s); }
+				if (!g3.checked && polys > 500 && game_frame >= g3.check_from) { g3.checked = true; g3_check(*s); on_gpu = g3.on; }
+				else on_gpu = g3_checked();
 				// (checked: the CPU's drawing buffers let go, made again if it ever draws: at 2x with 3x antialiasing on
 				// a Steam Deck they were near 500 MB of its shared memory, kept for nothing)
 				if (on_gpu && g3.checked) raster.drop_buffers();

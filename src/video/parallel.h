@@ -17,6 +17,17 @@ public:
 	// drawing runs: src/host/sysinfo.h)
 	static inline void (*band_hook)() = nullptr;
 
+	// While one is held, what this thread runs it runs alone, the pool left to the others (work behind the game's:
+	// a pool busy with it would hold up the frame's)
+	struct alone
+	{
+		alone() : was(t_in_pool) { t_in_pool = true; }
+		~alone() { t_in_pool = was; }
+		alone(const alone &) = delete;
+		alone &operator=(const alone &) = delete;
+		const bool was;
+	};
+
 	// Calls f(begin, end) over [0, n) in per_thread bands for each thread, and waits. With more
 	// than one band a thread, each thread takes the next band when it's done with its last, so a
 	// thread with heavy rows (the floor) doesn't leave the rest waiting.

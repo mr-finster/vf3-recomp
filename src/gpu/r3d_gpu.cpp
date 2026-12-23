@@ -46,6 +46,7 @@ void R3dGpu::shutdown()
 {
 	if (!dev) return;
 	SDL_WaitForGPUIdle(dev);
+	drop_ask();
 	free_targets();
 	for (SDL_GPUGraphicsPipeline *p : { p_opq, p_opq_l, p_tr, p_tr_l, p_fog, p_out, p_opq_q, p_opq_lq, p_tr_q, p_tr_lq })
 		if (p) SDL_ReleaseGPUGraphicsPipeline(dev, p);
@@ -633,35 +634,53 @@ bool R3dGpu::render(const video::Scene &scene, const video::Raster &prep, const 
 
 bool R3dGpu::read_output(std::vector<uint32_t> &px)
 {
+	return ask_output() && take_output(px, true) == 1;
+}
+
+bool R3dGpu::ask_output()
+{
+	drop_ask();
 	if (!out) return false;
 	SDL_GPUTransferBufferCreateInfo ti = {};
 	ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD;
 	const int ow = w / ss, oh = h / ss;
 	ti.size = uint32_t(ow) * uint32_t(oh) * 4;
-	SDL_GPUTransferBuffer *dl = SDL_CreateGPUTransferBuffer(dev, &ti);
-	if (!dl) return false;
+	if (!(ask_buf = SDL_CreateGPUTransferBuffer(dev, &ti))) return false;
 	SDL_GPUCommandBuffer *cmd = SDL_AcquireGPUCommandBuffer(dev);
-	if (!cmd) { SDL_ReleaseGPUTransferBuffer(dev, dl); return false; }
+	if (!cmd) { drop_ask(); return false; }
 	SDL_GPUCopyPass *cp = SDL_BeginGPUCopyPass(cmd);
 	SDL_GPUTextureRegion src = {};
 	src.texture = out;
 	src.w = uint32_t(ow);
 	src.h = uint32_t(oh);
 	src.d = 1;
-	SDL_GPUTextureTransferInfo dst = { dl, 0, uint32_t(ow), uint32_t(oh) };
+	SDL_GPUTextureTransferInfo dst = { ask_buf, 0, uint32_t(ow), uint32_t(oh) };
 	SDL_DownloadFromGPUTexture(cp, &src, &dst);
 	SDL_EndGPUCopyPass(cp);
-	SDL_GPUFence *f = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
-	bool ok = f && SDL_WaitForGPUFences(dev, true, &f, 1);
-	if (f) SDL_ReleaseGPUFence(dev, f);
-	if (ok) {
-		const uint8_t *m = static_cast<const uint8_t *>(SDL_MapGPUTransferBuffer(dev, dl, false));
-		if (m) {
-			px.resize(size_t(ow) * oh);
-			memcpy(px.data(), m, px.size() * 4);
-			SDL_UnmapGPUTransferBuffer(dev, dl);
-		} else ok = false;
+	ask_px = size_t(ow) * oh;
+	if (!(ask_fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd))) { drop_ask(); return false; }
+	return true;
+}
+
+int R3dGpu::take_output(std::vector<uint32_t> &px, bool wait)
+{
+	if (!ask_fence) return -1;
+	if (wait ? !SDL_WaitForGPUFences(dev, true, &ask_fence, 1) : false) { drop_ask(); return -1; }
+	if (!wait && !SDL_QueryGPUFence(dev, ask_fence)) return 0;
+	const void *m = SDL_MapGPUTransferBuffer(dev, ask_buf, false);
+	if (m) {
+		px.resize(ask_px);
+		memcpy(px.data(), m, ask_px * 4);
+		SDL_UnmapGPUTransferBuffer(dev, ask_buf);
 	}
-	SDL_ReleaseGPUTransferBuffer(dev, dl);
-	return ok;
+	drop_ask();
+	return m ? 1 : -1;
+}
+
+void R3dGpu::drop_ask()
+{
+	if (ask_fence) SDL_ReleaseGPUFence(dev, ask_fence);
+	if (ask_buf) SDL_ReleaseGPUTransferBuffer(dev, ask_buf);
+	ask_fence = nullptr;
+	ask_buf = nullptr;
 }

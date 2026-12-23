@@ -44,10 +44,18 @@ public:
 	bool render(const video::Scene &scene, const video::Raster &prep, const std::vector<uint16_t> &tex_ram, std::vector<m3::Model3::TexUpload> &tex_uploads);
 	// The output read back (tests and the start-up check only): RGBA8
 	bool read_output(std::vector<uint32_t> &px);
+	// The same without waiting: asked for (the picture last rendered), then taken once it's there: 1 taken, 0 not yet,
+	// -1 it can't be (wait: until it is)
+	bool ask_output();
+	int take_output(std::vector<uint32_t> &px, bool wait = false);
 
 	double last_cpu_ms = 0;   // the CPU's share of the last picture (setting it up)
 
 private:
+	SDL_GPUTransferBuffer *ask_buf = nullptr;   // (ask_output's)
+	SDL_GPUFence *ask_fence = nullptr;
+	size_t ask_px = 0;
+	void drop_ask();
 	SDL_GPUDevice *dev = nullptr;
 	std::string err;
 	SDL_GPUGraphicsPipeline *p_opq = nullptr, *p_opq_l = nullptr, *p_tr = nullptr, *p_tr_l = nullptr, *p_fog = nullptr, *p_out = nullptr;
