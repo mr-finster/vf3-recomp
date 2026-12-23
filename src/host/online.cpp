@@ -1787,9 +1787,14 @@ const std::vector<Online::RoomRow> &Online::rooms_list(const OnlineSettings &s, 
 		rooms_job.reset();
 	}
 	const std::string where = s.lobby.empty() ? lobby_default() : s.lobby;
-	if (!rooms_job && (again || t - rooms_at > 15000) && !where.empty() && where != "none" && !identity.game.empty()) {
+	if (where.empty() || where == "none") {   // (no lobby in this build, or one turned off: said at once, not "looking" forever; soulafein83's, VF2 #40)
+		rooms_job.reset();
+		if (rooms_rows.empty() && rooms_said != 4) { rooms_said = 4; rooms_seen++; }   // (but rows already there -- the tests' made-up rooms -- are left alone)
+		return rooms_rows;
+	}
+	if (!rooms_job && (again || t - rooms_at > 15000) && !identity.game.empty()) {
 		rooms_at = t;
-		if (rooms_said < 0) rooms_said = 0;
+		if (rooms_said < 0 || rooms_said == 4) rooms_said = 0;   // (a lobby set after all: asking again)
 		rooms_job = fetch("GET", where + "/v1/online", "", 8000, 1 << 20);
 	}
 	return rooms_rows;
@@ -3585,7 +3590,8 @@ menu_page create_room_page(Online &o, OnlineSettings &s, game_menu &menu, std::f
 {
 	menu_page p{ tr::P_CREATE_ROOM, "", {} };
 	auto problem = std::make_shared<std::string>();
-	const bool listing = o.rooms_state() != 3;   // (no Rooms at the lobby: nothing to be listed in, not offered)
+	const int rooms = o.rooms_state();
+	const bool listing = rooms != 3 && rooms != 4;   // (no Rooms at the lobby, or no lobby: nothing to be listed in)
 	struct rules_now { bool change = false, side = false, dural = false, stage = true, custom = false; int max = 0, ping = 0; std::vector<bool> extra; };
 	auto r = std::make_shared<rules_now>();
 	// (the rules the player last made a room with, kept with their settings: the owner, 28 Nov (none kept before))
@@ -4145,6 +4151,7 @@ void browser_page(Online &o, OnlineSettings &s, game_menu &menu, std::function<v
 			if (st <= 0) big = tr::LOOKING_FOR_ROOMS;
 			else if (st == 2) { big = tr::ONLINE_UNREACHABLE; small = tr::ONLINE_UNREACHABLE_MORE; }
 			else if (st == 3) { big = tr::ROOMS_OFF; small = tr::ROOMS_OFF_MORE; }
+			else if (st == 4) big = tr::NO_LOBBY;
 			else if (all > 0 && s.rooms_show != 0) { big = s.rooms_show == 1 ? tr::NO_OPEN_ROOMS : tr::NO_MATCHES_LISTED; small = tr::ALL_SHOWS_EVERY_ROOM; }
 			else { big = tr::NO_ROOMS; small = tr::NO_ROOMS_MORE; }
 			r += "<div class=\"bicon" + std::string(st == 2 ? " bad" : "") + "\"><div style=\"top: 9dp;\"></div><div style=\"top: 19dp; right: 22dp;\"></div></div>";

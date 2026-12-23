@@ -935,7 +935,8 @@ int main(int argc, char **argv)
 		s.lobby = "none";   // (no room opened by these pages' presses)
 		gm.select_row(2);
 		key(SDL_SCANCODE_RETURN);   // (Create room: the name's set)
-		const bool listing = o.rooms_state() != 3;   // (as create_room_page has it: Rooms off, no row to be listed by)
+		const int rooms = o.rooms_state();
+		const bool listing = rooms != 3 && rooms != 4;   // (as create_room_page has it: Rooms off or no lobby, no row to be listed by)
 		const int c_listed = listing ? 1 : -1, c_rule = listing ? 2 : 1, c_go = c_rule + 5 + (vf3net::CUSTOMIZE_ON ? 1 : 0);   // (the room's rules between Listed and Create: 5 (Max ping third), Random and custom fighters a sixth with Customize on; no Winner may change side since 2 Dec)
 		printf("Create room: Rooms %s at the lobby, so %s\n", listing ? "on (or not known)" : "off", listing ? "Listed in Rooms offered" : "no Listed in Rooms");
 		check(top() == tr::P_CREATE_ROOM.c_str() && gm.selected() == c_go && s.room_who == 0, "Create room: on Create, not listed (the code only) as ever");
