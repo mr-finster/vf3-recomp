@@ -6296,7 +6296,10 @@ int main(int argc, char **argv)
 		uint64_t pass_work_ns = 0;
 		if (prac.phase != practice_state::OFF) {   // (Practice: its overlay hidden while paused; the dummy's fighter or the stage changed: the select again once the menu's closed, the recording kept)
 			if (menu.is_open()) { practice_hide(); prac.start_was = true; }   // (a Start still held as the menu closes isn't a new press: no Reset position)
-			else if (prac.redo) { if (practice_offline() && !match_on) practice_begin(true); else prac.redo = false; }
+			else if (prac.redo) {
+				set_freecam(false, false);   // (left on, the free camera went on to the select: the stick flew it, not the cursor)
+				if (practice_offline() && !match_on) practice_begin(true); else prac.redo = false;
+			}
 		}
 		const bool menu_was_open = menu.is_open();
 		// (tests: a room hosted, or joined with its code, as the menu would, once the game's past its start)
