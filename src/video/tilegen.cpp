@@ -186,6 +186,16 @@ void TileGen::place_seen(const m3::Model3 &board)
 	const uint32_t *vram = reinterpret_cast<const uint32_t *>(board.tile_ram.data());
 	const uint32_t *pal = vram + 0x40000;
 	const uint32_t *regs = regs_of(board);
+	// The layers the picture's sides show somewhere this frame (the mask's first and last columns; line's own choice)
+	bool at_side[4] = {};
+	for (int y = 0; y < H; y++) {
+		const uint32_t w = vram[0xF7000 / 4 + y];
+		for (int prim = 0; prim < 4; prim += 2) {
+			const uint32_t mask = (w >> (prim ? 0 : 16)) & 0xFFFF;
+			at_side[prim + (mask >> 15 & 1 ? 0 : 1)] = at_side[prim + (mask & 1 ? 0 : 1)] = true;
+		}
+	}
+	if (backdrop.ok) at_side[3] = true;
 	for (int layer = 0; layer < 4; layer++) {
 		Seen &m = seen[layer];
 		if (!(regs[0x60 / 4 + layer] & 0x80000000u) || ((regs[0x20 / 4] >> (8 + layer)) & 1) || m.at_x.empty()) continue;
@@ -282,9 +292,14 @@ void TileGen::place_seen(const m3::Model3 &board)
 				done = true;
 			}
 		}
-		if (!done) search(m.kx - 3, m.kx + 3, m.ky - 2, m.ky + 2, 6);
-		if (best_a < 0 || best_a * 10 < best_c * 9) { best_a = -1; search(-12, 12, -8, 8, 12); }
-		if (!no_global && (best_a < 0 || best_a * 10 < best_c * 9)) {
+		// (looked for only where the sides show the layer: what's remembered of one they don't is an old scene, never made
+		// new, and was looked for in vain every frame from the end of a game to the result board, nearly double the 2D's
+		// time and the sound short on a slower machine: issue #59)
+		static const bool all_sides = getenv("VF3_NO_TILE_SKIP") != nullptr;   // (tests: every search made)
+		const bool look = !done && (at_side[layer] || all_sides);
+		if (look) search(m.kx - 3, m.kx + 3, m.ky - 2, m.ky + 2, 6);
+		if (look && (best_a < 0 || best_a * 10 < best_c * 9)) { best_a = -1; search(-12, 12, -8, 8, 12); }
+		if (!no_global && look && (best_a < 0 || best_a * 10 < best_c * 9)) {
 			// A cut (a round's start, a replay): the screen looked for all along what's remembered (roughly, then the
 			// likeliest closely)
 			std::vector<std::array<int, 3>> rough;   // (agreeing per thousand, kx, ky)
