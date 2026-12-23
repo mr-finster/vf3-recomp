@@ -1942,6 +1942,7 @@ int main(int argc, char **argv)
 			{},
 			{ "roms_folder" },
 			true,   // (the Steam Deck package: a copy of the zips kept in the user data folder)
+			"roms/vf3_data",
 		};
 		where = data_folder::choose(GAME, arg_roms.empty() && !getenv("VF3_ROMS"));
 		data = where.folder;

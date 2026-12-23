@@ -46,7 +46,7 @@ static const Game GAME = {
 	{ "settings.ini", "backup", "eeprom", "vf3tb/backup", "vf3tb/eeprom", "wide_select.cache", "gamecontrollerdb.txt", "looks.ini" },
 	{ "backgrounds" },
 	{ "roms_folder" },
-	true,
+	true, "roms/dft_data",
 };
 
 // A made-up system: the program's folder and the user data folder real folders under root (unless a path's given)
@@ -234,6 +234,15 @@ static void linux_and_deck()
 		const fs::path was = fs::current_path();
 		fs::current_path(pl.base);
 		write(pl.base / "dev/roms/dft.zip", "zip");
+		for (OS os : { OS::other, OS::windows, OS::mac }) {   // (a player's own roms folder, no source tree round it: vf2-recomp #48)
+			Fake f(os, pl.p(), pl.u());
+			CHECK(f.run().why == (os == OS::other ? Reason::user_default : Reason::program_default));
+			write(pl.base / "dev/Makefile", "");
+			CHECK(f.run().why == (os == OS::other ? Reason::user_default : Reason::program_default));
+			fs::remove(pl.base / "dev/Makefile");
+		}
+		write(pl.base / "dev/Makefile", "");
+		fs::create_directories(pl.base / "dev/src/host");
 		for (OS os : { OS::other, OS::windows, OS::mac }) {
 			Fake f(os, pl.p(), pl.u());
 			const Choice c = f.run();
@@ -263,6 +272,34 @@ static void linux_and_deck()
 		CHECK(a.why == Reason::user_default && a.folder == pl.u() && a.marker.empty());
 		fs::current_path(was);
 	}
+}
+
+// The data folder of a player taken for the source tree by an earlier version: still theirs, the zips read above it
+static void taken_for_source()
+{
+	const fs::path was_dir = fs::current_path();
+	for (OS os : { OS::windows, OS::mac }) {
+		Place pl;
+		const fs::path was = pl.program / "roms/dft_data";
+		write(pl.program / "roms/dft.zip", "zip");
+		Fake f(os, pl.p(), pl.u());
+		CHECK(f.run().folder == pl.p());   // (none: the program's folder)
+		write(was / "settings.ini", "scale = 3\n");
+		Choice c = f.run();
+		CHECK(c.why == Reason::program_default && c.program() && !c.fallback() && !c.note);
+		CHECK(fs::equivalent(c.folder, was) && fs::equivalent(c.old_roms, pl.program / "roms") && c.copied.empty());
+		CHECK(!fs::exists(pl.program / "settings.ini"));
+		// the first start's settings, in the program's folder, older: the later ones; the program's newer: those
+		write(pl.program / "settings.ini", "scale = 2\n");
+		fs::last_write_time(pl.program / "settings.ini", fs::last_write_time(was / "settings.ini") - std::chrono::hours(1));
+		CHECK(fs::equivalent(f.run().folder, was));
+		fs::last_write_time(pl.program / "settings.ini", fs::last_write_time(was / "settings.ini") + std::chrono::hours(1));
+		CHECK(f.run().folder == pl.p());
+		fs::last_write_time(pl.program / "settings.ini", fs::last_write_time(was / "settings.ini") - std::chrono::hours(1));
+		write(pl.program / "portable.txt", "");   // (a marker says)
+		CHECK(f.run().folder == pl.p());
+	}
+	fs::current_path(was_dir);
 }
 
 static void windows_mac_default()
@@ -577,6 +614,7 @@ int main(int argc, char **argv)
 	root = fs::canonical(root);
 	markers();
 	linux_and_deck();
+	taken_for_source();
 	windows_mac_default();
 	system_variable();
 	bringing_over();

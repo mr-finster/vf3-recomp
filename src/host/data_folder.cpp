@@ -383,6 +383,13 @@ Reason bring_over(const Game &g, const System &s, const std::string &program, co
 	return Reason::program_default;
 }
 
+// (the folder above the zip's roms: a download has none of these)
+bool source_tree(const std::string &zip)
+{
+	const std::string top = parent(parent(zip)), in = top.empty() ? "" : top + "/";
+	return is_file(in + "Makefile") && is_dir(in + "src/host");
+}
+
 const char *program_text(const System &s) { return s.os == OS::mac ? "the folder the app is in" : "the program's folder"; }
 
 } // namespace
@@ -410,7 +417,7 @@ Choice choose(const Game &g, const System &s, bool dev_ok)
 	if (s.os == OS::android) c.why = Reason::user_default;
 	else if (m.kind != Reason::user_default) c.why = m.kind, c.marker = m.said;
 	else if (!by_default && !s.here.empty() && is_dir(join(s.here, "roms", s.sep))) c.why = Reason::roms_beside;
-	else if (dev_ok && g.dev_zip && is_file(g.dev_zip)) c.why = Reason::dev_zip;
+	else if (dev_ok && g.dev_zip && is_file(g.dev_zip) && source_tree(g.dev_zip)) c.why = Reason::dev_zip;
 	else if (by_default && !program.empty()) c.why = Reason::program_default;
 	else c.why = Reason::user_default;
 	// the variable (tests): the folder it names, nothing looked up, made or brought
@@ -445,6 +452,20 @@ Choice choose(const Game &g, const System &s, bool dev_ok)
 	}
 	// Windows, Mac: the program's folder, unless it can't be
 	std::string why;
+	if (g.dev_data && !program.empty()) {   // (a player's folder of before, taken for the source tree's: kept)
+		const std::string was = join(program, g.dev_data, s.sep);
+		uint64_t size = 0;
+		SDL_Time then = 0, now = 0;
+		const bool there = file_stat(join(was, "settings.ini", s.sep), size, then);
+		const bool newer = !file_stat(join(program, "settings.ini", s.sep), size, now) || then > now;
+		if (there && newer && (!s.writable || s.writable(was, why))) {
+			c.folder = was;
+			c.old_roms = parent(was);
+			c.log.push_back("data folder: " + c.folder + ", an earlier version's, kept; the zips read in " + c.old_roms);
+			return c;
+		}
+		why.clear();
+	}
 	std::vector<std::string> more;
 	Reason r = Reason::program_default;
 	if (s.os == OS::mac && program.find("/AppTranslocation/") != std::string::npos)

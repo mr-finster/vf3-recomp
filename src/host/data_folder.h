@@ -12,13 +12,17 @@
 //     Deck's package; VF1's and VF3's keep a copy of the zips in the user data folder too: keep_zips), else the source
 //     tree's zip from the current folder (the game's own folder beside it), else the user data folder. Android: the user
 //     data folder (the app's own), no marker looked for.
-//  3. Windows and Mac: the source tree's zip, else the program's folder (portable by default) unless it can't be:
+//  3. Windows and Mac: the source tree's zip (its Makefile and src there too: a player's own roms folder made beside the
+//     program isn't one), else the program's folder (portable by default) unless it can't be:
 //     a Mac app run from macOS's hidden copy (App Translocation, until it's moved with the Finder); a system folder
 //     (Program Files, Windows, ProgramData, a temp folder; a Mac's /Applications or ~/Applications itself, /System,
 //     /Library, /private...); a folder a test file can't be made in (read-only, no permission, a path too long for
 //     Windows, a name with characters Windows can't open without the UTF-8 code page); or, the first time, the user
 //     data folder's files can't be brought over (no room, or a copy failed). Then the user data folder, as before,
 //     said in the log every start and on screen once (the reason kept in data_folder.txt there).
+//     Up to VF1 v1.10.1, VF2 v1.0.1 and VF3 v1.0.1 a roms folder a player made beside the program was taken for the
+//     source tree's (vf2-recomp #48: no Virtua Fighter Kids), its settings and saves in roms/vf2_data: a folder like
+//     that with settings in it (newer than any in the program's folder) is still the data folder, nothing of a player's left behind, the zips read beside it.
 // The data folder's variable (VF3_DATA...) names it over all of this (tests): no test file, nothing brought.
 //
 // Brought over (the first start in a portable folder: it has no settings.ini and the user data folder has one): each
@@ -51,6 +55,7 @@ struct Game
 	std::vector<std::string> folders;     // folders whose own files are brought too ("backgrounds")
 	std::vector<std::string> path_keys;   // settings.ini's keys that name a folder ("roms_folder")
 	bool keep_zips = false;   // Linux's roms_beside (the Steam Deck package): a copy of the zips kept in the user data folder
+	const char *dev_data = nullptr;   // the source tree's zip's data folder ("roms/vf3_data"): a player's of before (above)
 };
 
 enum class Reason
