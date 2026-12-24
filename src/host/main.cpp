@@ -5811,6 +5811,7 @@ int main(int argc, char **argv)
 			View v;
 			v.phase = ram.phase(1); v.impact = ram.impact(1); v.facing_right = prac.face_right;
 			v.hurt = prac.dmg[1].any && prac.dmg[1].at == prac.frame;
+			v.attacked = ram.phase(0) == 1 && ram.striking(0); v.left = ram.left(1); v.p1 = bits_of(0);
 			// (the energy bars show the damage: nothing put back while a combo's on (the fighter in it till it can act again,
 			// however long: a high pounce lands over 2.5 s after the throw before it). The bar held at two fifths instead when a hit
 			// takes it lower, more than any one hit of a combo, so none ever knocks them out. It was put back full there, in the

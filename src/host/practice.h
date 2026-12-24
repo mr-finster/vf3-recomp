@@ -86,6 +86,9 @@ struct View {
 	int impact = 0;       // its record's +0x44 on the frame a strike lands: 15 guarded, 14 a hit, 10 knocked away, 11 hit while down; 0 none
 	bool hurt = false;    // it lost energy this frame
 	bool facing_right = false;
+	bool attacked = false;   // player 1 is in a strike of its own (from its start to its end)
+	uint8_t p1 = 0;       // player 1's buttons now (a strike shows as one only a few frames after its press)
+	int left = 0;         // its reeling's own countdown, in frames (its record's +0x76: a move's taken from 11 on)
 };
 
 struct DummyInput {
@@ -100,21 +103,34 @@ struct DummyInput {
 	size_t at = 0;
 	int hold = 0;               // (GUARD_RANDOM: frames left before it may switch)
 	int counter = COUNTER_DEFAULT;   // (COUNTER: its move, counters()')
-	bool guarded = false, hit = false;
+	bool guarded = false, hit = false;   // (COUNTER: a strike guarded and not answered yet; hit or thrown, not over it yet)
+	int since = 0;              // (COUNTER: frames since the impact, its countdown set by the third)
+	uint8_t p1_last = 0;        // (COUNTER: player 1's buttons a frame ago)
+	int coming = 0;             // (COUNTER: frames left of waiting for the strike player 1 pressed)
+	bool landed = false;        // (COUNTER: the strike player 1's in is the one guarded, none pressed since)
 	int rest = 0;               // (COUNTER: frames left with nothing held after its move)
 	int fire = 0;               // (COUNTER: frames left of the move held)
 	// The dummy's input for the next frame (pressed = 1). COUNTER's from the game (View): a strike guarded (its impact
-	// 15) and then free (phase 0) again, the move at once; a hit meanwhile, guard on
+	// 15), the move as its reeling's countdown runs out, so it starts the first frame it can. While player 1's next strike
+	// is coming (a string) it guards on, where it dropped its guard between two hits and took the second. Hit, guard on
 	uint8_t next(const View &v = View())
 	{
 		switch (kind) {
 		case COUNTER: {
-			if (fire == 0 && guarded && v.phase == 0 && v.impact == 0) {   // (free again: after a guard, the counter at once, the first frame it can; after a hit, guard on)
-				if (!hit) fire = 4;
-				guarded = hit = false;
-			}
+			since++;
+			const bool pressed = v.p1 & ~p1_last & (P | K);
+			p1_last = v.p1;
+			if (pressed) coming = 14; else if (coming > 0) coming--;
+			if (pressed || !v.attacked) landed = false;
+			if (v.impact == 15) landed = true;
+			const bool string = (v.attacked && !landed) || coming > 0;   // (the counter let go, if it hasn't started)
+			if (string && fire > 0 && v.left > 0 && v.phase != 1) { fire = 0; guarded = true; }
+			if (v.impact == 15 && !hit) { guarded = true; since = fire = rest = 0; }
+			if (v.hurt) { hit = true; guarded = false; fire = rest = 0; }
+			if (hit && v.phase == 0 && v.impact == 0) hit = false;   // (over it)
 			if (rest > 0) { rest--; return 0; }   // (after the move: no guard till it's over, else G cancels it)
-			if (fire > 0) {   // (the move, held a few frames: the first frame it's free)
+			if (guarded && !string && since >= 3 && v.left <= 8) { fire = 4; guarded = false; }
+			if (fire > 0) {   // (the move, held a few frames)
 				if (--fire == 0) rest = 40;
 				const CounterMove &c = counters()[size_t(counter) % counters().size()];
 				const uint8_t f = v.facing_right ? RIGHT : LEFT, b = v.facing_right ? LEFT : RIGHT;
@@ -122,8 +138,6 @@ struct DummyInput {
 				const uint8_t h = c.dir == FWD || c.dir == DOWN_FWD || c.dir == UP_FWD ? f : c.dir == BACK || c.dir == DOWN_BACK || c.dir == UP_BACK ? b : 0;
 				return uint8_t(c.buttons | vert | h);
 			}
-			if (v.impact == 15) guarded = true;
-			if (v.hurt) { hit = true; guarded = true; }   // (hit: once it's free again, guard on, no counter)
 			return G;
 		}
 		case CROUCH: return DOWN;
@@ -455,6 +469,7 @@ struct Ram {
 		stored = uint16_t(s16(v + a.hit_damage));
 		return true;
 	}
+	int left(int p) const { const uint32_t r = record(p); return r ? s16(r + a.phase + 4) : 0; }   // (+0x76: its reeling's countdown)
 	bool striking(int p) const { const uint32_t r = record(p); return r && (u8(r + a.move_flags + 1) & 0x80); }   // (its move's flags: a strike)
 	// player p's place at the character select (row 0-1, column 0-6), false when not at it
 	bool select_cursor(int p, int &row, int &col) const
