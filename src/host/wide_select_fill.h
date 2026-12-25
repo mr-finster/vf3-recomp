@@ -384,8 +384,11 @@ inline FillResult synth(std::vector<uint32_t> plate, std::vector<uint32_t> vis, 
 		};
 		auto src = [&](const Cand &c, int u, int v, int q) { return fp(s ? c.x + u : c.x + pw - 1 - u, c.y + v, q); };   // (the left side reads its source mirrored: as the picture runs outwards)
 		const int rows = (H - oy + (ph - oy) - 1) / (ph - oy);
-		static thread_local float err[48][48], accv[48][16], acch[48][16];
-		static thread_local int fromv[48][16], fromh[48][16];
+		// (not thread_local: read for every pixel, and a MinGW build makes a call for each)
+		struct Cut { float err[48][48], accv[48][16], acch[48][16]; int fromv[48][16], fromh[48][16]; };
+		const auto cut = std::make_unique<Cut>();
+		auto &err = cut->err; auto &accv = cut->accv; auto &acch = cut->acch;
+		auto &fromv = cut->fromv; auto &fromh = cut->fromh;
 		for (int x0 = -KIN - 2; x0 < reach; x0 += pw - ox)
 			for (int j = 0; j < rows; j++) {
 				const int y0 = std::min(j * (ph - oy), H - ph);

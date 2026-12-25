@@ -63,6 +63,8 @@ public:
 	// frame's end (the game sets the next frame's fade before it ends: a frame ahead)
 	struct LineRegs { uint32_t order = 0, offset_b = 0, layer[4] = {}; bool drawn = false; };
 	LineRegs drawn_regs[H];
+	uint8_t lut[3][32] = {};   // (line's: the 5-bit channels with the pair's offset)
+	int lut_offs[3] = { INT32_MIN, INT32_MIN, INT32_MIN };
 	// The layer below the 3D that drew most of it and how far it moved from `before` to `now` (in its pixels;
 	// false: none, another layer, or a jump: a cut)
 	// The registers hold the layer's scroll within a tile, the game moving the rest by rewriting the map, so the

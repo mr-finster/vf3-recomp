@@ -805,9 +805,9 @@ void TileGen::line(const m3::Model3 &board, unsigned y, const uint32_t *line_reg
 			ls[k].names = vram + (0xF8000 + layer * 0x2000) / 4;
 		}
 		// the colours: each 5-bit channel with the pair's offset, looked up
-		// (made again only when the offsets change: they hardly do, and it was made for every line)
-		static thread_local uint8_t lut[3][32];   // (each thread its own: the game's and Customize's preview both draw)
-		static thread_local int lut_offs[3] = { INT32_MIN, INT32_MIN, INT32_MIN };
+		// (made again only when the offsets change: they hardly do, and it was made for every line. The tile layers' own,
+		// as the game's and Customize's preview both draw. Never thread_local: a MinGW build gets such a thing's place
+		// from a call each time it's read, here for every pixel drawn (v1.0.0 to v1.0.2 on Windows, issue #61))
 		const int offs[3] = { off.r, off.g, off.b };
 		if (offs[0] != lut_offs[0] || offs[1] != lut_offs[1] || offs[2] != lut_offs[2]) {
 			for (int c = 0; c < 3; c++)
