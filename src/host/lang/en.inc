@@ -148,6 +148,7 @@ T(D_STANDARD, "Standard")
 // ---- the 3D on the CPU: a notice (bottom right, a few lines), why, then what to do ----
 T(CPU_NOTICE, "The 3D is on the CPU: {why}. {todo}")
 T(CPU_NOTICE_CUT, "The 3D is on the CPU: {why}. {todo} Drawn at 1x without antialiasing for this run, as the CPU can keep up (Display's settings are kept).")
+T(GPU_RESTARTED, "The graphics driver stopped working, so the game was started again.")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver can't run the GPU renderer")   // ({why}: after a colon, no full stop)
 T(CPU_WHY_CLOSED, "the graphics driver closed the game the last time the GPU started")
 T(CPU_WHY_RENDERER, "the GPU renderer wouldn't start")

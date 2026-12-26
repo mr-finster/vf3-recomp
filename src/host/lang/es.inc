@@ -143,6 +143,7 @@ T(D_STANDARD, "Estándar")
 // ---- the 3D on the CPU ----
 T(CPU_NOTICE, "El 3D va por CPU: {why}. {todo}")
 T(CPU_NOTICE_CUT, "El 3D va por CPU: {why}. {todo} En esta sesión se dibuja a 1x sin antialiasing para que la CPU pueda (tus ajustes de Pantalla se mantienen).")
+T(GPU_RESTARTED, "El controlador gráfico dejó de funcionar, así que el juego se ha vuelto a iniciar.")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver no puede usar el renderizador de GPU")
 T(CPU_WHY_CLOSED, "el driver gráfico cerró el juego la última vez que arrancó la GPU")
 T(CPU_WHY_RENDERER, "el renderizador de GPU no arrancó")

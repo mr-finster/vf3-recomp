@@ -143,6 +143,7 @@ T(D_STANDARD, "标准")
 // ---- the 3D on the CPU ----
 T(CPU_NOTICE, "3D 正由 CPU 绘制：{why}。{todo}")
 T(CPU_NOTICE_CUT, "3D 正由 CPU 绘制：{why}。{todo} 本次以 1x、无抗锯齿绘制，让 CPU 跟得上（画面设置保持不变）。")
+T(GPU_RESTARTED, "显卡驱动停止工作，游戏已重新启动。")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver 无法运行 GPU 渲染器")
 T(CPU_WHY_CLOSED, "上次启动 GPU 时，图形驱动关闭了游戏")
 T(CPU_WHY_RENDERER, "GPU 渲染器无法启动")

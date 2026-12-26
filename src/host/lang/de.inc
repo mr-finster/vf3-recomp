@@ -143,6 +143,7 @@ T(D_STANDARD, "Standard")
 // ---- the 3D on the CPU ----
 T(CPU_NOTICE, "Das 3D läuft auf der CPU: {why}. {todo}")
 T(CPU_NOTICE_CUT, "Das 3D läuft auf der CPU: {why}. {todo} Für diese Sitzung in 1x ohne Kantenglättung, damit die CPU mitkommt (deine Anzeige-Einstellungen bleiben).")
+T(GPU_RESTARTED, "Der Grafiktreiber hat aufgehört zu arbeiten, daher wurde das Spiel neu gestartet.")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver kann den GPU-Renderer nicht ausführen")
 T(CPU_WHY_CLOSED, "der Grafiktreiber hat das Spiel beim letzten GPU-Start beendet")
 T(CPU_WHY_RENDERER, "der GPU-Renderer startete nicht")

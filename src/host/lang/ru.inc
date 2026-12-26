@@ -143,6 +143,7 @@ T(D_STANDARD, "Стандарт")
 // ---- the 3D on the CPU ----
 T(CPU_NOTICE, "3D рисует процессор: {why}. {todo}")
 T(CPU_NOTICE_CUT, "3D рисует процессор: {why}. {todo} В этот раз в 1x без сглаживания, чтобы CPU успевал (настройки экрана сохранены).")
+T(GPU_RESTARTED, "Графический драйвер перестал работать, поэтому игра была перезапущена.")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver не тянет GPU-рендер")
 T(CPU_WHY_CLOSED, "графический драйвер закрыл игру при прошлом запуске GPU")
 T(CPU_WHY_RENDERER, "GPU-рендер не запустился")

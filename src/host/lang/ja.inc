@@ -143,6 +143,7 @@ T(D_STANDARD, "標準")
 // ---- the 3D on the CPU ----
 T(CPU_NOTICE, "3DをCPUで描画しています：{why}。{todo}")
 T(CPU_NOTICE_CUT, "3DをCPUで描画しています：{why}。{todo} 今回はCPUが追いつけるよう1x・アンチエイリアスなしで描画します（画面の設定はそのままです）。")
+T(GPU_RESTARTED, "グラフィックドライバーが動かなくなったため、ゲームを再起動しました。")
 T(CPU_WHY_EMUDRIVER, "CRT EmudriverではGPUレンダラーを使えません")
 T(CPU_WHY_CLOSED, "前回GPUを起動したとき、グラフィックドライバーがゲームを終了させました")
 T(CPU_WHY_RENDERER, "GPUレンダラーが起動しませんでした")

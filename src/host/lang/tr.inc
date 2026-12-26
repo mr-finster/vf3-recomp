@@ -144,6 +144,7 @@ T(D_STANDARD, "Standart")
 // ---- the 3D on the CPU: a notice (bottom right, a few lines), why, then what to do ----
 T(CPU_NOTICE, "3B CPU'da çalışıyor: {why}. {todo}")
 T(CPU_NOTICE_CUT, "3B CPU'da çalışıyor: {why}. {todo} CPU yetişebilsin diye bu oturumda kenar yumuşatmasız 1x çiziliyor (Görüntü ayarları korunur).")
+T(GPU_RESTARTED, "Grafik sürücüsü çalışmayı bıraktı, bu yüzden oyun yeniden başlatıldı.")
 T(CPU_WHY_EMUDRIVER, "CRT Emudriver GPU işleyiciyi çalıştıramıyor")
 T(CPU_WHY_CLOSED, "GPU son başladığında grafik sürücüsü oyunu kapattı")
 T(CPU_WHY_RENDERER, "GPU işleyici başlamadı")

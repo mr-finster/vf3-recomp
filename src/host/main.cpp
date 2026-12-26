@@ -184,6 +184,7 @@
 #include "update_check.h"
 #include "online.h"
 #include "../sound/scsp.h"   // (g_scsp_dsp_skip)
+#include "gpu_lost.h"
 #include "present_rate.h"
 #include "customise.h"
 #include "customise_preview.h"
@@ -2354,7 +2355,8 @@ int main(int argc, char **argv)
 	auto cpu_notice = [&] { return tr::line(cpu_why_cut ? tr::CPU_NOTICE_CUT : tr::CPU_NOTICE, { { "why", cpu_why_line }, { "todo", cpu_todo } }); };
 	if (const char *e = getenv("VF3_3D")) r3d_mode = !strcmp(e, "gpu") ? R3D_GPU : !strcmp(e, "auto") ? R3D_AUTO : R3D_CPU;
 	SDL_Renderer *ren = nullptr;
-	auto failed_before = [&](const char *d) { return (" " + cfg.gpu3d_failed + " ").find(std::string(" ") + d + " ") != std::string::npos; };
+	gpu_lost::begin(data, settings::BUILD);   // (the graphics driver lost in the last run: another now, or the CPU)
+	auto failed_before = [&](const char *d) { return gpu_lost::avoid(d) || (" " + cfg.gpu3d_failed + " ").find(std::string(" ") + d + " ") != std::string::npos; };
 	// (the GPU start's marker kept through the first 15 s of play, its shaders, first pictures and checks too, a driver
 	// that closes the game there caught as well as one in its start; taken away then, or on quitting)
 	std::string marker_live;
@@ -2397,6 +2399,11 @@ int main(int argc, char **argv)
 		}
 #endif
 		if (known_bad) { fprintf(stderr, "SDL's gpu renderer: not tried with CRT Emudriver (its start crashes there): SDL's usual renderer, the CPU's 3D\n"); on_cpu_because(tr::CPU_WHY_EMUDRIVER, tr::CPU_TODO_CHOOSE_CPU); }
+		else if (gpu_lost::use_cpu()) {   // (lost twice in a row, or twice on each)
+			fprintf(stderr, "SDL's gpu renderer: not this start, its driver stopped working again: SDL's usual renderer, the CPU's 3D\n");
+			on_cpu_because(tr::CPU_WHY_STOPPED, UPDATE);
+			gpu_crashed = crashed = true;
+		}
 		else if (crashed) {
 			fprintf(stderr, "SDL's gpu renderer: the last start closed while starting it (%s): SDL's usual renderer, the CPU's 3D (a new build tries it again)\n", marker.c_str());
 			on_cpu_because(tr::CPU_WHY_CLOSED, RETRY);
@@ -2642,6 +2649,7 @@ int main(int argc, char **argv)
 		fprintf(stderr, "the 3D on the CPU: drawn at 1x without antialiasing for this run (the settings kept)\n");
 	};
 	auto g3_fail_why = [&](const std::string &why, bool remember) {
+		if (gpu_lost::check(why.c_str()) || gpu_lost::check()) remember = false;   // (the window's own device too: the game closes and starts again)
 		fprintf(stderr, "the 3D on the GPU: %s: on the CPU from now on%s\n", why.c_str(), remember ? "" : " (this run)");
 		g3.on = false;
 		g3.failed = true;
@@ -4011,6 +4019,7 @@ int main(int argc, char **argv)
 				cfg_dirty = true;
 				gpu_rearmed = gpu_crashed || gpu_rearmed;
 				gpu_crashed = false;
+				gpu_lost::forget();
 				cfg.gpu3d_failed.clear();   // (the player's choice: every GPU driver tried again from the next start, a crashed start too)
 				SDL_RemovePath((data + "/gpu-start.crashed").c_str());
 				menu.toast("");   // (its advice followed: the notice taken down)
@@ -4023,6 +4032,7 @@ int main(int argc, char **argv)
 				SDL_RemovePath((data + "/gpu-start.crashed").c_str());   // (another driver: a crashed start tried again with it)
 				gpu_rearmed = gpu_crashed || gpu_rearmed;
 				gpu_crashed = false;
+				gpu_lost::forget();
 				cfg.gpu3d_failed.clear();   // (and the drivers' failures forgotten: they'd choose the order over this)
 				menu.toast("");
 			} });
@@ -5529,6 +5539,7 @@ int main(int argc, char **argv)
 	// picture showed the game where it was when that pass happened to draw, early or late in the refresh as the
 	// game's frame took its time (on a Steam Deck 4-8 ms in some passes, none in others), and shown a refresh apart
 	// the motion wobbled: 60 pictures a second that didn't feel smooth.
+	double pass_ms = 0;   // (the passes' real time apart, averaged, ms: a slow GPU's or screen's wait in it)
 	double even_real = 0, even_shown = 0, pass_avg = 0;   // (pass_avg: the passes' time apart, averaged)
 	uint64_t frames_run = 0, clock_t = SDL_GetTicksNS(), pass = 0;
 	bool shown = false, first_shown = false;
@@ -6317,6 +6328,7 @@ int main(int argc, char **argv)
 	};
 
 	start_watchdog();
+	SDL_ClearError();   // (a driver tried and passed over at the start says nothing of this one: gpu_lost::check)
 	while (running) {
 		pass++;
 		g_passes++;
@@ -6592,7 +6604,7 @@ int main(int argc, char **argv)
 			// (a Mac's open-URL event, as SDL gives it: a link from the web, the game running or just started by it)
 			if (e.type == SDL_EVENT_DROP_FILE && e.drop.data && links::is_link(e.drop.data)) arg_link = std::string(e.drop.data).substr(0, 64);
 			if (e.type == SDL_EVENT_RENDER_DEVICE_RESET || e.type == SDL_EVENT_RENDER_TARGETS_RESET) textures_lost(e.type == SDL_EVENT_RENDER_DEVICE_RESET);
-			if (e.type == SDL_EVENT_RENDER_DEVICE_LOST) { fprintf(stderr, "the graphics device was lost: closing\n"); running = false; }
+			if (e.type == SDL_EVENT_RENDER_DEVICE_LOST) { gpu_lost::lost = true; fprintf(stderr, "the graphics device was lost: closing\n"); running = false; }
 			if (e.type == SDL_EVENT_GAMEPAD_ADDED || e.type == SDL_EVENT_GAMEPAD_REMOVED) { open_pads(false); menu.refresh(); }
 			seat_pressed(e);
 			if (e.type == SDL_EVENT_JOYSTICK_ADDED) give_unknown_sticks();   // (a gamepad's added event follows for one given a layout)
@@ -6830,6 +6842,7 @@ int main(int argc, char **argv)
 			// and never back)
 			static const bool no_even = getenv("VF3_NO_EVEN_PACE") != nullptr;   // (tests: by the real clock, as before)
 			pass_avg += (dt - pass_avg) * 0.05;
+			pass_ms += (std::min(dt * 1000, 200.0) - pass_ms) * 0.05;   // (a lone stall barely counts)
 			const double per = pass_avg * screen_hz, whole = std::round(per);
 			const bool unseen_now = !hidden && (SDL_GetWindowFlags(win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED));
 			if (!no_even && cfg.smooth && !hidden && !unseen_now && screen_hz <= picture_cap() * 1.05 &&
@@ -6857,7 +6870,7 @@ int main(int argc, char **argv)
 			rate *= 1 - online.slow_down();   // (a match: ahead of the other side, a little slower till it's caught up)
 			frame_clock += dt * rate;
 			due = int(int64_t(std::floor(frame_clock)) - int64_t(frames_run));
-			if (due > 8) due = 1, frame_clock = double(frames_run + 1);
+			if (due > 8) due = pass_ms > 2500.0 / FRAME_HZ ? 6 : 1, frame_clock = double(frames_run + due);   // (fell behind: don't race; every pass that slow: the most a pass runs)
 			due = std::max(due, low);
 			if (due > 0) frame_clock = std::max(frame_clock, double(frames_run + due));
 			due = std::max(due, 0);
@@ -6865,7 +6878,11 @@ int main(int argc, char **argv)
 			// machine drawing the 3D on its CPU (no GPU renderer, an HD 4600) ran the game at 48-52 frames a second of
 			// 57.5 with a picture every 40 ms; there a pass runs the frames due, up to 4 (6 past two frames' time), so
 			// the game keeps its speed with fewer pictures: 57.4 frames a second here at 40 ms, 18 pictures)
-			const int burst = picture_avg_ms > 2000.0 / FRAME_HZ ? 6 : picture_avg_ms > 1000.0 / FRAME_HZ ? 4 : 2;
+			// (and the wait for the screen or a slow GPU counts, not the drawing alone: vf3-recomp#62, a Celeron's graphics
+			// at 2x with antialiasing took a picture every 55 ms, 15 of them the drawing's, and with Smooth motion on a pass
+			// ran one frame: the game itself at 16 a second of 57.5. pass_ms: the passes' real time apart, averaged)
+			const int burst = std::max(picture_avg_ms > 2000.0 / FRAME_HZ ? 6 : picture_avg_ms > 1000.0 / FRAME_HZ ? 4 : 2,
+			                           pass_ms > 2500.0 / FRAME_HZ ? 6 : pass_ms > 1500.0 / FRAME_HZ ? 4 : 2);
 			if (!ff && due > burst && due > low) { frame_clock -= due - std::max(burst, low); due = std::max(burst, low); }
 			pass_burst = burst;
 			if (ff) { due = 8; frame_clock = double(frames_run + due); }
@@ -7569,7 +7586,9 @@ int main(int argc, char **argv)
 		pass_work_ns = SDL_GetTicksNS() - pass_t0;
 		g_where = "presenting";
 		const uint64_t present_t0 = SDL_GetTicksNS();
+		if (gpu_lost::check()) { running = false; break; }   // (never a present on a dead device: it may wait for good, gpu_lost.h)
 		SDL_RenderPresent(ren);
+		if (gpu_lost::check()) { running = false; break; }
 		g_where = "presented";
 		present_rate.sleep_after_present();
 		present_rate.after_present(present_t0, reported_hz, vsync_on && !hidden);
@@ -7670,6 +7689,12 @@ int main(int argc, char **argv)
 			if (u.is == update_check::result::what::newer) { cfg.update_tag = u.tag; cfg.update_url = u.url; cfg_dirty = true; }
 			else if (u.is == update_check::result::what::none && !cfg.update_tag.empty()) { cfg.update_tag.clear(); cfg.update_url.clear(); cfg_dirty = true; }
 		}
+		// (the graphics driver stopped in the last run and the game started itself again, gpu_lost.h: said once)
+		if (static bool due = gpu_lost::row > 0 && !gpu_lost::use_cpu(); due && !hidden && !menu.is_open() && !menu.toast_showing() && online.phase() == Online::Phase::off) {
+			due = false;
+			menu.toast(tr::GPU_RESTARTED, 12);
+			fprintf(stderr, "the notice: the graphics driver stopped working, so the game was started again\n");
+		}
 		// where the data's kept (data_folder.h), said once at the start (over the boot or the attract, never a match), before
 		// the update's note: the user data folder, the program's couldn't be used; or what was brought from it
 		if (where.note && !hidden && !menu.is_open() && !menu.toast_showing() && online.phase() == Online::Phase::off) {
@@ -7722,6 +7747,20 @@ int main(int argc, char **argv)
 	rec_stop();
 	remember_window();
 	if (cfg_dirty && quit_after < 0) cfg.save(settings_path);
+	if (gpu_lost::lost) {   // (everything's saved; SDL's own clearing up would wait on the dead device)
+		gpu_lost::note(ren);
+		marker_done(true);
+		fprintf(stderr, gpu_lost::again() ? "starting again (the graphics driver stopped working)\n" : "closing: the graphics driver stopped working %d times in a row\n", gpu_lost::in_a_row());
+		fflush(stderr);
+#ifdef _WIN32
+		AllowSetForegroundWindow(ASFW_ANY);
+#endif
+		if (quit_after < 0 && gpu_lost::again() && !relaunch(argc, argv)) fprintf(stderr, "couldn't start the game again: start it yourself\n");
+#ifdef _WIN32
+		log_thread::drain();
+#endif
+		gpu_lost::leave();
+	}
 #ifdef _WIN32
 	// (Game > Version: the new process may bring its window to the front; Windows lets a process do that only if
 	// the one in front allows it, and this window goes before the new one opens: a window not in front gets no
