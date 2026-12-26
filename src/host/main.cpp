@@ -1564,13 +1564,16 @@ struct Game
 	// its refresh, about 80 a second)
 	void run_frame(bool sound_on, bool picture)
 	{
+		const uint64_t t0 = SDL_GetTicksNS();
 		start_frame();
 		finish_frame(sound_on, picture);
+		cost_ms = cost_ms + (std::min(ms_since(t0), 60.0) - cost_ms) * 0.05;
 		sysinfo::note_frame();   // (on the thread that ran it: the game's own, when it has one)
 	}
 	// what a frame's parts cost, ms in all (the pace line's: where a slow machine's time goes), and how many frames
 	double part_ms[5] = {};   // the board, waiting for the sound, the scene, the 2D layers, the sky
 	uint64_t part_n = 0;
+	std::atomic<double> cost_ms{ 3 };   // (a frame's own time, averaged, whichever thread ran it)
 	static double ms_since(uint64_t t) { return double(SDL_GetTicksNS() - t) / 1e6; }
 	// Play as Dural: her spot on the select is the program's (Model3::set_dural); its picture the host's (dural_cell)
 	std::atomic<int> dural_players{ 0 };
@@ -2387,7 +2390,8 @@ int main(int argc, char **argv)
 		if (crashed && !known_bad && !getenv("SDL_GPU_DRIVER")) {
 			const std::string cards = sysinfo::gpu_names();
 			const bool any_card = !cards.empty() && cards.find("Microsoft Basic Render") == std::string::npos;
-			const bool was_vk = (failed_before("direct3d12") || (any_card && cfg.graphics == 0)) && !failed_before("vulkan");
+			// (gpu_lost::avoided: the driver that start passed over that once, the one before it lost)
+			const bool was_vk = (failed_before("direct3d12") || gpu_lost::avoided == "direct3d12" || (any_card && cfg.graphics == 0)) && !failed_before("vulkan") && gpu_lost::avoided != "vulkan";
 			const char *drv = was_vk ? "vulkan" : "direct3d12", *other = was_vk ? "direct3d12" : "vulkan";
 			if (!failed_before(other)) {
 				fprintf(stderr, "SDL's gpu renderer: the last start closed while starting it on %s: %s this start\n", drv, other);
@@ -2401,7 +2405,7 @@ int main(int argc, char **argv)
 		if (known_bad) { fprintf(stderr, "SDL's gpu renderer: not tried with CRT Emudriver (its start crashes there): SDL's usual renderer, the CPU's 3D\n"); on_cpu_because(tr::CPU_WHY_EMUDRIVER, tr::CPU_TODO_CHOOSE_CPU); }
 		else if (gpu_lost::use_cpu()) {   // (lost twice in a row, or twice on each)
 			fprintf(stderr, "SDL's gpu renderer: not this start, its driver stopped working again: SDL's usual renderer, the CPU's 3D\n");
-			on_cpu_because(tr::CPU_WHY_STOPPED, UPDATE);
+			on_cpu_because(tr::CPU_WHY_STOPPED, gpu_lost::no_driver() ? tr::CPU_TODO_RETRY : UPDATE);
 			gpu_crashed = crashed = true;
 		}
 		else if (crashed) {
@@ -2492,18 +2496,21 @@ int main(int argc, char **argv)
 					cfg.gpu3d_failed += (cfg.gpu3d_failed.empty() ? "" : " ") + std::string("vulkan");
 					cfg_dirty = true;
 					SDL_DestroyRenderer(ren);
+					gpu_lost::fresh();
 					SDL_ResetHint(SDL_HINT_GPU_DRIVER);
 					ren = SDL_CreateRenderer(win, "gpu");
 				} else if (drv && (!strcmp(drv, "direct3d12") || getenv("VF3_GPU3D_PROBE_ANY")) && draws_3d(ren) == 0 && !strcmp(drv, "direct3d12")) {
 					fprintf(stderr, "SDL's gpu renderer: Direct3D 12 draws no 3D here: Vulkan instead\n");
 					if (!failed_before("direct3d12")) { cfg.gpu3d_failed += (cfg.gpu3d_failed.empty() ? "" : " ") + std::string("direct3d12"); cfg_dirty = true; }
 					SDL_DestroyRenderer(ren);
+					gpu_lost::fresh();
 					SDL_SetHint(SDL_HINT_GPU_DRIVER, "vulkan");
 					ren = SDL_CreateRenderer(win, "gpu");
 					const int vk = ren ? draws_3d(ren) : -1;
 					if (!ren || vk == 0) {   // (no Vulkan, or no 3D on it either: Direct3D 12 for the 2D, the 3D on the CPU)
 						fprintf(stderr, "SDL's gpu renderer: Vulkan %s: Direct3D 12, the 3D on the CPU\n", ren ? "draws no 3D either" : "won't start");
 						if (ren) SDL_DestroyRenderer(ren);
+						gpu_lost::fresh();
 						if (!failed_before("vulkan")) { cfg.gpu3d_failed += " vulkan"; cfg_dirty = true; }
 						SDL_ResetHint(SDL_HINT_GPU_DRIVER);
 						ren = SDL_CreateRenderer(win, "gpu");
@@ -2524,6 +2531,7 @@ int main(int argc, char **argv)
 				    strstr(dn.c_str(), "Software") || strstr(dn.c_str(), "Basic Render")) {
 					fprintf(stderr, "SDL's gpu renderer: on %s, a GPU drawn on the CPU: SDL's usual renderer instead, the 3D on the CPU\n", dn.c_str());
 					SDL_DestroyRenderer(ren);
+					gpu_lost::fresh();
 					ren = nullptr;
 					no_gpu_here = gpu_soft_here = true;
 #if !defined(_WIN32) && !defined(__APPLE__)
@@ -2648,6 +2656,7 @@ int main(int argc, char **argv)
 		cpu_cut_said = " Drawn at 1x without antialiasing for this run, as the CPU can keep up (Display's settings are kept).";
 		fprintf(stderr, "the 3D on the CPU: drawn at 1x without antialiasing for this run (the settings kept)\n");
 	};
+	if (gpu_lost::use_cpu() && gpu_crashed) { cpu_cut(); cpu_why_cut = cpu_why_cut || !cpu_cut_said.empty(); }   // (the driver lost twice, this start on the CPU: the same)
 	auto g3_fail_why = [&](const std::string &why, bool remember) {
 		if (gpu_lost::check(why.c_str()) || gpu_lost::check()) remember = false;   // (the window's own device too: the game closes and starts again)
 		fprintf(stderr, "the 3D on the GPU: %s: on the CPU from now on%s\n", why.c_str(), remember ? "" : " (this run)");
@@ -5613,7 +5622,8 @@ int main(int argc, char **argv)
 		SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
 		SDL_RenderClear(ren);
 		menu.render(false);
-		SDL_RenderPresent(ren);
+		if (!gpu_lost::check()) SDL_RenderPresent(ren);   // (never on a dead device, gpu_lost.h: the loop ends the game)
+		gpu_lost::check();
 	};
 	// (tests: VF3_TEST_FRAME_MS="ms[,every s,its ms]" makes each frame of a match cost that much at least, a Steam
 	// Deck's, now and then more, its character select's; a frame run again 40% of it)
@@ -6328,7 +6338,7 @@ int main(int argc, char **argv)
 	};
 
 	start_watchdog();
-	SDL_ClearError();   // (a driver tried and passed over at the start says nothing of this one: gpu_lost::check)
+	if (!gpu_lost::lost) SDL_ClearError();   // (a driver tried and passed over at the start says nothing of this one: gpu_lost::check)
 	while (running) {
 		pass++;
 		g_passes++;
@@ -6843,6 +6853,9 @@ int main(int argc, char **argv)
 			static const bool no_even = getenv("VF3_NO_EVEN_PACE") != nullptr;   // (tests: by the real clock, as before)
 			pass_avg += (dt - pass_avg) * 0.05;
 			pass_ms += (std::min(dt * 1000, 200.0) - pass_ms) * 0.05;   // (a lone stall barely counts)
+			// (long by the wait for the GPU or the screen, 1, or longer, 2: more frames a pass keep the game's speed. Not where
+			// the frames themselves take their whole time: more of them only make the pass longer still)
+			const int slow_passes = game.cost_ms > 850.0 / FRAME_HZ ? 0 : pass_ms > 2500.0 / FRAME_HZ ? 2 : pass_ms > 1100.0 / FRAME_HZ ? 1 : 0;   // (from just over a frame's time: a pass that hands its last frame on finishes one)
 			const double per = pass_avg * screen_hz, whole = std::round(per);
 			const bool unseen_now = !hidden && (SDL_GetWindowFlags(win) & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_OCCLUDED));
 			if (!no_even && cfg.smooth && !hidden && !unseen_now && screen_hz <= picture_cap() * 1.05 &&
@@ -6870,7 +6883,7 @@ int main(int argc, char **argv)
 			rate *= 1 - online.slow_down();   // (a match: ahead of the other side, a little slower till it's caught up)
 			frame_clock += dt * rate;
 			due = int(int64_t(std::floor(frame_clock)) - int64_t(frames_run));
-			if (due > 8) due = pass_ms > 2500.0 / FRAME_HZ ? 6 : 1, frame_clock = double(frames_run + due);   // (fell behind: don't race; every pass that slow: the most a pass runs)
+			if (due > 8) due = slow_passes == 2 ? 6 : 1, frame_clock = double(frames_run + due);   // (fell behind: don't race; every pass that slow: the most a pass runs)
 			due = std::max(due, low);
 			if (due > 0) frame_clock = std::max(frame_clock, double(frames_run + due));
 			due = std::max(due, 0);
@@ -6882,7 +6895,7 @@ int main(int argc, char **argv)
 			// at 2x with antialiasing took a picture every 55 ms, 15 of them the drawing's, and with Smooth motion on a pass
 			// ran one frame: the game itself at 16 a second of 57.5. pass_ms: the passes' real time apart, averaged)
 			const int burst = std::max(picture_avg_ms > 2000.0 / FRAME_HZ ? 6 : picture_avg_ms > 1000.0 / FRAME_HZ ? 4 : 2,
-			                           pass_ms > 2500.0 / FRAME_HZ ? 6 : pass_ms > 1500.0 / FRAME_HZ ? 4 : 2);
+			                           slow_passes == 2 ? 6 : slow_passes == 1 ? 4 : 2);
 			if (!ff && due > burst && due > low) { frame_clock -= due - std::max(burst, low); due = std::max(burst, low); }
 			pass_burst = burst;
 			if (ff) { due = 8; frame_clock = double(frames_run + due); }
@@ -7059,7 +7072,9 @@ int main(int argc, char **argv)
 			// or two a picture whatever the burst allowed)
 			if (emu_threaded && i > 0 && !half && !pause_pending && !ff && cfg.smooth && (pass_burst <= 2 || i + 1 == due)) {
 				frames_run -= uint64_t(due - i);
-				frame_clock = std::min(frame_clock, double(frames_run) + 1.0);
+				// (the last of several on a slow screen: the part of a frame owed past it is kept, or each pass lost it, a
+				// third of the game's speed at 20 pictures a second)
+				if (pass_burst <= 2 || i + 1 < due) frame_clock = std::min(frame_clock, double(frames_run) + 1.0);
 				const uint64_t th = SDL_GetTicksNS();
 				frame_inputs(half_hk, half_act, half_left);
 				game.job_start(!ff);
